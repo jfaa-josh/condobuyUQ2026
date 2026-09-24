@@ -21,13 +21,13 @@ from datetime import datetime
 from condobuyuq2026.input_deck import get_report_quantiles
 from condobuyuq2026.plotting.forecast_plots import plot_monthly_rate, plot_term_structure
 from condobuyuq2026.utils.manual_utils import (
-    fetch_bls_series,  # noqa: F401 -- used by the commented-out fetch block below
-    filter_monthly,  # noqa: F401 -- used by the commented-out fetch block below
+    fetch_bls_series,
+    filter_monthly,
     load_raw_csv,
     model_fit_path,
     model_plots_dir,
     raw_csv_path,
-    save_raw_csv,  # noqa: F401 -- used by the commented-out fetch block below
+    save_raw_csv,
     to_monthly_series,
 )
 from condobuyuq2026.utils.ou_fitting import fit_annual_ou, project_monthly_rate, project_term_structure, save_fit
@@ -46,14 +46,10 @@ PROJECTION_HORIZON_MONTHS = 120    # 10 years -- matches a plausible scenario.ho
 
 
 if __name__ == "__main__":
-    # Uncomment to (re-)pull from BLS and overwrite data/raw/<MODEL_NAME>.csv. Left commented out
-    # so re-running this script (e.g. while iterating on the fit below) doesn't burn API quota.
-    # Everything past this block always reads back from data/raw/, never from data_points/
-    # monthly_points directly -- so it works the same whether this ran this time or not.
-    # data_points = fetch_bls_series(BLS_SERIES_ID, START_YEAR, END_YEAR)
-    # monthly_points = filter_monthly(data_points)
-    # out_path = save_raw_csv(monthly_points, MODEL_NAME)
-    # print(f"Saved {len(monthly_points)} monthly observations to {out_path}")
+    data_points = fetch_bls_series(BLS_SERIES_ID, START_YEAR, END_YEAR)
+    monthly_points = filter_monthly(data_points)
+    out_path = save_raw_csv(monthly_points, MODEL_NAME)
+    print(f"Saved {len(monthly_points)} monthly observations to {out_path}")
 
     monthly_points = load_raw_csv(MODEL_NAME)
     print(f"Loaded {len(monthly_points)} monthly observations from {raw_csv_path(MODEL_NAME)}")
