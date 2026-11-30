@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     DAYS_IN_MONTH,
     MONTH_KEYS,
@@ -33,19 +34,17 @@ from condobuyuq2026.input_deck import (
     get_rental_manager,
     get_rental_operations_inputs,
     get_report_quantiles,
-    load_deck,
 )
-from condobuyuq2026.paths import model_fit_path
 from condobuyuq2026.utils.ou_fitting import project_term_structure
 
 
-def load_rental_priors() -> dict[str, Any]:
+def load_rental_priors(ctx: RunContext) -> dict[str, Any]:
     """Reads the saved priors written by utils.rental_prior_utils.build_rental_operations_prior_models
     (called by run/main.py before anything else needs them). Returns {"occupancy": {month: fit},
     "adr": {month: fit}} -- the same per-month shape fit_rental_priors returns."""
     priors = {}
     for name in ("occupancy", "adr"):
-        path = model_fit_path(f"rental_operations_priors/{name}")
+        path = ctx.workspace.model_fit_path(f"rental_operations_priors/{name}")
         if not path.exists() or path.stat().st_size == 0:
             raise FileNotFoundError(
                 f"rental_operations_priors/{name}/fit.json doesn't exist or is empty -- run "
@@ -56,19 +55,19 @@ def load_rental_priors() -> dict[str, Any]:
     return priors
 
 
-def load_history_occupied_days() -> dict[str, Any] | None:
+def load_history_occupied_days(ctx: RunContext) -> dict[str, Any] | None:
     """The previous owner's occupied days per calendar month, as saved in the occupancy fit.json by
     utils.rental_prior_utils.history_occupied_days_by_month ({"days", "sources"}, or None if no history
     source gives owner nights)."""
-    path = model_fit_path("rental_operations_priors/occupancy")
+    path = ctx.workspace.model_fit_path("rental_operations_priors/occupancy")
     with path.open(encoding="utf-8") as f:
         return json.load(f).get("history_occupied_days_by_month")
 
 
-def rentable_nights_by_month(deck: dict[str, Any] | None = None, plan: str | None = None) -> dict[str, float]:
+def rentable_nights_by_month(ctx: RunContext, plan: str | None = None) -> dict[str, float]:
     """Nights YOU leave available to rent per calendar month: days in month - personal_use days, under
     personal_use.plans' `plan` (a scenario's personal_use_plan; None -> the first listed plan)."""
-    personal = get_personal_use_days_by_month(deck, plan)
+    personal = get_personal_use_days_by_month(ctx.deck, plan)
     return {m: DAYS_IN_MONTH[m] - personal[m] for m in MONTH_KEYS}
 
 
@@ -91,7 +90,7 @@ def capped_lognormal_moments(median: float, sigma_log: float, cap: float) -> tup
 
 
 def rented_nights_by_month(
-    deck: dict[str, Any] | None = None, statistic: str = "mean", fit: dict[str, Any] | None = None,
+    ctx: RunContext, statistic: str = "mean", fit: dict[str, Any] | None = None,
     plan: str | None = None,
 ) -> dict[str, float]:
     """Rented nights per calendar month for YEAR 1 (no growth applies to nights), under personal_use plan
@@ -99,9 +98,8 @@ def rented_nights_by_month(
     utilities) or "median" (min(median, cap) -- for threshold rules, e.g. tax classification).
     Uses the PREDICTIVE lognormal (year-to-year + persistent spread, centered so that before the cap
     its mean is the sources' plain average) -- the same one compute_rental_operations uses."""
-    deck = deck if deck is not None else load_deck()
-    fit = fit if fit is not None else load_rental_priors()
-    rentable = rentable_nights_by_month(deck, plan)
+    fit = fit if fit is not None else load_rental_priors(ctx)
+    rentable = rentable_nights_by_month(ctx, plan)
     nights = {}
     for m in MONTH_KEYS:
         month_fit = fit["occupancy"][m]
@@ -115,13 +113,13 @@ def rented_nights_by_month(
     return nights
 
 
-def expected_occupied_days_by_month(deck: dict[str, Any] | None = None, plan: str | None = None) -> dict[str, float]:
+def expected_occupied_days_by_month(ctx: RunContext, plan: str | None = None) -> dict[str, float]:
     """EXPECTED occupied days per calendar month = expected (capped) rented nights + your personal-use
     days, under personal_use plan `plan` (None -> the first listed plan). Utilities' forward occupancy
     (linear in occupied days, so the mean is the right statistic)."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     personal = get_personal_use_days_by_month(deck, plan)
-    rented = rented_nights_by_month(deck, "mean", plan=plan)
+    rented = rented_nights_by_month(ctx, "mean", plan=plan)
     return {m: rented[m] + personal[m] for m in MONTH_KEYS}
 
 
@@ -186,7 +184,7 @@ def _sum_moments(mu: np.ndarray, cov: np.ndarray, index: np.ndarray) -> tuple[fl
     return mean, max(variance, 0.0)
 
 
-def compute_rental_operations(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def compute_rental_operations(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """Projects one scenario's rental nights, ADR, gross revenue, fees and net rental income over its
     horizon (see the MODEL comment above). Returns:
       "monthly": DataFrame indexed by scenario month h (0 = closing month) with calendar_month, year,
@@ -198,11 +196,11 @@ def compute_rental_operations(scenario: dict[str, Any], deck: dict[str, Any] | N
         rental_manager, see input_deck.get_rental_manager); "personal_use_plan" (the plan whose nights you keep
         for yourself). scenario needs "horizon_years", "rental_manager" and "personal_use_plan";
       "ci", "outer_ci"; "terms" (the log-space structure, for the ΔW stage -- see the comment at the return)."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     inputs = get_rental_operations_inputs(deck)
     manager = get_rental_manager(scenario, deck)
-    priors = load_rental_priors()
-    rentable = rentable_nights_by_month(deck, scenario["personal_use_plan"])
+    priors = load_rental_priors(ctx)
+    rentable = rentable_nights_by_month(ctx, scenario["personal_use_plan"])
     closing_month = get_closing_date(deck)["closing_month"]
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
@@ -212,7 +210,7 @@ def compute_rental_operations(scenario: dict[str, Any], deck: dict[str, Any] | N
 
     horizon_months = int(scenario["horizon_years"]) * 12
     # The adr latent's growth factor from closing (h = 0 -> 1): median path and log-variance by month.
-    growth = project_term_structure(get_growth_fit(inputs["adr_growth_latent"], deck), 1.0, horizon_months, ci=ci)
+    growth = project_term_structure(get_growth_fit(inputs["adr_growth_latent"], ctx), 1.0, horizon_months, ci=ci)
     growth_mu = np.log(growth["median"].to_numpy())
     growth_var = (np.log(growth["hi"].to_numpy() / growth["median"].to_numpy()) / norm.ppf(ci[1])) ** 2
 

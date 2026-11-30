@@ -23,11 +23,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.grown_cost import project_grown_monthly_cost
-from condobuyuq2026.input_deck import get_personal_use_inputs, load_deck
+from condobuyuq2026.input_deck import get_personal_use_inputs
 
 
-def compute_personal_use(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def compute_personal_use(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """Projects one scenario's alternate-lodging cost over its horizon (see the module docstring).
     Returns:
       "monthly": DataFrame indexed by scenario month h (0 = closing month) with calendar_month, year,
@@ -36,7 +37,7 @@ def compute_personal_use(scenario: dict[str, Any], deck: dict[str, Any] | None =
         lodging_<band> bands;
       "horizon": {"lodging_mean", "lodging_sd", lodging_<band>};
       "inputs": get_personal_use_inputs' result for the scenario's personal_use_plan; "ci", "outer_ci"."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     inputs = get_personal_use_inputs(deck, scenario["personal_use_plan"])
     personal = inputs["personal_use_days_by_month"]
     projection = project_grown_monthly_cost(
@@ -44,7 +45,7 @@ def compute_personal_use(scenario: dict[str, Any], deck: dict[str, Any] | None =
         inputs["alternate_lodging_growth_latent"],
         int(scenario["horizon_years"]),
         "lodging",
-        deck,
+        ctx,
     )
     monthly, annual = projection["monthly"], projection["annual"]
     monthly.insert(2, "personal_days", monthly["calendar_month"].map(personal))

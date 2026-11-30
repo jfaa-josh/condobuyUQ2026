@@ -1,10 +1,10 @@
 """Distribution checks for the three FOUNDING forecast models (general, home_price, market): does each fitted
 model's assumed distribution describe the data it was fitted from? (User request, 2026-11-28.) Rebuilt
-offline on every run (run/main.py) from the saved fit and data/raw -- no live API calls. Diagnostics only:
+offline on every run (run/main.py) from the saved fit and workspace/data/raw -- no live API calls. Diagnostics only:
 nothing downstream reads them except the run's warnings.
 
-Two plots per model, saved next to its other plots (models/<model_name>/plots/), plus the numbers
-(models/<model_name>/distribution_check.json):
+Two plots per model, saved next to its other plots (workspace/models/<model_name>/plots/), plus the numbers
+(workspace/models/<model_name>/distribution_check.json):
 
 1. fit_check.png -- EVERY TRAINING POINT over the distribution the fit assumes for it. The fit
    (utils.ou_fitting.fit_annual_ou) regresses each 12-month log growth a_(t+12) on the one a year earlier,
@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     DERIVED_LATENT_COMPONENTS,
     _sweep,
@@ -48,8 +49,6 @@ from condobuyuq2026.input_deck import (
     get_report_band,
     get_warning_thresholds,
 )
-from condobuyuq2026.input_deck import load_deck as _load_deck
-from condobuyuq2026.paths import model_dir
 from condobuyuq2026.plotting.forecast_plots import plot_fit_check, plot_horizon_check
 from condobuyuq2026.raw_data import load_monthly_series
 from condobuyuq2026.utils.ou_fitting import project_term_structure
@@ -67,15 +66,15 @@ def _coverage(z: np.ndarray, band: tuple[float, float]) -> float:
     return float(np.mean((z >= lo) & (z <= hi))) if z.size else math.nan
 
 
-def build_forecast_model_check(name: str, deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_forecast_model_check(name: str, ctx: RunContext) -> dict[str, Any]:
     """Builds the two check plots and the JSON for forecast_models.<name> (see the module docstring). Returns
     {"name", "model_name", "fit_check": {...}, "horizons": {h: {...}}, "plots": {...}, "json_path", "warnings"}."""
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     model_name = get_forecast_model_name(name, deck)
-    fit = get_fitted_forecast_model(name, deck)
+    fit = get_fitted_forecast_model(name, ctx)
     report, outer = get_report_band(deck), get_outer_band(deck)
     tolerance = get_warning_thresholds(deck)["forecast_band_coverage"]
-    index = load_monthly_series(model_name)
+    index = load_monthly_series(ctx.workspace, model_name)
     log_index = cast(pd.Series, np.log(index))
 
     # 1. Training points: a_(t+12) against Normal(alpha + beta a_t, resid sd), dated at t+12.
@@ -139,7 +138,7 @@ def build_forecast_model_check(name: str, deck: dict[str, Any] | None = None) ->
                             f"{numbers['report_coverage']:.0%} (tolerance +/-{tolerance:.0%}; actual/model spread "
                             f"{numbers['spread_ratio']:.2f})")
 
-    plots_dir = model_dir(model_name) / "plots"
+    plots_dir = ctx.workspace.model_dir(model_name) / "plots"
     title = f"forecast_models.{name} ({model_name})"
     plots = {
         "fit_check": plot_fit_check(dates, paired["next"].to_numpy(), predicted.to_numpy(), resid_sd, z_fit, report,
@@ -149,12 +148,11 @@ def build_forecast_model_check(name: str, deck: dict[str, Any] | None = None) ->
     result = {"name": name, "model_name": model_name, "fit_check": fit_check,
               "horizons": {str(h): v for h, v in horizons.items()}, "report_band": list(report),
               "outer_band": list(outer), "warnings": warnings}
-    json_path = model_dir(model_name) / "distribution_check.json"
+    json_path = ctx.workspace.model_dir(model_name) / "distribution_check.json"
     json_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return {**result, "plots": plots, "json_path": json_path}
 
 
-def build_all_forecast_model_checks(deck: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+def build_all_forecast_model_checks(ctx: RunContext) -> dict[str, dict[str, Any]]:
     """build_forecast_model_check for each founding process."""
-    deck = deck if deck is not None else _load_deck()
-    return {name: build_forecast_model_check(name, deck) for name in DERIVED_LATENT_COMPONENTS}
+    return {name: build_forecast_model_check(name, ctx) for name in DERIVED_LATENT_COMPONENTS}

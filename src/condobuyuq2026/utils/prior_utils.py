@@ -21,16 +21,16 @@ TWO CLASSES OF PRIOR, now distinguished explicitly (see carrying_costs.INFORMED_
   maintenance_annual still has a genuine hand-elicited GUESS at its own current value (see
   build_maintenance_prior_model for how its own point-uncertainty is derived from the latent's own
   process instead of a separately hand-picked cv). Saved under
-  models/carrying_cost_priors/uninformed/<name>/.
+  workspace/models/carrying_cost_priors/uninformed/<name>/.
 - INFORMED (market_value): fits the Denver-metro home_price trend (with its own propagated
   uncertainty) once from real Denver data, then CALIBRATES it to actual Keystone dollars via a
   simple linear fit (slope + intercept, least squares) against however many of this property's own
   known real reassessment values exist (deck field market_value.validation_data_source names a
-  data/manual/ CSV of them -- see load_market_value_history and fit_market_value_calibration) --
+  workspace/inputs/files/ CSV of them -- see load_market_value_history and fit_market_value_calibration) --
   USED DIRECTLY in the saved forward model (build_market_value_change_magnitude), not just reported
   as a diagnostic. Saved periods are in ACTUAL USD -- no further scaling needed downstream (see
   build_market_value_change_magnitude's own docstring for why). Saved under
-  models/carrying_cost_priors/informed/<name>/.
+  workspace/models/carrying_cost_priors/informed/<name>/.
 """
 
 from __future__ import annotations
@@ -46,6 +46,7 @@ import pandas as pd
 from scipy.optimize import brentq
 from scipy.stats import norm
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.carrying_costs import (
     bake_calendar_month_periods,
     carrying_cost_prior_path,
@@ -75,8 +76,6 @@ from condobuyuq2026.input_deck import (
     get_special_assessment_config,
     get_utilities_prior_config,
 )
-from condobuyuq2026.input_deck import load_deck as _load_deck
-from condobuyuq2026.paths import DATA_MANUAL_DIR
 from condobuyuq2026.plotting.forecast_plots import (
     plot_market_value_calibration,
     plot_market_value_correction_diagnostic,
@@ -89,7 +88,6 @@ from condobuyuq2026.raw_data import load_monthly_series
 from condobuyuq2026.input_deck import get_personal_use_plans
 from condobuyuq2026.rental_operations import expected_occupied_days_by_month, load_history_occupied_days
 from condobuyuq2026.utils.rental_prior_utils import cpi_restatement_factors
-from condobuyuq2026.utils.manual_utils import model_fit_path, model_plots_dir
 from condobuyuq2026.utils.ou_fitting import project_term_structure
 
 
@@ -156,7 +154,7 @@ def _window_average_index(monthly_series: pd.Series, window_start: pd.Timestamp,
 
 
 def fit_market_value_calibration(
-    deck: dict[str, Any] | None = None, history: list[dict[str, Any]] | None = None
+    ctx: RunContext, history: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
     """FITTING AND VALIDATION APPROACH, in brief: home_price's own OU fit already captures Denver-
     metro market TREND and uncertainty from real Denver data; this function calibrates that trend
@@ -188,15 +186,15 @@ def fit_market_value_calibration(
     exact averaging window (window_start through window_end, matching what the assessor actually
     used for that record -- see load_market_value_history). load_market_value_history always returns
     at least ONE record (see that function's own docstring), so this always has something to fit
-    even before any real data/manual/<...>.csv exists.
+    even before any real workspace/inputs/files/<...>.csv exists.
 
     Returns {"slope", "intercept", "observations": [{"effective_year", "denver_window_avg",
     "keystone_actual"}, ...]}.
     """
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     config = get_market_value_config(deck)
-    monthly_series = load_monthly_series(get_forecast_model_name(config["latent"], deck))
-    history = history if history is not None else load_market_value_history(deck)
+    monthly_series = load_monthly_series(ctx.workspace, get_forecast_model_name(config["latent"], deck))
+    history = history if history is not None else load_market_value_history(ctx)
 
     observations = [
         {
@@ -258,7 +256,7 @@ def annotate_observation_timing(
 
 
 def build_market_value_naive_reference(
-    deck: dict[str, Any] | None = None, history: list[dict[str, Any]] | None = None, horizon_months: int = 120
+    ctx: RunContext, history: list[dict[str, Any]] | None = None, horizon_months: int = 120
 ) -> pd.DataFrame:
     """MODEL-DIAGNOSTIC ONLY -- never read by any scenario run, and NOT used by
     build_market_value_change_magnitude itself. Projects home_price's raw OU fit as ONE continuous
@@ -275,11 +273,11 @@ def build_market_value_naive_reference(
     both the deck's report_quantiles and the wide (0.01, 0.99) reference band) with columns
     "median"/"lo"/"hi"/"lo_outer"/"hi_outer", all pre-scaled to USD by the plain factor.
     """
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     config = get_market_value_config(deck)
-    latent_fit = get_growth_fit(config["latent"], deck)
-    monthly_series = load_monthly_series(get_forecast_model_name(config["latent"], deck))
-    history = history if history is not None else load_market_value_history(deck)
+    latent_fit = get_growth_fit(config["latent"], ctx)
+    monthly_series = load_monthly_series(ctx.workspace, get_forecast_model_name(config["latent"], deck))
+    history = history if history is not None else load_market_value_history(ctx)
 
     closing = get_closing_date(deck)
     closing_calendar_date = pd.Timestamp(year=closing["closing_year"], month=closing["closing_month"], day=1)
@@ -311,7 +309,7 @@ def build_market_value_naive_reference(
     )
 
 
-def build_market_value_change_magnitude(deck: dict[str, Any] | None = None, horizon_months: int = 120) -> dict[str, Any]:
+def build_market_value_change_magnitude(ctx: RunContext, horizon_months: int = 120) -> dict[str, Any]:
     """Builds market_value's own CHANGE-MAGNITUDE model, already in ACTUAL USD -- no further
     scaling needed downstream (see fit_market_value_calibration's own docstring for the fitting/
     validation approach, and the "no more scaling" rationale below) -- independent of any particular
@@ -349,7 +347,7 @@ def build_market_value_change_magnitude(deck: dict[str, Any] | None = None, hori
     fitted calibration line even though that line is itself informed by this same value (see
     fit_market_value_calibration's own docstring for why those are different things).
     """
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     config = get_market_value_config(deck)
     if config["latent"] not in DERIVED_LATENT_COMPONENTS:
         raise NotImplementedError(
@@ -358,14 +356,14 @@ def build_market_value_change_magnitude(deck: dict[str, Any] | None = None, hori
             "forecast_models' three founding processes (general/home_price/market), not a synthetic "
             "derived_latents entry."
         )
-    latent_fit = get_growth_fit(config["latent"], deck)
-    monthly_series = load_monthly_series(get_forecast_model_name(config["latent"], deck))
+    latent_fit = get_growth_fit(config["latent"], ctx)
+    monthly_series = load_monthly_series(ctx.workspace, get_forecast_model_name(config["latent"], deck))
 
     closing = get_closing_date(deck)
     closing_calendar_date = pd.Timestamp(year=closing["closing_year"], month=closing["closing_month"], day=1)
     denver_level_at_closing = cast(float, monthly_series.asof(closing_calendar_date))
 
-    calibration = fit_market_value_calibration(deck)
+    calibration = fit_market_value_calibration(ctx)
     slope, intercept = calibration["slope"], calibration["intercept"]
 
     reassessment_frequency_months = config["reassessment_frequency_years"] * 12
@@ -476,9 +474,9 @@ def _current_cycle_observation(deck: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def load_market_value_history(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Loads market_value.validation_data_source (a filename under data/manual/ -- see that field's
-    own deck comment and data/manual/README.md's entry for the file format) -- the county assessor's
+def load_market_value_history(ctx: RunContext) -> list[dict[str, Any]]:
+    """Loads market_value.validation_data_source (a filename under <workspace>/inputs/files/ -- see that field's
+    own deck comment for the file format) -- the county assessor's
     own ACTUAL past reassessment records for this property -- PLUS an automatically-synthesized
     record for the CURRENT cycle (see _current_cycle_observation; this is what "add the current
     initial price to the same variable" means -- initial_price is never hand-duplicated into the
@@ -491,13 +489,13 @@ def load_market_value_history(deck: dict[str, Any] | None = None) -> list[dict[s
     single-point fallback then degenerates to using that one record, equivalent to the model's
     original initial_price-only anchor.
     """
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     config = get_market_value_config(deck)
     records: list[dict[str, Any]] = [_current_cycle_observation(deck)]
 
     filename = config["validation_data_source"]
     if filename:
-        path = DATA_MANUAL_DIR / filename
+        path = ctx.workspace.input_file(filename)
         if path.exists():
             df = pd.read_csv(path)
             records.extend(
@@ -622,7 +620,7 @@ def bake_hoa_monthly_periods(
     return periods
 
 
-def build_hoa_dues_prior_model(deck: dict[str, Any] | None = None, horizon_months: int = 120) -> dict[str, Path]:
+def build_hoa_dues_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
     """Builds carrying_costs.hoa_dues_annual's own KNOWN-VALUE+GROWTH projection.
 
     `initial_annual_dues` and `initial_annual_association_dues` are COMBINED into one starting value
@@ -643,9 +641,9 @@ def build_hoa_dues_prior_model(deck: dict[str, Any] | None = None, horizon_month
     flat for 11 months then jump every January, structurally identical in shape to market_value's own
     reassessment stair-step, just monthly instead of multi-year).
     """
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     config = get_hoa_dues_config(deck)
-    latent_fit = get_growth_fit(config["latent"], deck)
+    latent_fit = get_growth_fit(config["latent"], ctx)
     initial_combined = config["initial_annual_dues"] + config["initial_annual_association_dues"]
     association_dues_fraction = config["initial_annual_association_dues"] / initial_combined
 
@@ -658,7 +656,7 @@ def build_hoa_dues_prior_model(deck: dict[str, Any] | None = None, horizon_month
     periods = bake_hoa_monthly_periods(annual_periods, association_dues_fraction, horizon_months, closing_month)
 
     path_segment = carrying_cost_prior_path("hoa_dues_annual")
-    fit_path = model_fit_path(path_segment)
+    fit_path = ctx.workspace.model_fit_path(path_segment)
     with fit_path.open("w", encoding="utf-8") as f:
         json.dump(
             {
@@ -673,7 +671,7 @@ def build_hoa_dues_prior_model(deck: dict[str, Any] | None = None, horizon_month
             indent=2,
         )
 
-    plot_path = model_plots_dir(path_segment) / "model.png"
+    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
     plot_periods_stairstep(
         periods,
         ci,
@@ -689,7 +687,7 @@ def build_hoa_dues_prior_model(deck: dict[str, Any] | None = None, horizon_month
 
 
 def _build_guess_plus_growth_model(
-    name: str, initial_guess: float, latent: str, deck: dict[str, Any], horizon_months: int, config_fields: dict[str, Any]
+    name: str, initial_guess: float, latent: str, ctx: RunContext, horizon_months: int, config_fields: dict[str, Any]
 ) -> dict[str, Path]:
     """Shared builder for the two GUESS+GROWTH entries (insurance_annual, maintenance_annual): a
     hand-elicited guess at today's value, with NO real truth data behind it, so its own point-in-time
@@ -705,7 +703,8 @@ def _build_guess_plus_growth_model(
     resolution -- not a separate project_term_structure recomputation) via plot_periods_projection, so
     model.png is guaranteed to show exactly what fit.json holds.
     """
-    latent_fit = get_growth_fit(latent, deck)
+    deck = ctx.deck
+    latent_fit = get_growth_fit(latent, ctx)
     extra_log_variance = latent_fit["sig"] ** 2 * latent_fit["tau"] / 2
 
     report_quantiles = get_report_quantiles(deck)
@@ -717,7 +716,7 @@ def _build_guess_plus_growth_model(
     periods = bake_monthly_periods(projection, ci, horizon_months)
 
     path_segment = carrying_cost_prior_path(name)
-    fit_path = model_fit_path(path_segment)
+    fit_path = ctx.workspace.model_fit_path(path_segment)
     with fit_path.open("w", encoding="utf-8") as f:
         json.dump(
             {
@@ -730,7 +729,7 @@ def _build_guess_plus_growth_model(
             indent=2,
         )
 
-    plot_path = model_plots_dir(path_segment) / "model.png"
+    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
     plot_periods_projection(
         periods,
         ci,
@@ -743,40 +742,40 @@ def _build_guess_plus_growth_model(
     return {"fit_path": fit_path, "plot_path": plot_path}
 
 
-def build_insurance_prior_model(deck: dict[str, Any] | None = None, horizon_months: int = 120) -> dict[str, Path]:
+def build_insurance_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
     """Builds carrying_costs.insurance_annual's own GUESS+GROWTH projection (REDESIGNED 2026-09-30:
     moved from a known-value shape to this one -- a real current premium isn't actually known truth
     data the way hoa_dues_annual's dues are, it's an ESTIMATE, so it needs the same
     point-in-time-uncertainty treatment maintenance_annual already has -- see
     _build_guess_plus_growth_model for the shared mechanism)."""
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     config = get_insurance_config(deck)
     return _build_guess_plus_growth_model(
         "insurance_annual",
         config["initial_guess_premium"],
         config["latent"],
-        deck,
+        ctx,
         horizon_months,
         {"initial_guess_premium": config["initial_guess_premium"]},
     )
 
 
-def build_maintenance_prior_model(deck: dict[str, Any] | None = None, horizon_months: int = 120) -> dict[str, Path]:
+def build_maintenance_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
     """Builds carrying_costs.maintenance_annual's own GUESS+GROWTH projection -- see
     _build_guess_plus_growth_model for the shared mechanism (insurance_annual uses the same one)."""
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     config = get_maintenance_config(deck)
     return _build_guess_plus_growth_model(
         "maintenance_annual",
         config["initial_guess_mean"],
         config["latent"],
-        deck,
+        ctx,
         horizon_months,
         {"initial_guess_mean": config["initial_guess_mean"]},
     )
 
 
-def build_special_assessment_prior_model(deck: dict[str, Any] | None = None, horizon_months: int = 120) -> dict[str, Path]:
+def build_special_assessment_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
     """Builds carrying_costs.special_assessment's FREQUENCY x SIZE model (redesigned 2026-11-22 from
     the old p x lognormal-severity expected-value projection -- see the deck comment).
 
@@ -792,17 +791,17 @@ def build_special_assessment_prior_model(deck: dict[str, Any] | None = None, hor
 
     model.png shows P(N = k) against horizon length (1..horizon_months/12 years), via the SAME
     carrying_costs.special_assessment_count_probabilities the per-scenario model uses."""
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     config = get_special_assessment_config(deck)
 
     if config["latent"] == SPECIAL_ASSESSMENT_NO_GROWTH:
         size_growth_multiplier = [1.0] * (horizon_months + 1)
     else:
-        projection = project_term_structure(get_growth_fit(config["latent"], deck), p0=1.0, horizon_months=horizon_months)
+        projection = project_term_structure(get_growth_fit(config["latent"], ctx), p0=1.0, horizon_months=horizon_months)
         size_growth_multiplier = [float(m) for m in projection["median"]]
 
     path_segment = carrying_cost_prior_path("special_assessment")
-    fit_path = model_fit_path(path_segment)
+    fit_path = ctx.workspace.model_fit_path(path_segment)
     with fit_path.open("w", encoding="utf-8") as f:
         json.dump({**config, "size_growth_multiplier": size_growth_multiplier}, f, indent=2)
 
@@ -813,7 +812,7 @@ def build_special_assessment_prior_model(deck: dict[str, Any] | None = None, hor
             for years in horizons
         }
     ).T
-    plot_path = model_plots_dir(path_segment) / "model.png"
+    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
     plot_special_assessment_count_by_horizon(
         count_table,
         config["k_max"],
@@ -825,14 +824,14 @@ def build_special_assessment_prior_model(deck: dict[str, Any] | None = None, hor
 
 
 
-def load_temperature_seasonal_data(filename: str) -> dict[str, float]:
-    """Loads data/manual/<filename> (columns "month","avg_temp_f" -- see that file's own README
-    entry) into {month: avg_temp_f}. Raises ValueError unless the rows are exactly MONTH_KEYS, in
-    order -- every month-keyed dict here relies on that order."""
-    df = pd.read_csv(DATA_MANUAL_DIR / filename)
+def load_temperature_seasonal_data(filename: str, ctx: RunContext) -> dict[str, float]:
+    """Loads the input file <workspace>/inputs/files/<filename> (columns "month","avg_temp_f" -- see
+    carrying_costs.utilities.seasonal_data_source's deck comment) into {month: avg_temp_f}. Raises ValueError
+    unless the rows are exactly MONTH_KEYS, in order -- every month-keyed dict here relies on that order."""
+    df = pd.read_csv(ctx.workspace.input_file(filename))
     temperatures = dict(zip(df["month"], df["avg_temp_f"].astype(float), strict=True))
     if tuple(temperatures) != MONTH_KEYS:
-        raise ValueError(f"data/manual/{filename}: months must be exactly {MONTH_KEYS} in order, got {tuple(temperatures)}")
+        raise ValueError(f"input file {filename}: months must be exactly {MONTH_KEYS} in order, got {tuple(temperatures)}")
     return temperatures
 
 
@@ -1100,7 +1099,7 @@ def _utilities_balance_point_note(config: dict[str, Any], heating: dict[str, Any
     )
 
 
-def combine_utility_bills(bills: list[dict[str, Any]], deck: dict[str, Any]) -> dict[str, Any]:
+def combine_utility_bills(bills: list[dict[str, Any]], ctx: RunContext) -> dict[str, Any]:
     """carrying_costs.utilities.bills -> ONE average monthly bill in closing-date dollars (user, 2026-11-30:
     "correct each year for inflation before compiling them"): each included entry's average_monthly_cost is
     restated from its own `year` with the general CPI (the same restatement rental ADR uses,
@@ -1110,7 +1109,7 @@ def combine_utility_bills(bills: list[dict[str, Any]], deck: dict[str, Any]) -> 
     bill + "cpi_factor" and "restated", included or not), "included_count", "spread_sd" (None for one entry),
     "warnings"}."""
     factors, warnings = cpi_restatement_factors(
-        {b["year"] for b in bills}, deck, what="utility bills", where="carrying_costs.utilities.bills"
+        {b["year"] for b in bills}, ctx, what="utility bills", where="carrying_costs.utilities.bills"
     )
     entries = [{**b, "cpi_factor": factors[b["year"]], "restated": b["average_monthly_cost"] * factors[b["year"]]}
                for b in bills]
@@ -1136,7 +1135,7 @@ def _bill_year_mismatch_warning(bills: list[dict[str, Any]], history: dict[str, 
             "(calibration_occupied_days_by_month: history) -- the years should match"]
 
 
-def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_months: int = 120) -> dict[str, Any]:
+def build_utilities_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Any]:
     """Builds carrying_costs.utilities' THREE-CATEGORY model (redesigned 2026-11-22, replacing the
     temperature-sine seasonal shape and its hand-picked 0.3 summer floor -- see the deck comment for the
     three categories). The old shape spread the bill by temperature alone; this one separates what
@@ -1172,19 +1171,19 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
 
     Returns {"fit_path", "plot_path", "seasonal_shape_plot_path", "utilities_report"} -- the report is
     printed by reporting.print_carrying_cost_prior_build_report."""
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     config = get_utilities_prior_config(deck)
-    combined_bills = combine_utility_bills(config["bills"], deck)
+    combined_bills = combine_utility_bills(config["bills"], ctx)
     config["average_monthly_cost"] = combined_bills["average_monthly_cost"]
     bill_warnings = list(combined_bills["warnings"])
-    latent_fit = get_growth_fit(config["latent"], deck)
+    latent_fit = get_growth_fit(config["latent"], ctx)
     closing_month = get_closing_date(deck)["closing_month"]
 
     heating = resolve_heating_type(config["heating_type"], config["heating_share"], config["components"])
-    temperatures = load_temperature_seasonal_data(config["seasonal_data_source"])
+    temperatures = load_temperature_seasonal_data(config["seasonal_data_source"], ctx)
 
     first_plan = get_personal_use_plans(deck)[0]["name"]
-    deck_days, deck_warnings = cap_occupied_days(expected_occupied_days_by_month(deck, first_plan))
+    deck_days, deck_warnings = cap_occupied_days(expected_occupied_days_by_month(ctx, first_plan))
     calibration_warnings: list[str]
     calibration_choice = config["calibration_occupied_days_by_month"]
     if calibration_choice == UTILITIES_CALIBRATION_OCCUPANCY_FROM_DECK:
@@ -1192,7 +1191,7 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
         calibration_source = (f"deck occupancy under personal_use plan '{first_plan}' (assumes the previous owner "
                               "used the unit like you will)")
     elif calibration_choice == UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY:
-        history = load_history_occupied_days()
+        history = load_history_occupied_days(ctx)
         if history is None:
             raise ValueError(
                 "carrying_costs.utilities.calibration_occupied_days_by_month is 'history', but no included "
@@ -1247,7 +1246,7 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
     }
 
     path_segment = carrying_cost_prior_path("utilities")
-    fit_path = model_fit_path(path_segment)
+    fit_path = ctx.workspace.model_fit_path(path_segment)
     with fit_path.open("w", encoding="utf-8") as f:
         json.dump(
             {
@@ -1279,7 +1278,7 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
             indent=2,
         )
 
-    plot_path = model_plots_dir(path_segment) / "model.png"
+    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
     plot_periods_projection(
         periods,
         ci,
@@ -1295,7 +1294,7 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
         zoom_months=12,
     )
 
-    seasonal_shape_plot_path = model_plots_dir(path_segment) / "seasonal_shape.png"
+    seasonal_shape_plot_path = ctx.workspace.model_plots_dir(path_segment) / "seasonal_shape.png"
     plot_utilities_year1_breakdown(
         year_1,
         title=(
@@ -1315,7 +1314,7 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
     }
 
 
-def build_market_value_informed_model(deck: dict[str, Any] | None = None, horizon_months: int = 120) -> dict[str, Path]:
+def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
     """Builds carrying_costs.property_tax.market_value's own CHANGE-MAGNITUDE model (see
     build_market_value_change_magnitude for the actual computation and units -- ALREADY in USD, see
     that function's own docstring) and its sanity-check plot, PLUS (this is the "informed" half) a
@@ -1338,7 +1337,7 @@ def build_market_value_informed_model(deck: dict[str, Any] | None = None, horizo
     The saved model.png draws each reassessment period as its OWN independent object (see
     plotting.forecast_plots.plot_periods_stairstep) -- a clean vertical break at each
     reassessment instead of a diagonal line connecting periods, since the value doesn't actually
-    move between reassessments. Saves models/carrying_cost_priors/informed/market_value/fit.json +
+    move between reassessments. Saves workspace/models/carrying_cost_priors/informed/market_value/fit.json +
     plots/model.png (+ plots/calibration_fit.png and plots/correction_diagnostic.png if history has
     at least 2 rows).
 
@@ -1354,17 +1353,17 @@ def build_market_value_informed_model(deck: dict[str, Any] | None = None, horizo
     fit_market_value_calibration's own slope/intercept/observations, for
     reporting.print_carrying_cost_prior_build_report)}.
     """
-    deck = deck if deck is not None else _load_deck()
-    change_magnitude = build_market_value_change_magnitude(deck, horizon_months)
+    deck = ctx.deck
+    change_magnitude = build_market_value_change_magnitude(ctx, horizon_months)
 
     path_segment = carrying_cost_prior_path("market_value")
-    fit_path = model_fit_path(path_segment)
+    fit_path = ctx.workspace.model_fit_path(path_segment)
     with fit_path.open("w", encoding="utf-8") as f:
         json.dump(change_magnitude, f, indent=2)
 
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
-    plot_path = model_plots_dir(path_segment) / "model.png"
+    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
     plot_periods_stairstep(
         change_magnitude["periods"],
         ci,
@@ -1377,7 +1376,7 @@ def build_market_value_informed_model(deck: dict[str, Any] | None = None, horizo
     result: dict[str, Any] = {"fit_path": fit_path, "plot_path": plot_path}
     calibration = change_magnitude["calibration"]
     if len(calibration["observations"]) >= 2:
-        calibration_plot_path = model_plots_dir(path_segment) / "calibration_fit.png"
+        calibration_plot_path = ctx.workspace.model_plots_dir(path_segment) / "calibration_fit.png"
         plot_market_value_calibration(
             calibration,
             title="Market Value — Denver-to-Keystone Calibration",
@@ -1386,15 +1385,15 @@ def build_market_value_informed_model(deck: dict[str, Any] | None = None, horizo
         result["calibration_plot_path"] = calibration_plot_path
         result["calibration_report"] = calibration
 
-        history = load_market_value_history(deck)
+        history = load_market_value_history(ctx)
         closing = get_closing_date(deck)
         closing_calendar_date = pd.Timestamp(year=closing["closing_year"], month=closing["closing_month"], day=1)
-        naive_trajectory = build_market_value_naive_reference(deck, history, horizon_months)
+        naive_trajectory = build_market_value_naive_reference(ctx, history, horizon_months)
         observations_with_timing = [
             annotate_observation_timing(record, closing_calendar_date, change_magnitude["reassessment_frequency_years"])
             for record in history
         ]
-        diagnostic_plot_path = model_plots_dir(path_segment) / "correction_diagnostic.png"
+        diagnostic_plot_path = ctx.workspace.model_plots_dir(path_segment) / "correction_diagnostic.png"
         plot_market_value_correction_diagnostic(
             naive_trajectory,
             change_magnitude["periods"],
@@ -1410,7 +1409,7 @@ def build_market_value_informed_model(deck: dict[str, Any] | None = None, horizo
 
 
 def build_all_carrying_cost_prior_models(
-    deck: dict[str, Any] | None = None, horizon_months: int | None = None
+    ctx: RunContext, horizon_months: int | None = None
 ) -> dict[str, dict[str, Any]]:
     """Builds every carrying_costs prior: the five UNINFORMED entries (hoa_dues_annual/
     insurance_annual/maintenance_annual each now their own dedicated build_* function since their
@@ -1422,13 +1421,13 @@ def build_all_carrying_cost_prior_models(
     which is which. Returns {name: {"fit_path": ..., "plot_path": ..., ...}}. horizon_months defaults to the
     sweep's longest horizon (input_deck.get_build_horizon_months); each build_* below keeps 120 as its own
     default only for one-off calls."""
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     horizon_months = horizon_months if horizon_months is not None else get_build_horizon_months(deck)
     return {
-        "hoa_dues_annual": build_hoa_dues_prior_model(deck, horizon_months),
-        "insurance_annual": build_insurance_prior_model(deck, horizon_months),
-        "maintenance_annual": build_maintenance_prior_model(deck, horizon_months),
-        "market_value": build_market_value_informed_model(deck, horizon_months),
-        "special_assessment": build_special_assessment_prior_model(deck, horizon_months),
-        "utilities": build_utilities_prior_model(deck, horizon_months),
+        "hoa_dues_annual": build_hoa_dues_prior_model(ctx, horizon_months),
+        "insurance_annual": build_insurance_prior_model(ctx, horizon_months),
+        "maintenance_annual": build_maintenance_prior_model(ctx, horizon_months),
+        "market_value": build_market_value_informed_model(ctx, horizon_months),
+        "special_assessment": build_special_assessment_prior_model(ctx, horizon_months),
+        "utilities": build_utilities_prior_model(ctx, horizon_months),
     }

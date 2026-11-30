@@ -8,7 +8,7 @@ stacking (0/15/20%), the 3.8% NIIT, itemizing vs. the standard deduction, and th
 of the tables rather than a hand-set marginal rate.
 
 THE LAW comes from the selected tax jurisdiction (jurisdictions.load_tax_jurisdiction: federal + the
-property's state + county + municipality data files under data/tax_jurisdictions/, plus the residence
+property's state + county + municipality data files under src/condobuyuq2026/jurisdictions/data/, plus the residence
 state). This module holds no statutory numbers of its own.
 
 PER-YEAR PROPERTY ITEMS (compute_owner_tax_schedule), by tax_use_class (read from
@@ -74,6 +74,7 @@ from typing import Any
 
 import pandas as pd
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.carrying_costs import compute_carrying_costs_schedule, project_sale_price
 from condobuyuq2026.input_deck import (
     get_acquisition_inputs,
@@ -81,7 +82,6 @@ from condobuyuq2026.input_deck import (
     get_exit_inputs,
     get_rental_manager,
     get_taxes_inputs,
-    load_deck,
 )
 from condobuyuq2026.jurisdictions import TaxJurisdiction, load_tax_jurisdiction
 from condobuyuq2026.rental_operations import compute_rental_operations
@@ -103,24 +103,24 @@ NO_PROPERTY: dict[str, float] = {
 INVESTMENT_ITEMS = ("interest_income", "qualified_dividends", "investment_ltcg")
 
 
-def get_scenario_tax_jurisdiction(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> TaxJurisdiction:
+def get_scenario_tax_jurisdiction(scenario: dict[str, Any], ctx: RunContext) -> TaxJurisdiction:
     """The composed tax layers for this scenario: the deck's taxes.jurisdiction + the scenario's
     residency_state as the residence state."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     return load_tax_jurisdiction(get_taxes_inputs(deck)["jurisdiction"], scenario["residency_state"])
 
 
-def gross_rent_by_year(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> pd.Series:
+def gross_rent_by_year(scenario: dict[str, Any], ctx: RunContext) -> pd.Series:
     """Expected (mean) gross rental revenue per scenario year, pre-lodging-tax, from
     scenario["rental_operations"] (computed here if runner hasn't stored it yet)."""
-    rental_operations = scenario.get("rental_operations") or compute_rental_operations(scenario, deck)
+    rental_operations = scenario.get("rental_operations") or compute_rental_operations(scenario, ctx)
     return rental_operations["annual"]["gross_mean"]
 
 
-def estimate_sale_proceeds(sale_price: float, deck: dict[str, Any] | None = None) -> dict[str, float]:
+def estimate_sale_proceeds(sale_price: float, ctx: RunContext) -> dict[str, float]:
     """selling_costs_total = exit.selling_costs.fixed_fees + percent_of_price * sale_price (the deck's
     own composite-cost pattern); net_sale_proceeds = sale_price - selling_costs_total."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     exit_inputs = get_exit_inputs(deck)
     selling_costs_total = (
         exit_inputs["selling_costs_fixed_fees"] + exit_inputs["selling_costs_percent_of_price"] * sale_price
@@ -204,12 +204,12 @@ def tax_effect(
     return _tax_effect(jurisdiction, taxes_inputs, tax_year, with_items, without_items)
 
 
-def tax_rules_applied(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def tax_rules_applied(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """The derived rules this scenario's taxes use (for the schedule and the report): use class,
     depreciation period, passive status, and the shares/basis they act on."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     taxes_inputs = get_taxes_inputs(deck)
-    federal = get_scenario_tax_jurisdiction(scenario, deck).federal
+    federal = get_scenario_tax_jurisdiction(scenario, ctx).federal
     classification = scenario["classification"]
     rented, personal = classification["annual_rented_days"], classification["annual_personal_days"]
     used = rented + personal
@@ -237,7 +237,7 @@ def tax_rules_applied(scenario: dict[str, Any], deck: dict[str, Any] | None = No
 
 def compute_owner_tax_schedule(
     scenario: dict[str, Any],
-    deck: dict[str, Any] | None = None,
+    ctx: RunContext,
     investment_income_by_year: dict[int, dict[str, float]] | None = None,
 ) -> pd.DataFrame:
     """Per-year OWN-tenure tax effects for scenario["horizon_years"] (see the module docstring for the
@@ -259,11 +259,11 @@ def compute_owner_tax_schedule(
     residence_state, tax (their sum = the condo's effect that year), cumulative_depr_taken,
     suspended_passive_balance, carry_280a_balance, carry_280a_depr_balance.
     """
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     taxes_inputs = get_taxes_inputs(deck)
-    jurisdiction = get_scenario_tax_jurisdiction(scenario, deck)
+    jurisdiction = get_scenario_tax_jurisdiction(scenario, ctx)
     federal = jurisdiction.federal
-    rules = tax_rules_applied(scenario, deck)
+    rules = tax_rules_applied(scenario, ctx)
     closing_year = get_closing_date(deck)["closing_year"]
 
     horizon_years = scenario["horizon_years"]
@@ -274,7 +274,7 @@ def compute_owner_tax_schedule(
     # carrying_costs.py already computed this (runner.run_scenarios stores it before taxes runs).
     carrying_costs = scenario.get("carrying_costs")
     carrying_costs_schedule = (
-        carrying_costs["annual_schedule"] if carrying_costs else compute_carrying_costs_schedule(scenario, deck)
+        carrying_costs["annual_schedule"] if carrying_costs else compute_carrying_costs_schedule(scenario, ctx)
     )
     # EXPECTED (mean) costs, like gross rent (2026-11-28; the schedule's plain columns are medians).
     property_tax_by_year = carrying_costs_schedule["property_tax_mean"]
@@ -289,7 +289,7 @@ def compute_owner_tax_schedule(
     ].sum(axis=1)
 
     mortgage_interest_by_year = _annual_mortgage_interest(scenario, horizon_years)
-    gross_rent_schedule = gross_rent_by_year(scenario, deck)
+    gross_rent_schedule = gross_rent_by_year(scenario, ctx)
     total_fee_fraction = 1 - get_rental_manager(scenario, deck)["keep_fraction"]
 
     depr_taken, suspended_passive, carry_280a, carry_280a_depr = 0.0, 0.0, 0.0, 0.0
@@ -381,17 +381,17 @@ def compute_owner_tax_schedule(
 
 
 def owner_sale_tax_function(
-    scenario: dict[str, Any], annual_schedule: pd.DataFrame, deck: dict[str, Any] | None = None
+    scenario: dict[str, Any], annual_schedule: pd.DataFrame, ctx: RunContext
 ) -> Callable[[float], dict[str, float]]:
     """The sale's tax effect as a function of the sale price (see the module docstring, SALE): loads the
     jurisdiction and the ending state off annual_schedule's LAST row once, so exit.py can evaluate it at
     many prices. Each call returns compute_owner_sale_tax's dict."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     taxes_inputs = get_taxes_inputs(deck)
-    jurisdiction = get_scenario_tax_jurisdiction(scenario, deck)
+    jurisdiction = get_scenario_tax_jurisdiction(scenario, ctx)
     federal = jurisdiction.federal
     section_121 = federal.section_121
-    rules = tax_rules_applied(scenario, deck)
+    rules = tax_rules_applied(scenario, ctx)
     r = 0.0 if rules["tax_use_class"] == "personal_use" else rules["rental_share"]
     held_months = 12 * scenario["horizon_years"]
     long_term = held_months > federal.long_term_holding_months
@@ -412,7 +412,7 @@ def owner_sale_tax_function(
     }
 
     def sale_tax(sale_price: float) -> dict[str, float]:
-        proceeds = estimate_sale_proceeds(sale_price, deck)
+        proceeds = estimate_sale_proceeds(sale_price, ctx)
         over_cost = proceeds["net_sale_proceeds"] - cost_basis
         rental_gain = r * over_cost + depr_taken
         personal_gain = (1 - r) * over_cost
@@ -461,7 +461,7 @@ def owner_sale_tax_function(
 def compute_owner_sale_tax(
     scenario: dict[str, Any],
     annual_schedule: pd.DataFrame,
-    deck: dict[str, Any] | None = None,
+    ctx: RunContext,
     sale_price: float | None = None,
 ) -> dict[str, float]:
     """The sale's tax effect at one price (see the module docstring, SALE): sale_price, selling_costs_total,
@@ -470,23 +470,21 @@ def compute_owner_sale_tax(
     rental part's deducted loss), nondeductible_personal_loss, released_passive, lost_280a_carry, federal,
     property_state, residence_state, tax (negative = the sale saves tax). sale_price defaults to the
     EXPECTED sale price (carrying_costs.project_sale_price's mean)."""
-    deck = deck if deck is not None else load_deck()
     if sale_price is None:
-        sale_price = project_sale_price(scenario, deck)["mean"]
-    return owner_sale_tax_function(scenario, annual_schedule, deck)(sale_price)
+        sale_price = project_sale_price(scenario, ctx)["mean"]
+    return owner_sale_tax_function(scenario, annual_schedule, ctx)(sale_price)
 
 
-def compute_owner_taxes(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def compute_owner_taxes(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """Top-level entry point for a BUY scenario (tenure=OWN). Requires scenario["acquisition"],
     scenario["classification"], scenario["financing"] to already be set (see runner.run_scenarios'
     ordering). Returns {"annual_schedule" (see compute_owner_tax_schedule), "sale" (see
     compute_owner_sale_tax), "total_tax" (annual "tax" summed + the sale's), "rules" (see
     tax_rules_applied), "jurisdiction" (the composed TaxJurisdiction), "flags" (e.g. the property
     state's statutory-residency warning; informational, doesn't change any number)}."""
-    deck = deck if deck is not None else load_deck()
-    annual_schedule = compute_owner_tax_schedule(scenario, deck)
-    sale = compute_owner_sale_tax(scenario, annual_schedule, deck)
-    jurisdiction = get_scenario_tax_jurisdiction(scenario, deck)
+    annual_schedule = compute_owner_tax_schedule(scenario, ctx)
+    sale = compute_owner_sale_tax(scenario, annual_schedule, ctx)
+    jurisdiction = get_scenario_tax_jurisdiction(scenario, ctx)
 
     flags = []
     residency_days = jurisdiction.property_state.statutory_residency_days
@@ -501,7 +499,7 @@ def compute_owner_taxes(scenario: dict[str, Any], deck: dict[str, Any] | None = 
         "annual_schedule": annual_schedule,
         "sale": sale,
         "total_tax": annual_schedule["tax"].sum() + sale["tax"],
-        "rules": tax_rules_applied(scenario, deck),
+        "rules": tax_rules_applied(scenario, ctx),
         "jurisdiction": jurisdiction,
         "flags": flags,
     }

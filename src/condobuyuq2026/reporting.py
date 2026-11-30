@@ -262,7 +262,7 @@ def print_special_assessment_report(special_assessment: dict[str, Any], threshol
 
 def print_carrying_cost_result_plots_report(result_plots: dict[str, Path]) -> None:
     """Prints where one scenario's own SCALED carrying-cost plots were saved (see
-    results.save_carrying_cost_result_plots) -- results/<scenario>/carrying_costs/, one line total
+    results.save_carrying_cost_result_plots) -- workspace/results/<scenario>/carrying_costs/, one line total
     rather than one per plot (the folder itself is the useful pointer; the report's own year-1
     breakdown line already shows the numbers)."""
     folder = next(iter(result_plots.values())).parent
@@ -458,11 +458,11 @@ def print_run_summary_report(paths: dict[str, Path], scenario_count: int) -> Non
 
 
 def print_stale_results_warning(stale_folders: list[Path]) -> None:
-    """Warns about results/ folders this run didn't write (run_outputs.find_stale_results_folders). Never
+    """Warns about workspace/results/ folders this run didn't write (run_outputs.find_stale_results_folders). Never
     deletes them (user, 2026-11-25)."""
     if stale_folders:
         print(
-            f"WARNING: {len(stale_folders)} folder(s) in results/ were not written by this run (scenarios no longer "
+            f"WARNING: {len(stale_folders)} folder(s) in workspace/results/ were not written by this run (scenarios no longer "
             f"in the sweeps?), left as they are: {', '.join(p.name for p in stale_folders)}"
         )
 
@@ -475,7 +475,7 @@ def print_run_manifest_report(path: Path, warning_count: int) -> None:
 def print_forecast_model_check_report(results: dict[str, dict[str, Any]]) -> None:
     """utils.distribution_checks: one developer line per founding model (where its check plots went, and how often
     actual outcomes fell inside the report band at each horizon), then its coverage warnings."""
-    print("\nChecking forecast models against their own data (models/<model>/plots/fit_check.png, horizon_check.png)...")
+    print("\nChecking forecast models against their own data (workspace/models/<model>/plots/fit_check.png, horizon_check.png)...")
     for name, r in results.items():
         fit = r["fit_check"]
         horizons = ", ".join(f"{h} yr {v['report_coverage']:.0%} (spread x{v['spread_ratio']:.2f})"

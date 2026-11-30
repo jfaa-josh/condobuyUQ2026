@@ -1,5 +1,5 @@
 """Hierarchical tax jurisdictions: federal -> state -> county -> municipality, each layer its own data
-file under data/tax_jurisdictions/ (see that folder's README for the layout and how to add a place).
+file under src/condobuyuq2026/jurisdictions/data/ (see that folder's README for the layout and how to add a place).
 
 input_deck.yaml's taxes.jurisdiction turns layers on: {state: CO, county: summit, municipality: keystone}
 loads federal.yaml + CO/state.yaml + CO/summit/county.yaml + CO/summit/keystone/municipality.yaml;
@@ -37,7 +37,7 @@ LAYER_FILES = {
 
 
 def _load_layer(key: str, level: str) -> JurisdictionLayer:
-    """Loads data/tax_jurisdictions/<key>/<level>.yaml (federal.yaml at the root) into its model class."""
+    """Loads src/condobuyuq2026/jurisdictions/data/<key>/<level>.yaml (federal.yaml at the root) into its model class."""
     path = (
         TAX_JURISDICTIONS_DIR / LAYER_FILES[level]
         if level == "federal"

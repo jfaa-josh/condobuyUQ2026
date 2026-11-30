@@ -24,27 +24,28 @@ from __future__ import annotations
 
 from typing import Any
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.grown_cost import project_grown_monthly_cost
-from condobuyuq2026.input_deck import get_rent_reference_inputs, load_deck
+from condobuyuq2026.input_deck import get_rent_reference_inputs
 
 LEASE_RENEWAL_MONTHS = 12
 
 
-def compute_rent_reference(reference_case: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def compute_rent_reference(reference_case: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """Projects one reference case's lease cost over its horizon (see the module docstring). Returns:
       "monthly": DataFrame indexed by scenario month h (0 = closing month) with calendar_month, year,
         lease_<band> for <band> in median, lo, hi, lo_outer, hi_outer, mean;
       "annual": DataFrame indexed by scenario year with lease_mean, lease_sd and the lease_<band> bands;
       "horizon": {"lease_mean", "lease_sd", lease_<band>};
       "inputs": get_rent_reference_inputs' result; "renew_every_months"; "ci", "outer_ci"."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     inputs = get_rent_reference_inputs(deck)
     projection = project_grown_monthly_cost(
         inputs["lease_cost_by_month"],
         inputs["lease_growth_latent"],
         int(reference_case["horizon_years"]),
         "lease",
-        deck,
+        ctx,
         renew_every_months=LEASE_RENEWAL_MONTHS,
     )
     return {**projection, "inputs": inputs, "renew_every_months": LEASE_RENEWAL_MONTHS}

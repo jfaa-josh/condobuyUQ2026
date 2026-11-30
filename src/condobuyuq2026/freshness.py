@@ -12,7 +12,7 @@ data has been pulled, every later run that same month sees it's already current 
 call entirely -- the live pull only fires again once a new calendar month has fully elapsed.
 
 Each run/manual/build_*.py script (see e.g. build_general_price_model.py) already overwrites its
-own MODEL_NAME's data/raw/<MODEL_NAME>.csv and models/<MODEL_NAME>/ IN PLACE on every run --
+own MODEL_NAME's workspace/data/raw/<MODEL_NAME>.csv and workspace/models/<MODEL_NAME>/ IN PLACE on every run --
 MODEL_NAME itself doesn't change -- so re-running one here never requires updating
 input_deck.yaml's forecast_models.<name>.model_name afterward.
 
@@ -32,15 +32,16 @@ docstring -- so this was harmless, just wasteful; now fixed.)
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any
 
-from condobuyuq2026.input_deck import load_deck
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.paths import REPO_ROOT
 from condobuyuq2026.raw_data import load_raw_csv
+from condobuyuq2026.workspace import WORKSPACE_ENV_VAR, Workspace
 from condobuyuq2026.reporting import print_forecast_model_refresh, print_forecast_model_up_to_date
 
 FORECAST_MODEL_BUILD_SCRIPTS: dict[str, Path] = {
@@ -78,29 +79,31 @@ def expected_latest_month(name: str, today: date | None = None) -> tuple[int, in
     return _month_offset(today or date.today(), EXPECTED_LAG_MONTHS.get(name, 1))
 
 
-def latest_data_month(model_name: str) -> tuple[int, int]:
-    """(year, month) of the last observation in data/raw/<model_name>.csv (sorted ascending)."""
-    last_row = load_raw_csv(model_name)[-1]
+def latest_data_month(model_name: str, workspace: Workspace) -> tuple[int, int]:
+    """(year, month) of the last observation in the workspace's data/raw/<model_name>.csv (sorted ascending)."""
+    last_row = load_raw_csv(workspace, model_name)[-1]
     return int(last_row["year"]), int(last_row["period"][1:])
 
 
-def is_forecast_model_stale(name: str, model_name: str, today: date | None = None) -> bool:
-    """True if forecast_models.<name>'s raw data (data/raw/<model_name>.csv, see
+def is_forecast_model_stale(name: str, model_name: str, workspace: Workspace, today: date | None = None) -> bool:
+    """True if forecast_models.<name>'s raw data (workspace/data/raw/<model_name>.csv, see
     manual_utils.load_raw_csv -- already sorted chronologically ascending, so its last row is the
     latest observation) doesn't yet reach that source's own expected latest month (see
     expected_latest_month) -- i.e. its build script hasn't been (re-)run since new data should have
     become available."""
-    return latest_data_month(model_name) < expected_latest_month(name, today)
+    return latest_data_month(model_name, workspace) < expected_latest_month(name, today)
 
 
-def _run_build_script(script_path: Path) -> None:
+def _run_build_script(script_path: Path, workspace: Workspace) -> None:
     """Runs a run/manual/build_*.py script with this process's own Python (sys.executable -- this
     only ever runs from inside `uv run ...`, so it's already the project's venv), equivalent to
-    `uv run python <script_path>` from the repo root."""
-    subprocess.run([sys.executable, str(script_path)], check=True, cwd=REPO_ROOT)
+    `uv run python <script_path>` from the repo root. The script writes into THIS run's workspace
+    (passed through the CONDOBUY_WORKSPACE environment variable, which Workspace.default() reads)."""
+    env = {**os.environ, WORKSPACE_ENV_VAR: str(workspace.root)}
+    subprocess.run([sys.executable, str(script_path)], check=True, cwd=REPO_ROOT, env=env)
 
 
-def refresh_stale_forecast_models(deck: dict[str, Any] | None = None, today: date | None = None) -> list[str]:
+def refresh_stale_forecast_models(ctx: RunContext, today: date | None = None) -> list[str]:
     """Checks every forecast_models entry (general/home_price/market) for staleness (see
     is_forecast_model_stale) and re-runs its build script (see FORECAST_MODEL_BUILD_SCRIPTS) for
     each one that is -- printing a message either way (see reporting.print_forecast_model_refresh/
@@ -110,14 +113,14 @@ def refresh_stale_forecast_models(deck: dict[str, Any] | None = None, today: dat
     Returns the list of forecast_models keys actually refreshed (empty if everything was already
     current).
     """
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     refreshed = []
     for name, script_path in FORECAST_MODEL_BUILD_SCRIPTS.items():
         model_name = deck["forecast_models"][name]["model_name"]
-        if not is_forecast_model_stale(name, model_name, today):
+        if not is_forecast_model_stale(name, model_name, ctx.workspace, today):
             print_forecast_model_up_to_date(name, model_name)
             continue
         print_forecast_model_refresh(name, model_name, script_path)
-        _run_build_script(script_path)
+        _run_build_script(script_path, ctx.workspace)
         refreshed.append(name)
     return refreshed

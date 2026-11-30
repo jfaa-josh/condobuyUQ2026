@@ -16,10 +16,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from condobuyuq2026.input_deck import get_acquisition_inputs, load_deck
+from condobuyuq2026.context import RunContext
+from condobuyuq2026.input_deck import get_acquisition_inputs
 
 
-def compute_acquisition_costs(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, float]:
+def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict[str, float]:
     """Computes one scenario's (see input_deck.get_scenarios) acquisition-stage dollar amounts,
     using scenario["purchase_price"] as the actual input for acquisition.purchase_price's
     discoverability stub (see the deck's "SEE scenario.X" note).
@@ -42,7 +43,7 @@ def compute_acquisition_costs(scenario: dict[str, Any], deck: dict[str, Any] | N
       depreciated, and NOT folded into total_cash_outlay above -- that's specifically the
       at-closing figure).
     """
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     inputs = get_acquisition_inputs(deck)
 
     purchase_price = scenario["purchase_price"]

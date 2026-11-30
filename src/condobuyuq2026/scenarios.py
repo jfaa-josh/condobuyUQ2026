@@ -33,12 +33,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.acquisition import compute_acquisition_costs
-from condobuyuq2026.input_deck import get_scenarios, load_deck
+from condobuyuq2026.input_deck import get_scenarios
 
 
 def get_scenario_set(
-    deck: dict[str, Any] | None = None,
+    ctx: RunContext,
 ) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
     """Returns (reference_cases, scenarios):
 
@@ -56,14 +57,14 @@ def get_scenario_set(
       full result) -- computed here anyway to read total_cash_outlay for dedup, so it's stored
       rather than thrown away; runner.run_scenarios reuses it instead of recomputing.
     """
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     buy_scenarios = get_scenarios(deck)
 
     reference_cases: dict[int, dict[str, Any]] = {}
     ids_by_key: dict[tuple[Any, Any, float], int] = {}
     scenarios = []
     for scenario in buy_scenarios:
-        acquisition_costs = compute_acquisition_costs(scenario, deck)
+        acquisition_costs = compute_acquisition_costs(scenario, ctx)
         key = (scenario["horizon_years"], scenario["residency_state"], acquisition_costs["total_cash_outlay"])
         if key not in ids_by_key:
             reference_id = len(reference_cases) + 1

@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     MONTH_KEYS,
     get_closing_date,
@@ -46,7 +47,7 @@ def project_grown_monthly_cost(
     growth_latent: str,
     horizon_years: int,
     prefix: str,
-    deck: dict[str, Any],
+    ctx: RunContext,
     renew_every_months: int = 1,
 ) -> dict[str, Any]:
     """Projects one monthly cost schedule over the horizon (see the module docstring). Returns:
@@ -55,6 +56,7 @@ def project_grown_monthly_cost(
       "annual": DataFrame indexed by scenario year with <prefix>_mean, <prefix>_sd and the <prefix>_<band>s;
       "horizon": {<prefix>_mean, <prefix>_sd, <prefix>_<band>};
       "ci", "outer_ci"."""
+    deck = ctx.deck
     closing_month = get_closing_date(deck)["closing_month"]
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
@@ -62,7 +64,7 @@ def project_grown_monthly_cost(
     quantiles = {"median": 0.5, "lo": ci[0], "hi": ci[1], "lo_outer": outer_ci[0], "hi_outer": outer_ci[1]}
 
     horizon_months = int(horizon_years) * 12
-    growth = project_term_structure(get_growth_fit(growth_latent, deck), 1.0, horizon_months, ci=ci)
+    growth = project_term_structure(get_growth_fit(growth_latent, ctx), 1.0, horizon_months, ci=ci)
     growth_mu = np.log(growth["median"].to_numpy())[:horizon_months]
     growth_var = ((np.log(growth["hi"].to_numpy() / growth["median"].to_numpy()) / norm.ppf(ci[1])) ** 2)[:horizon_months]
     reset = (np.arange(horizon_months) // renew_every_months) * renew_every_months

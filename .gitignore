@@ -65,14 +65,8 @@ credentials.*
 # or the user SAVES is ignored: API-scraped data, fitted models (json + plots), results, run outputs,
 # saved user sessions and the inputs store.
 # =======================
-# API-scraped raw data (data/manual/ and data/tax_jurisdictions/ are tracked reference data)
-/data/raw/
-# Fitted models: every fit.json, distribution check and plot (the folder itself stays via .gitkeep)
-/src/condobuyuq2026/models/*
-!/src/condobuyuq2026/models/.gitkeep
-# Scenario results and run outputs
-/results/
-# Future local workspace (architecture plan P1): sessions, inputs store, runs, model cache, data
+# Everything produced or saved lives under ONE root, the workspace (see src/condobuyuq2026/workspace.py):
+# inputs/files (user input files), data/raw (API data), models (fitted models + plots), results.
 /workspace/
 
 # ======================

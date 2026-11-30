@@ -4,7 +4,7 @@ step.
 
 Not part of the analysis package's own logic (that's the rest of condobuyuq2026) — these are
 helpers for data-pulling/model-building scripts specifically: talking to external APIs (BLS,
-FRED, Yahoo Finance, ...), and saving what comes back into data/raw/. Keep this modular by data
+FRED, Yahoo Finance, ...), and saving what comes back into workspace/data/raw/. Keep this modular by data
 source (one
 fetch_<source>_* function per API) so future manual scripts pulling from the same source reuse
 it, rather than each script re-implementing its own request/pagination/saving logic. Every
@@ -17,8 +17,8 @@ was built from. raw_data.py holds the disk-storage/parsing half of this pipeline
 carrying_cost_prior building (hoa_dues_annual, market_value, ...) lives in utils/prior_utils.py, NOT
 here -- split out (2026-09-28) because those are rebuilt automatically from the deck on every run,
 never a deliberate one-off external-data pull the way everything else in this module is. This
-module has no dependency on prior_utils.py or carrying_costs.py (prior_utils.py imports FROM this
-module, for model_fit_path/model_plots_dir, not the other way around).
+module has no dependency on prior_utils.py or carrying_costs.py. Where files go: the workspace
+(workspace.Workspace: raw_csv_path / model_fit_path / model_plots_dir).
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     get_build_horizon_months,
     get_derived_latents,
@@ -40,9 +41,6 @@ from condobuyuq2026.input_deck import (
     get_outer_band,
     get_report_quantiles,
 )
-from condobuyuq2026.input_deck import load_deck as _load_deck
-from condobuyuq2026.paths import MODELS_DIR
-from condobuyuq2026.paths import model_fit_path as _model_fit_path
 from condobuyuq2026.plotting.forecast_plots import plot_derived_latent_model
 from condobuyuq2026.utils.ou_fitting import project_monthly_rate, save_fit
 
@@ -113,7 +111,7 @@ def fetch_fred_series(series_id: str) -> list[dict[str, Any]]:
 
     Values are kept as FRED wrote them, unconverted -- including FRED's own placeholder for a
     missing/not-yet-published observation ("."), which parse_numeric_value (used by
-    to_monthly_series) already treats as NaN the same way it does BLS's "-". This keeps data/raw/'s
+    to_monthly_series) already treats as NaN the same way it does BLS's "-". This keeps workspace/data/raw/'s
     CSV a faithful copy of what the source actually returned, same as for BLS.
 
     Only meaningfully supports series FRED reports at MONTHLY-or-finer frequency -- period is
@@ -174,24 +172,6 @@ def filter_monthly(data_points: list[dict[str, Any]]) -> list[dict[str, Any]]:
     series with interval="1mo") -- kept in the pipeline anyway so every manual script follows the
     same fetch -> filter_monthly -> save_raw_csv shape regardless of source."""
     return [p for p in data_points if p["period"].startswith("M") and p["period"] != "M13"]
-
-
-def model_plots_dir(model_name: str) -> Path:
-    """Returns models/<model_name>/plots (creating it if needed) — where a manual script should
-    save its sanity-check plots for that model."""
-    path = MODELS_DIR / model_name / "plots"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def model_fit_path(model_name: str) -> Path:
-    """Returns models/<model_name>/fit.json (creating models/<model_name>/ if needed) — where a
-    manual script should save its fitted model parameters (see ou_fitting.save_fit/load_fit),
-    alongside its plots. Path convention lives in condobuyuq2026.paths (shared with input_deck.py's
-    read side) -- this just also ensures the directory exists, which the read side shouldn't do."""
-    path = _model_fit_path(model_name)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
 
 
 def fit_effective_ou(component_fits: dict[str, dict[str, float]], weights: dict[str, float]) -> dict[str, float]:
@@ -256,7 +236,7 @@ def fit_effective_ou(component_fits: dict[str, dict[str, float]], weights: dict[
 
 
 def build_derived_latent_model(
-    name: str, deck: dict[str, Any] | None = None, horizon_months: int = 120
+    name: str, ctx: RunContext, horizon_months: int = 120
 ) -> dict[str, Path]:
     """Builds one derived_latents entry's model: moment-matches the three fitted forecast_models'
     (general/home_price/market) OWN OU fits into a single effective OU fit (see fit_effective_ou)
@@ -266,8 +246,8 @@ def build_derived_latent_model(
     propagation (still to build) can then call project_term_structure/project_monthly_rate on it
     directly, at whatever horizon/quantile they need, exactly like a founding process's fit.
 
-    Saves models/derived_variables/<name>/fit.json (via ou_fitting.save_fit) and a sanity-check
-    plot to models/derived_variables/<name>/plots/model.png: each component's own REAL-UNIT
+    Saves workspace/models/derived_variables/<name>/fit.json (via ou_fitting.save_fit) and a sanity-check
+    plot to workspace/models/derived_variables/<name>/plots/model.png: each component's own REAL-UNIT
     monthly-rate curve (ou_fitting.project_monthly_rate, unweighted -- the same curve as that
     component's own monthly_rate.png) at an alpha proportional to its weight for this entry (a
     0-weight component is invisible; a high-weight one is prominent), superimposed with the
@@ -278,12 +258,12 @@ def build_derived_latent_model(
 
     Returns {"fit_path": ..., "plot_path": ...}.
     """
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     weights = get_derived_latents(deck)[name]
     component_fits = {
-        "market": get_forecast_model_market(deck),
-        "home_price": get_forecast_model_home_price(deck),
-        "general": get_forecast_model_general(deck),
+        "market": get_forecast_model_market(ctx),
+        "home_price": get_forecast_model_home_price(ctx),
+        "general": get_forecast_model_general(ctx),
     }
 
     report_quantiles = get_report_quantiles(deck)
@@ -296,10 +276,10 @@ def build_derived_latent_model(
     combined_projection = project_monthly_rate(effective_fit, horizon_months, ci)
     combined_outer_projection = project_monthly_rate(effective_fit, horizon_months, outer_ci)
 
-    fit_path = model_fit_path(f"derived_variables/{name}")
+    fit_path = ctx.workspace.model_fit_path(f"derived_variables/{name}")
     save_fit(effective_fit, fit_path)
 
-    plot_path = model_plots_dir(f"derived_variables/{name}") / "model.png"
+    plot_path = ctx.workspace.model_plots_dir(f"derived_variables/{name}") / "model.png"
     plot_derived_latent_model(
         component_projections,
         weights,
@@ -307,17 +287,18 @@ def build_derived_latent_model(
         combined_outer_projection,
         title=f"{name} — derived latent model ({int(ci[0] * 100)}-{int(ci[1] * 100)}% band)",
         save_path=plot_path,
+        outer_band=outer_ci,
     )
     return {"fit_path": fit_path, "plot_path": plot_path}
 
 
 def build_all_derived_latent_models(
-    deck: dict[str, Any] | None = None, horizon_months: int | None = None
+    ctx: RunContext, horizon_months: int | None = None
 ) -> dict[str, dict[str, Path]]:
     """Calls build_derived_latent_model for every entry in derived_latents. Returns {name:
     {"fit_path": ..., "plot_path": ...}}. horizon_months defaults to the sweep's longest horizon
     (input_deck.get_build_horizon_months)."""
-    deck = deck if deck is not None else _load_deck()
+    deck = ctx.deck
     horizon_months = horizon_months if horizon_months is not None else get_build_horizon_months(deck)
     names = get_derived_latents(deck)
-    return {name: build_derived_latent_model(name, deck, horizon_months) for name in names}
+    return {name: build_derived_latent_model(name, ctx, horizon_months) for name in names}

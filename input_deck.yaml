@@ -56,7 +56,7 @@
 # fund" tracks that. Its interest, dividends and gains are taxed on the return of the household that
 # holds it (with the condo on the owner's return, with the portfolio on the renter's), every year, and
 # when it's sold at the horizon. ASSUMPTION: the savings both households make anyway are taxed alike in
-# both (no savings input; user, 2026-11-25). Results: results/<scenario>/delta_w/.
+# both (no savings input; user, 2026-11-25). Results: workspace/results/<scenario>/delta_w/.
 #
 # THREE FOUNDING PROCESSES (`forecast_models`: general, home_price, market) — all fitted from real
 # historical data (see KIND above) as annualized GROWTH RATES (BLS CPI, a Denver-metro home price
@@ -119,7 +119,7 @@ scenario:
     values: [1, 5, 10]
 
   residency_state:
-    # Tax domicile (categorical). OPTIONS: FL | CO (any state with a data/tax_jurisdictions/<STATE>/
+    # Tax domicile (categorical). OPTIONS: FL | CO (any state with a src/condobuyuq2026/jurisdictions/data/<STATE>/
     # state.yaml). Applies to both branches symmetrically: your residence state's income tax is
     # loaded from that file (FL: none) -- see the taxes section.
     kind: sweep
@@ -205,7 +205,7 @@ forecast_models:
     #
     # This one and home_price below are FITTED from real data rather than hand-elicited: model_name
     # just names a fit already built and saved by run/manual/build_general_price_model.py to
-    # models/<model_name>/fit.json (see input_deck.py's get_forecast_model_general and
+    # workspace/models/<model_name>/fit.json (see input_deck.py's get_forecast_model_general and
     # .claude/implementation-plan.md's Earmarks for how the fit's OU parameters map onto this
     # model). No kind/dist/mean/sd/monthly_change here -- they come from the fit, not the deck.
     model_name: bls_cpi_all_nsa_1984_1_2026_8
@@ -402,7 +402,7 @@ financing:
 # Every entry below except special_assessment starts from a single STARTING VALUE and grows it
 # forward via a `growth: {latent: ...}` block naming ONLY a `latent:` (construction_cost/insurance/
 # maintenance/utilities, per entry), never a separate growth `dist`/`median`/`cv`. The named latent's
-# own fit (models/derived_variables/<latent>/fit.json, already built) supplies BOTH the mean growth
+# own fit (workspace/models/derived_variables/<latent>/fit.json, already built) supplies BOTH the mean growth
 # AND how its own uncertainty widens over the horizon, via the exact closed-form machinery
 # forecast_models already uses (ou_fitting.project_term_structure, p0 = the starting value above).
 # Two kinds of starting value:
@@ -421,7 +421,7 @@ financing:
 #
 # Built the same way `derived_latents` are (see that section) -- NOT read directly from the deck at
 # runtime: utils.prior_utils.build_all_carrying_cost_prior_models combines each entry's starting value
-# + growth latent into a saved projection (models/carrying_cost_priors/<name>/fit.json + plot),
+# + growth latent into a saved projection (workspace/models/carrying_cost_priors/<name>/fit.json + plot),
 # rebuilt automatically every time run/main.py runs (so an edit here always takes effect on the next
 # run, without needing a separate manual step) -- carrying_costs.py then just loads the result.
 carrying_costs:
@@ -439,7 +439,7 @@ carrying_costs:
     # cash timing (rather than a reasonable rolling annual estimate) ever becomes the goal.
     #
     # THE MECHANIC COMES FROM THE PROPERTY'S STATE (taxes.jurisdiction.state), not from this deck: for CO,
-    # data/tax_jurisdictions/CO/state.yaml's property_tax block -- each component's assessed value =
+    # src/condobuyuq2026/jurisdictions/data/CO/state.yaml's property_tax block -- each component's assessed value =
     # (market_value - its value reduction) x its assessment rate, then tax = assessed value x that
     # component's mill_levy. For 2026 on: local 6.8% after subtracting the lesser of 10% of value or
     # $70,000; school 7.05% of full value (HB24B-1001). Classification is residential: no current CO law
@@ -504,16 +504,20 @@ carrying_costs:
                                       #   already live and reflected in initial_price.
       latent: home_price
       validation_data_source: 166_Argentine_Ct_Unit1433_keystone_mkt_value.csv
-                                      # Filename under data/manual/ holding this property's OWN past
-                                      # real reassessment records (effective_year, the averaging
-                                      # window it was based on, assessed_value -- see that file's
-                                      # own format in data/manual/README.md), used to fit the
-                                      # calibration line above (utils.prior_utils.
+                                      # Filename of an input file (kept in <workspace>/inputs/files/,
+                                      # not in git) holding the county assessor's ACTUAL past
+                                      # reassessment values for this property: one row per past
+                                      # cycle -- effective_year, the averaging window it was based on,
+                                      # and the dollar amount (currently one row: the 2023-2024 cycle,
+                                      # $523,800). Hand-collected, so it can't be re-fetched if lost.
+                                      # Used to fit the calibration line above (utils.prior_utils.
                                       # fit_market_value_calibration). The model ALSO automatically
                                       # includes a record for the CURRENT cycle, built from
                                       # initial_price/first_reassessment_year/
-                                      # reassessment_frequency_years above -- don't duplicate that in
-                                      # the CSV. With only 1 known point (no CSV data yet), the line
+                                      # reassessment_frequency_years above -- do NOT add a row for the
+                                      # current cycle (it would duplicate that and could drift out of
+                                      # sync with initial_price); add a row only for a cycle fully in
+                                      # the PAST. With only 1 known point (no file rows yet), the line
                                       # degenerates to a plain proportional scaling; with 2 it passes
                                       # through both exactly; with more, a real least-squares fit.
     mill_levy:
@@ -750,11 +754,17 @@ carrying_costs:
                                       #   TOP of the calibrated bill, so they INTENTIONALLY raise the total
                                       #   above the previous owner's average. Grown like everything else.
     seasonal_data_source: keystone_co_monthly_temperature_averages.csv
-                                               # Filename under data/manual/ -- 12 rows (month,
-                                               # avg_temp_f), each month's average of its average daily
-                                               # high and low. The month's average temperature for
-                                               # heating degree-days.
-                                               # See data/manual/README.md for the source.
+                                               # Filename of an input file (kept in
+                                               # <workspace>/inputs/files/, not in git) -- 12 rows
+                                               # (month, avg_temp_f), exactly jan..dec in order (checked
+                                               # on load): each month's average of its average daily
+                                               # high and low, for Keystone, CO. Source: Weather Spark
+                                               # climate normals (https://weatherspark.com/y/3543/,
+                                               # fetched 2026-09-29), a one-time manual pull (no API).
+                                               # Used directly as each month's average temperature for
+                                               # heating degree-days below the calibrated balance points,
+                                               # with daily averages spread around it by
+                                               # daily_temperature_std_f.
     growth:
       latent: utilities              # applied to every category, add-ons included
 
@@ -795,7 +805,7 @@ carrying_costs:
 #   - A month with only one observation borrows the average cv of the other months (with a warning).
 #   - The fitted spread is treated as year-to-year variation; the uncertainty in the fitted typical
 #     value itself (spread / sqrt(number of observations)) is treated as persistent.
-#   See src/condobuyuq2026/models/rental_operations_priors/ for the fit and plots of it against your
+#   See workspace/models/rental_operations_priors/ for the fit and plots of it against your
 #   raw source values.
 #
 # YOUR OWN USE IS NOT ENTERED HERE: predictions use YOUR personal use (the scenario's personal_use
@@ -809,14 +819,14 @@ carrying_costs:
 # booking platform, so it never reduces your income. (If you ever self-manage, you register and
 # remit it yourself, but it's still the guest's money added on top of your rate.) The selected tax
 # jurisdiction's layers list these guest taxes for reference (Keystone: 8.375% in total) -- see the
-# run report and data/tax_jurisdictions/.
+# run report and src/condobuyuq2026/jurisdictions/data/.
 #
 # tax_use_class (OPTIONS: personal_use | mixed_use | rental) is DERIVED -- not set anywhere in this
 # deck (see classification.get_tax_use_class) -- from annual rented days (the fitted MEDIAN rented
 # nights, summed over the year) and annual personal days (the scenario's personal_use plan, summed): rented <=14 days/year -> personal_use (rental income is tax-free); else personal use >14
 # days/year OR >10% of rented days -> mixed_use (deductions capped at rental income, no loss
 # allowed); else -> rental (a pure rental -- a loss is passive unless you materially participate;
-# see taxes.average_guest_stay_nights). Thresholds come from data/tax_jurisdictions/federal.yaml.
+# see taxes.average_guest_stay_nights). Thresholds come from src/condobuyuq2026/jurisdictions/data/federal.yaml.
 # Independent of loan_occupancy_class.
 rental_operations:
   managers:
@@ -838,7 +848,7 @@ rental_operations:
     # WHAT CHANGES WITH THE MANAGER: only the fees and the loan class. Occupancy and ADR come from ALL
     # the included `sources` below, whichever manager runs it (the model has no way to know one
     # manager would book more nights than another). To see what each source implies under each
-    # manager's fees, see models/rental_operations_priors/manager_comparison/ (and tag a source with
+    # manager's fees, see workspace/models/rental_operations_priors/manager_comparison/ (and tag a source with
     # its `manager` below).
     - name: vail_properties
       managed_by: company
@@ -1028,7 +1038,7 @@ personal_use:
     # HOW IT'S USED: each month's amount, grown by alternate_lodging_growth_latent from closing, is a
     # buy-branch cost in the final buy-vs-rent comparison. It is a PERSONAL cost: NOT tax-deductible
     # and NOT part of the carrying-cost totals. Shown in
-    # results/<scenario>/personal_use/alternate_lodging_cost.png.
+    # workspace/results/<scenario>/personal_use/alternate_lodging_cost.png.
     kind: constant
     value:
       jan: 3200                      # example
@@ -1063,7 +1073,7 @@ personal_use:
 # investment-income tax, itemizing vs. the standard deduction, and the SALT cap, all automatically.
 #
 # THE LAW vs. YOUR FACTS: tax LAW (brackets, rates, caps, depreciation periods, property-tax mechanics,
-# local taxes) is NOT entered here. It lives in sourced data files under data/tax_jurisdictions/, one
+# local taxes) is NOT entered here. It lives in sourced data files under src/condobuyuq2026/jurisdictions/data/, one
 # per level (federal -> state -> county -> municipality), and `jurisdiction` below picks which ones
 # apply. This section holds only facts about YOUR household and how the unit is rented.
 #
@@ -1074,7 +1084,7 @@ personal_use:
 taxes:
   jurisdiction:
     # Which tax layers apply to the PROPERTY, outermost first. Each names a folder under
-    # data/tax_jurisdictions/: state -> <STATE>/state.yaml, county -> <STATE>/<county>/county.yaml,
+    # src/condobuyuq2026/jurisdictions/data/: state -> <STATE>/state.yaml, county -> <STATE>/<county>/county.yaml,
     # municipality -> <STATE>/<county>/<municipality>/municipality.yaml. Federal is always on. Set county
     # or municipality to null to leave that layer off (unincorporated area, or a city that is its own
     # county). Available now: state CO; county summit; municipality keystone. state must match
@@ -1114,7 +1124,7 @@ taxes:
 
   average_guest_stay_nights:
     # Your expected average guest booking length (nights per stay) once you own it. Decides two
-    # federal rules (thresholds in data/tax_jurisdictions/federal.yaml):
+    # federal rules (thresholds in src/condobuyuq2026/jurisdictions/data/federal.yaml):
     #   - <= 7 nights: NOT a "rental activity" for the passive-loss rules -> a pure-rental loss is passive
     #     unless you materially participate (see below); longer stays are a rental activity (passive, with
     #     a $25k allowance that phases out above $100k-$150k of income).
@@ -1157,7 +1167,7 @@ rent_reference:
     # year 1 (the 12 months starting at closing) you pay exactly the amounts below. At each
     # anniversary of closing every month's amount steps up by the latent's growth so far, then holds
     # for the next 12 months. Your month-to-month pattern is kept; only its level rises. Rent is NOT
-    # tax-deductible (federal or Colorado). Shown in results/<reference case>/rent_reference/
+    # tax-deductible (federal or Colorado). Shown in workspace/results/<reference case>/rent_reference/
     # alt_lease_cost.png.
     kind: constant
     value:
@@ -1253,7 +1263,7 @@ capital_markets:
 # Sale price: purchase_price grown by forecast_models.home_price to the horizon, with its full
 # uncertainty band (lognormal). The mortgage payoff is the loan balance left at the horizon; the sale
 # tax (recapture, capital gain, NIIT, state) comes from section 9's engine, worked out at every price
-# across the band (so the bands and the mean are exact). Shown in results/<scenario>/exit/sale_proceeds.png.
+# across the band (so the bands and the mean are exact). Shown in workspace/results/<scenario>/exit/sale_proceeds.png.
 # SALE TAX RULES (since 2026-11-25): the unit is split by its rental share (rented / (rented + personal)
 # days) into a rental part and a personal part (IRS Pub. 527). A GAIN is taxed as usual when held more than
 # 12 months (depreciation recapture, then long-term); held 12 months or less (a 1-year horizon) the whole
@@ -1284,11 +1294,11 @@ exit:
 # WHAT THIS SECTION DOES: how the run reports its results and how precisely it computes them. Nothing
 # here describes the property or your finances; changing it never changes what is being modeled, only
 # how results are summarized and how finely the closed-form math is evaluated.
-# OUTPUTS EVERY RUN WRITES (besides each stage's own plots): results/summary.csv and
-# results/summary.png (every scenario side by side: P(buy beats rent), ΔW's band, W_buy vs W_rent), and
-# results/run_info.json (the run manifest: when it ran, the code's git commit, the deck's fingerprint,
+# OUTPUTS EVERY RUN WRITES (besides each stage's own plots): workspace/results/summary.csv and
+# workspace/results/summary.png (every scenario side by side: P(buy beats rent), ΔW's band, W_buy vs W_rent), and
+# workspace/results/run_info.json (the run manifest: when it ran, the code's git commit, the deck's fingerprint,
 # how current each forecast model's data is, every warning raised, and the folders this run wrote).
-# Folders under results/ that this run did NOT write (scenarios since removed from the sweeps) are
+# Folders under workspace/results/ that this run did NOT write (scenarios since removed from the sweeps) are
 # listed in a warning and in the manifest, never deleted.
 # NOTE (2026-11-25): automated results-storage management (archiving or pruning old result folders)
 # may be worth adding later; for now old folders are only reported.
@@ -1366,7 +1376,7 @@ run:
     forecast_band_coverage:
       # WHAT TO ENTER: a tolerance in probability points (0-1, default 0.10 = 10 points).
       # HOW IT'S USED: every run checks each founding forecast model against its own data (plots in
-      # models/<model>/plots/fit_check.png and horizon_check.png). For the training points and at each horizon
+      # workspace/models/<model>/plots/fit_check.png and horizon_check.png). For the training points and at each horizon
       # in use, it counts how often what actually happened fell inside the model's report band (it should be
       # the band's width, e.g. 80% for 10%-90%). When that differs by more than this, the run warns.
       kind: constant

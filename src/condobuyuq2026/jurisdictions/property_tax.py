@@ -73,7 +73,7 @@ class ColoradoResidentialPropertyTax(PropertyTaxModel):
         if config.get("classification") != "residential":
             raise NotImplementedError(
                 f"Colorado property-tax classification {config.get('classification')!r} isn't implemented -- only "
-                "'residential' exists in current law for this property (see data/tax_jurisdictions/CO/state.yaml)."
+                "'residential' exists in current law for this property (see src/condobuyuq2026/jurisdictions/data/CO/state.yaml)."
             )
         super().__init__(config)
 

@@ -21,19 +21,20 @@ from scipy.stats import norm
 matplotlib.use("Agg")  # headless-safe: these scripts only ever save figures, never display them
 import matplotlib.pyplot as plt
 
-from condobuyuq2026.input_deck import format_band, get_outer_band
+from condobuyuq2026.input_deck import format_band
 
 
-def _plot_outer_band(ax, x, outer_projection: pd.DataFrame) -> None:
+def _plot_outer_band(ax, x, outer_projection: pd.DataFrame, outer_band: tuple[float, float]) -> None:
     """Draws outer_projection's lo/hi as dashed reference lines -- the wide run.outer_band every plot in
     this module shows alongside its own (typically narrower) shaded confidence band."""
-    label = f"{format_band(*get_outer_band())} Band"
+    label = f"{format_band(*outer_band)} Band"
     ax.plot(x, outer_projection["lo"], linestyle="--", color="C1", alpha=0.6, linewidth=1, label=label)
     ax.plot(x, outer_projection["hi"], linestyle="--", color="C1", alpha=0.6, linewidth=1)
 
 
 def plot_term_structure(
-    history: pd.Series, projection: pd.DataFrame, outer_projection: pd.DataFrame, title: str, save_path: Path
+    history: pd.Series, projection: pd.DataFrame, outer_projection: pd.DataFrame, title: str, save_path: Path,
+    *, outer_band: tuple[float, float],
 ) -> Path:
     """Plots history (a monthly-indexed Series, e.g. from manual_utils.to_monthly_series) as a
     scatter, and projection (an h_months-indexed DataFrame with "median"/"lo"/"hi" columns, e.g.
@@ -53,7 +54,7 @@ def plot_term_structure(
     ax.fill_between(
         projection_dates, projection["lo"], projection["hi"], color="C1", alpha=0.2, label="Confidence Band"
     )
-    _plot_outer_band(ax, projection_dates, outer_projection)
+    _plot_outer_band(ax, projection_dates, outer_projection, outer_band)
     ax.set_title(title)
     ax.set_xlabel("Date")
     ax.set_ylabel("Value")
@@ -72,6 +73,8 @@ def plot_derived_latent_model(
     combined_outer_projection: pd.DataFrame,
     title: str,
     save_path: Path,
+    *,
+    outer_band: tuple[float, float],
 ) -> Path:
     """Plots each named component's own REAL-UNIT monthly-rate projection (e.g. from
     ou_fitting.project_monthly_rate -- the same curve as that component's own monthly_rate.png,
@@ -115,7 +118,7 @@ def plot_derived_latent_model(
         alpha=0.15,
         zorder=9,
     )
-    _plot_outer_band(ax, combined_outer_projection.index, combined_outer_projection)
+    _plot_outer_band(ax, combined_outer_projection.index, combined_outer_projection, outer_band)
     ax.set_title(title)
     ax.set_xlabel("Months Ahead")
     ax.set_ylabel("Monthly Price Increase (Fraction)")
@@ -127,7 +130,8 @@ def plot_derived_latent_model(
 
 
 def plot_price_level_projection(
-    projection: pd.DataFrame, outer_projection: pd.DataFrame, title: str, save_path: Path, ylabel: str = "USD"
+    projection: pd.DataFrame, outer_projection: pd.DataFrame, title: str, save_path: Path, ylabel: str = "USD",
+    *, outer_band: tuple[float, float],
 ) -> Path:
     """Plots a projected price LEVEL (e.g. from ou_fitting.project_term_structure) as a median line
     with a shaded confidence band, x-axis in months-ahead, plus outer_projection as a dashed
@@ -143,7 +147,7 @@ def plot_price_level_projection(
     ax.fill_between(
         projection.index, projection["lo"], projection["hi"], color="C1", alpha=0.2, label="Confidence Band"
     )
-    _plot_outer_band(ax, projection.index, outer_projection)
+    _plot_outer_band(ax, projection.index, outer_projection, outer_band)
     ax.set_title(title)
     ax.set_xlabel("Months Ahead")
     ax.set_ylabel(ylabel)
@@ -275,8 +279,8 @@ def plot_market_value_correction_diagnostic(
     title: str,
     save_path: Path,
 ) -> Path:
-    """MODEL-DIAGNOSTIC ONLY (models/carrying_cost_priors/informed/market_value/plots/ -- never a
-    scenario's own results/ plot): two panels side by side, sharing a y-axis, so the effect of
+    """MODEL-DIAGNOSTIC ONLY (workspace/models/carrying_cost_priors/informed/market_value/plots/ -- never a
+    scenario's own workspace/results/ plot): two panels side by side, sharing a y-axis, so the effect of
     fit_market_value_calibration's own slope+intercept line is visible directly in dollar terms and
     over time, not just as a scatter of the two fitting points (see plot_market_value_calibration).
 
@@ -496,7 +500,8 @@ def plot_utilities_year1_breakdown(year_1: pd.DataFrame, title: str, save_path: 
     return save_path
 
 
-def plot_monthly_rate(projection: pd.DataFrame, outer_projection: pd.DataFrame, title: str, save_path: Path) -> Path:
+def plot_monthly_rate(projection: pd.DataFrame, outer_projection: pd.DataFrame, title: str, save_path: Path, *,
+                      outer_band: tuple[float, float]) -> Path:
     """Plots a projected monthly fractional rate (e.g. from ou_fitting.project_monthly_rate) as a
     median line with a shaded confidence band, x-axis in months-ahead, plus outer_projection as a
     dashed reference band (see module docstring). No history/p0 to anchor it to -- a rate doesn't
@@ -509,7 +514,7 @@ def plot_monthly_rate(projection: pd.DataFrame, outer_projection: pd.DataFrame, 
     ax.fill_between(
         projection.index, projection["lo"], projection["hi"], color="C1", alpha=0.2, label="Confidence Band"
     )
-    _plot_outer_band(ax, projection.index, outer_projection)
+    _plot_outer_band(ax, projection.index, outer_projection, outer_band)
     ax.set_title(title)
     ax.set_xlabel("Months Ahead")
     ax.set_ylabel("Monthly Price Increase (Fraction)")

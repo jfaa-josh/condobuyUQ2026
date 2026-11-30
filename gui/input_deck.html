@@ -410,7 +410,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
   // Growth/trend drivers a field can name: the three founding processes, then the derived latents.
   const LATENT_OPTIONS = ["general", "home_price", "market", "construction_cost", "insurance", "maintenance", "adr", "utilities"];
 
-  // Tax law: a hand MIRROR of data/tax_jurisdictions/ (the run reads those files; this page can't yet).
+  // Tax law: a hand MIRROR of src/condobuyuq2026/jurisdictions/data/ (the run reads those files; this page can't yet).
   // Keep in sync when a data file changes or a place is added. Rates are fractions, tables [[floor, rate], ...].
   const TAX_FEDERAL = {
     name: "United States (federal)", as_of: "2026-11-24",
@@ -491,7 +491,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     },
     {
       n: 2, id: "forecast_models", title: "Forecast models",
-      intro: "The three founding processes. Each one is fitted from real data as an annualized growth rate on a monthly AR(1) path. These are ground truth: nothing else in the deck feeds back into them. Every run also checks each one against its own data: models/<model>/plots/fit_check.png (every training point over the fit's assumed distribution) and horizon_check.png (the projection vs what actually happened, at each horizon in use); the coverage tolerance is in section 13.",
+      intro: "The three founding processes. Each one is fitted from real data as an annualized growth rate on a monthly AR(1) path. These are ground truth: nothing else in the deck feeds back into them. Every run also checks each one against its own data: workspace/models/<model>/plots/fit_check.png (every training point over the fit's assumed distribution) and horizon_check.png (the projection vs what actually happened, at each horizon in use); the coverage tolerance is in section 13.",
       custom: renderForecastModels
     },
     {
@@ -546,7 +546,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
           { path: "carrying_costs.property_tax.market_value.first_reassessment_year", label: "First reassessment", kind: "constant", type: "number", unit: "yr", min: 1, max: 10, step: 1, hint: "1 = the January right after the closing year. Point to the next cycle, not the one already in effect." },
           { path: "carrying_costs.property_tax.market_value.reassessment_frequency_years", label: "Reassessment every", kind: "constant", type: "number", unit: "yr", min: 1, max: 10, step: 1, hint: "Colorado reassesses every 2 years." },
           { path: "carrying_costs.property_tax.market_value.latent", label: "Trend driver", kind: "constant", type: "select", options: LATENT_OPTIONS, hint: "Projects later reassessments. Calibrated to this property with the validation file below." },
-          { path: "carrying_costs.property_tax.market_value.validation_data_source", label: "Past reassessments file", kind: "constant", type: "text", wide: true, hint: "Filename under data/manual/ with this property's past assessed values (format in data/manual/README.md)." }
+          { path: "carrying_costs.property_tax.market_value.validation_data_source", label: "Past reassessments file", kind: "constant", type: "text", wide: true, hint: "Filename under workspace/inputs/files/ with this property's past assessed values (format: see the deck comment)." }
         ]},
         { title: "Property tax · this parcel's mill levies · assessment rates come from the state layer (section 9)", fields: [
           { path: "carrying_costs.property_tax.mill_levy.local", label: "Local mill levy", kind: "constant", type: "number", step: 0.000001, max: 1, hint: "Every levy except the school district's, from the parcel's tax bill, as a fraction of assessed value: 38.219 mills = 0.038219. Levies are set per tax area, so they can differ within one town. The Town of Keystone itself levies 0." },
@@ -580,7 +580,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
           { path: "carrying_costs.utilities.vacant_setpoint_f", label: "Thermostat, vacant", kind: "constant", type: "number", unit: "°F", min: 32, max: 90, step: 1, hint: "Freeze protection. Must not exceed the occupied setting." },
           { path: "carrying_costs.utilities.daily_temperature_std_f", label: "Day-to-day temperature spread", kind: "constant", type: "number", unit: "°F", min: 0.5, max: 30, step: 0.5, hint: "Estimate. Only shapes the shoulder months; NOAA normals will replace it." },
           { path: "carrying_costs.utilities.additional_flat_monthly", label: "New monthly costs on top", kind: "constant", type: "custom", render: renderAddOns, wide: true, hint: "Costs the previous owner didn't pay (e.g. guest internet). Added above the calibrated bill." },
-          { path: "carrying_costs.utilities.seasonal_data_source", label: "Monthly temperatures file", kind: "constant", type: "text", hint: "Filename under data/manual/." },
+          { path: "carrying_costs.utilities.seasonal_data_source", label: "Monthly temperatures file", kind: "constant", type: "text", hint: "Filename under workspace/inputs/files/." },
           { path: "carrying_costs.utilities.growth.latent", label: "Growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS }
         ]}
       ],
@@ -592,7 +592,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       groups: [
         { title: "Managers · the fee options section 1 sweeps over", fields: [
           { path: "rental_operations.managers", label: "Managers", kind: "constant", type: "custom", render: renderManagers, wide: true,
-            hint: "Commissions: Airbnb/VRBO/agent fees passed through to you, taken off gross first (0 if the fee covers them). Fee: the manager's share of what's left, covering cleaning and platform costs. managed_by sets the loan class in section 5 (company → investment, self → second home). Names go into the results folder names. The run's models/rental_operations_priors/manager_comparison/ plot shows what each source nets under each manager." }
+            hint: "Commissions: Airbnb/VRBO/agent fees passed through to you, taken off gross first (0 if the fee covers them). Fee: the manager's share of what's left, covering cleaning and platform costs. managed_by sets the loan class in section 5 (company → investment, self → second home). Names go into the results folder names. The run's workspace/models/rental_operations_priors/manager_comparison/ plot shows what each source nets under each manager." }
         ]},
         { title: "Model settings", fields: [
           { path: "rental_operations.adr_growth_latent", label: "ADR growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS, hint: "ADR's level comes from the sources; this only grows it over the horizon." },
@@ -624,7 +624,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     },
     {
       n: 9, id: "taxes", title: "Taxes",
-      intro: "How the condo changes your household's income taxes. Each year the run works out your whole federal and state return twice, without the condo and with it; the difference is the condo's effect, at the sale too. Tax LAW isn't entered here: it comes from sourced data layers (data/tax_jurisdictions/) that you switch on below. Only facts about your household and how the unit is rented go here.",
+      intro: "How the condo changes your household's income taxes. Each year the run works out your whole federal and state return twice, without the condo and with it; the difference is the condo's effect, at the sale too. Tax LAW isn't entered here: it comes from sourced data layers (src/condobuyuq2026/jurisdictions/data/) that you switch on below. Only facts about your household and how the unit is rented go here.",
       groups: [
         { title: "Where the property is · tax layers, outermost first (federal is always on)", fields: [
           { path: "taxes.jurisdiction.state", label: "State", kind: "constant", type: "custom", render: jurisdictionSelect("state"),
@@ -700,7 +700,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     },
     {
       n: 13, id: "run", title: "Run",
-      intro: "How the run reports results and how precisely it computes them. Nothing here describes the condo or your finances: changing it never changes what is modeled, only how results are summarized and how finely the closed-form math is evaluated. Every run also writes results/summary.csv and summary.png (all scenarios side by side) and results/run_info.json (the run manifest: when it ran, the code version, the deck's fingerprint, data dates, every warning). Result folders the run didn't write are listed in a warning, never deleted. The model builds project as far as your longest horizon (section 1), so there's no horizon setting here.",
+      intro: "How the run reports results and how precisely it computes them. Nothing here describes the condo or your finances: changing it never changes what is modeled, only how results are summarized and how finely the closed-form math is evaluated. Every run also writes workspace/results/summary.csv and summary.png (all scenarios side by side) and workspace/results/run_info.json (the run manifest: when it ran, the code version, the deck's fingerprint, data dates, every warning). Result folders the run didn't write are listed in a warning, never deleted. The model builds project as far as your longest horizon (section 1), so there's no horizon setting here.",
       groups: [
         { title: "Reporting", fields: [
           { path: "run.report_quantiles", label: "Report quantiles", kind: "constant", type: "custom", render: quantileList, wide: true,
@@ -726,15 +726,15 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
           { path: "run.warning_thresholds.special_assessment_tail", label: "Special-assessment tail", kind: "constant", type: "percent", step: 0.5, max: 100,
             hint: "The special-assessment model folds the chance of more than k_max assessments into k_max (section 6). Above this chance, the run warns you to raise k_max." },
           { path: "run.warning_thresholds.forecast_band_coverage", label: "Forecast-model coverage tolerance", kind: "constant", type: "percent", step: 1, max: 100,
-            hint: "Every run checks each forecast model (section 2) against its own data: how often what actually happened fell inside the model's report band, for the training points and at each horizon in use (plots: models/<model>/plots/fit_check.png and horizon_check.png). It should match the band's width (80% for 10–90%). Off by more than this, the run warns." }
+            hint: "Every run checks each forecast model (section 2) against its own data: how often what actually happened fell inside the model's report band, for the training points and at each horizon in use (plots: workspace/models/<model>/plots/fit_check.png and horizon_check.png). It should match the band's width (80% for 10–90%). Off by more than this, the run warns." }
         ]}
       ],
       preview: previewRun
     },
     { n: "R", id: "results", title: "Results", soon: true,
       eyebrow: "Not built yet · a later step, with connecting this page to the model",
-      desc: "Where the run's results will show: the buy-vs-rent headline (P(buy beats rent), with and without special assessments), ΔW's distribution and band, what drives its uncertainty, expected wealth buy vs rent, the difference fund, the cross-scenario summary, every stage's plots, and the run's warnings. Until then they are in results/ (see results/summary.png and results/run_info.json).",
-      keys: ["results/summary.csv", "results/summary.png", "results/run_info.json", "results/<scenario>/delta_w/", "results/<scenario>/…"] }
+      desc: "Where the run's results will show: the buy-vs-rent headline (P(buy beats rent), with and without special assessments), ΔW's distribution and band, what drives its uncertainty, expected wealth buy vs rent, the difference fund, the cross-scenario summary, every stage's plots, and the run's warnings. Until then they are in workspace/results/ (see workspace/results/summary.png and workspace/results/run_info.json).",
+      keys: ["workspace/results/summary.csv", "workspace/results/summary.png", "workspace/results/run_info.json", "workspace/results/<scenario>/delta_w/", "workspace/results/<scenario>/…"] }
   ];
 
   // ---------------------------------------------------------------------------
@@ -886,7 +886,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       grid.append(card);
     });
     panel.append(grid);
-    panel.append(el("p", "hint", "The picker lists fits saved under src/condobuyuq2026/models/. Until the GUI is wired in, it only shows the fits the deck uses now."));
+    panel.append(el("p", "hint", "The picker lists fits saved under workspace/models/. Until the GUI is wired in, it only shows the fits the deck uses now."));
   }
 
   const LATENT_INFO = {
@@ -976,7 +976,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     s.alternatives.forEach((a) => s.horizon_years.forEach((h) => s.purchase_price.forEach((p) => s.residency_state.forEach((r) => s.family_loan_repaid_at_sale.forEach((lr) => s.rental_manager.forEach((mg) => s.personal_use_plan.forEach((pl) => {
       ids.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + r + (lr ? "" : "_loan_kept") + "_" + mg + "_" + pl));
     })))))));
-    box.append(stats, el("p", "hint", "Scenario IDs (same naming as the results/ folders):"), ids);
+    box.append(stats, el("p", "hint", "Scenario IDs (same naming as the workspace/results/ folders):"), ids);
   }
 
   function previewAcquisition(box) {
@@ -1646,7 +1646,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     box.append(stats,
       table([["Residence · loan class"], ["Price", 1], ["Horizon", 1], ["Selling costs", 1], ["Loan balance", 1], ["Family loan", 1], ["Equity before tax", 1]], rows),
       el("p", "hint", "At TODAY's price (no appreciation) and before the sale tax, to show the known deductions. The run grows the price by forecast_models.home_price, "
-        + "adds its uncertainty band, works out the sale tax at every price across it, and saves results/<scenario>/exit/sale_proceeds.png."));
+        + "adds its uncertainty band, works out the sale tax at every price across it, and saves workspace/results/<scenario>/exit/sale_proceeds.png."));
   }
 
   // ---------------------------------------------------------------------------
@@ -1712,11 +1712,11 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       table([["Residence"], ["Interest rate", 1], ["Dividend rate", 1], ["Year-1 tax", 1], ["Sale-gain rate", 1]], rows),
       el("p", "hint", "Approximate: marginal rates at your current income (federal + 3.8% NIIT if it applies + your residence state; investment income isn't Colorado-source for a nonresident). "
         + "The run adds the market's price growth and its uncertainty (forecast_models.market), taxes each year's whole return with and without the portfolio, "
-        + "taxes the sale's gain on top of the final year (which can reach the 20% bracket), and saves results/rent_ref…/capital_markets/portfolio.png."));
+        + "taxes the sale's gain on top of the final year (which can reach the 20% bracket), and saves workspace/results/rent_ref…/capital_markets/portfolio.png."));
   }
 
   // ---------------------------------------------------------------------------
-  // Section 9: tax layers (mirror of data/tax_jurisdictions/) and preview
+  // Section 9: tax layers (mirror of src/condobuyuq2026/jurisdictions/data/) and preview
   // ---------------------------------------------------------------------------
   const marginalRate = (income, tbl) => tbl.reduce((r, [floor, rate]) => (income >= floor ? rate : r), tbl[0][1]);
   const ratePct = (r) => (r * 100).toFixed(2).replace(/\.?0+$/, "") + "%";  // 0.2 -> "20%", 0.044 -> "4.4%", 0 -> "0%"
@@ -1822,10 +1822,10 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
 
     box.append(path, stats,
       el("p", "hint", "Layers in use (the run reads the data files; this page shows a copy):"),
-      table([["Layer"], ["As of"], ["Adds"], ["Data file (data/tax_jurisdictions/)"], ["Source"]], layerRows),
+      table([["Layer"], ["As of"], ["Adds"], ["Data file (src/condobuyuq2026/jurisdictions/data/)"], ["Source"]], layerRows),
       el("p", "hint", "Your household without the condo: taxable income ≈ " + usd.format(ti) + "; 2026 SALT cap at your income " + usd.format(salt) + ". Marginal rates the condo's income starts from:"),
       table([["Residence"], ["Federal", 1], ["Cap. gains", 1], ["3.8% NIIT"], ["Deduction"], [state.name + " 2026 → 2027+", 1], [state.name + " taxes"]], homeRows),
-      el("p", "hint", "Approximate: marginal rates at your current income only. The run computes each year's whole return with and without the condo (bracket jumps in a sale year included) and saves results/<scenario>/taxes/tax_effects_by_year.png."));
+      el("p", "hint", "Approximate: marginal rates at your current income only. The run computes each year's whole return with and without the condo (bracket jumps in a sale year included) and saves workspace/results/<scenario>/taxes/tax_effects_by_year.png."));
   }
 
   function previewCarrying(box) {
@@ -1900,12 +1900,12 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     box.append(stats,
       el("p", "hint", "Net rent you keep, year 1, by manager:"),
       table([["Manager"], ["Managed by"], ["You keep", 1], ["Net, year 1", 1], ["In the run"]], mgrRows),
-      el("p", "hint", (breakEven.length ? "Break-even: " + breakEven.join("; ") + ". " : "") + "Each source on its own under each manager's fees: models/rental_operations_priors/manager_comparison/ (written by the run)."),
+      el("p", "hint", (breakEven.length ? "Break-even: " + breakEven.join("; ") + ". " : "") + "Each source on its own under each manager's fees: workspace/models/rental_operations_priors/manager_comparison/ (written by the run)."),
       el("p", "hint", "Each source's year:"),
       table([["Source"], ["Included"], ["Kind"], ["Year", 1], ["Resolution"], ["Occupancy", 1], ["ADR", 1]], perSource),
       el("p", "hint", "Fitted by calendar month (plain mean and spread across the included sources, zeros included; ADR from booked months only), applied to the nights you leave available:"),
       table([["Month"], ["Obs", 1], ["Occupancy", 1], ["cv", 1], ["ADR", 1], ["Available", 1], ["Nights", 1], ["Gross", 1]], rows),
-      el("p", "hint", "Approximate: no CPI restatement, no growth, and no lognormal/cap adjustment of the mean. The run's fit (models/rental_operations_priors/) and projection are the real numbers. Nights you leave available come from section 8's first plan (" + deck.personal_use.plans[0].name + "); each scenario uses its own plan."));
+      el("p", "hint", "Approximate: no CPI restatement, no growth, and no lognormal/cap adjustment of the mean. The run's fit (workspace/models/rental_operations_priors/) and projection are the real numbers. Nights you leave available come from section 8's first plan (" + deck.personal_use.plans[0].name + "); each scenario uses its own plan."));
   }
 
   // ---------------------------------------------------------------------------
@@ -2026,7 +2026,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       stats, bandSketch(),
       el("p", "hint", "Illustration only (a generic skewed distribution): the shaded area is the report band, the dashed lines the outer band."),
       pills,
-      el("p", "hint", "Result folders this run will write under results/ (plus one rent_ref<id>_h<years>y_<state>/ per distinct rent case), next to summary.csv, summary.png and run_info.json:"),
+      el("p", "hint", "Result folders this run will write under workspace/results/ (plus one rent_ref<id>_h<years>y_<state>/ per distinct rent case), next to summary.csv, summary.png and run_info.json:"),
       folders);
   }
 

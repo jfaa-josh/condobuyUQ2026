@@ -1,4 +1,4 @@
-"""Low-level storage/parsing for a founding process's raw historical data (data/raw/<model_name>.csv)
+"""Low-level storage/parsing for a founding process's raw historical data (<workspace>/data/raw/<model_name>.csv)
 -- split out of utils/manual_utils.py so that carrying_costs.py (which needs to read raw home_price
 history for market_value's own pre-closing averaging window, see that module's docstring) can import
 this without a circular import back through manual_utils.py (which itself imports FROM
@@ -15,19 +15,14 @@ from typing import Any
 
 import pandas as pd
 
-from condobuyuq2026.paths import DATA_RAW_DIR
+from condobuyuq2026.workspace import Workspace
 
 
-def raw_csv_path(model_name: str) -> Path:
-    """Path to data/raw/<model_name>.csv, whether or not it's been written yet."""
-    return DATA_RAW_DIR / f"{model_name}.csv"
-
-
-def save_raw_csv(data_points: list[dict[str, Any]], model_name: str) -> Path:
-    """Saves data_points (year/period/periodName/value rows) to data/raw/<model_name>.csv,
-    creating data/raw/ if needed. Returns the path written."""
-    DATA_RAW_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = raw_csv_path(model_name)
+def save_raw_csv(workspace: Workspace, data_points: list[dict[str, Any]], model_name: str) -> Path:
+    """Saves data_points (year/period/periodName/value rows) to the workspace's data/raw/<model_name>.csv,
+    creating the folder if needed. Returns the path written."""
+    out_path = workspace.raw_csv_path(model_name)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=["year", "period", "periodName", "value"])
         writer.writeheader()
@@ -36,12 +31,12 @@ def save_raw_csv(data_points: list[dict[str, Any]], model_name: str) -> Path:
     return out_path
 
 
-def load_raw_csv(model_name: str) -> list[dict[str, Any]]:
-    """Reads data/raw/<model_name>.csv back into the same list-of-dicts shape save_raw_csv wrote
+def load_raw_csv(workspace: Workspace, model_name: str) -> list[dict[str, Any]]:
+    """Reads the workspace's data/raw/<model_name>.csv back into the same list-of-dicts shape save_raw_csv wrote
     (string-valued year/period/periodName/value, matching what fetch_bls_series returns -- including
     BLS's "-" placeholder for suppressed/missing observations, untouched). Lets a manual script work
     from an already-pulled file on later runs without calling the API again."""
-    in_path = raw_csv_path(model_name)
+    in_path = workspace.raw_csv_path(model_name)
     with in_path.open("r", newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
@@ -76,8 +71,8 @@ def to_monthly_series(data_points: list[dict[str, Any]]) -> pd.Series:
     return pd.Series(values, index=index).sort_index().asfreq("MS")
 
 
-def load_monthly_series(model_name: str) -> pd.Series:
-    """load_raw_csv(model_name) -> to_monthly_series in one step -- the shape carrying_costs.py
+def load_monthly_series(workspace: Workspace, model_name: str) -> pd.Series:
+    """load_raw_csv(workspace, model_name) -> to_monthly_series in one step -- the shape carrying_costs.py
     needs to look up a founding process's own REAL historical level at a given calendar month
     (see project_market_value_schedule's pre-closing averaging window)."""
-    return to_monthly_series(load_raw_csv(model_name))
+    return to_monthly_series(load_raw_csv(workspace, model_name))

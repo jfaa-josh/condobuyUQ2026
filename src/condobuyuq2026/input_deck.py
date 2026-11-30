@@ -29,13 +29,18 @@ of a list of intentions.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
 
-from condobuyuq2026.paths import REPO_ROOT, model_fit_path
+from condobuyuq2026.paths import REPO_ROOT
 from condobuyuq2026.utils.ou_fitting import load_fit
+
+if TYPE_CHECKING:
+    from condobuyuq2026.context import RunContext
 
 DECK_PATH = REPO_ROOT / "input_deck.yaml"
 _OU_FIT_KEYS = frozenset({"alpha", "beta", "i_inf", "tau", "sig", "i0", "phi_monthly"})
@@ -78,7 +83,7 @@ def _expect_kind(entry: dict[str, Any], expected: str, where: str) -> None:
         raise ValueError(f"{where}: expected kind: {expected!r}, got {actual!r} -- deck entry shape looks wrong")
 
 
-def get_scenarios(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def get_scenarios(deck: dict[str, Any]) -> list[dict[str, Any]]:
     """Expands `scenario`'s sweeps -- alternatives x horizon_years x residency_state x
     purchase_price x family_loan_repaid_at_sale (bool) x rental_manager (a name from
     rental_operations.managers) x personal_use_plan (a name from personal_use.plans), see the deck's "SWEEPS ARE DELIBERATELY MINIMAL" note -- into the full
@@ -100,7 +105,7 @@ def get_scenarios(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     note); a scenario dict's "purchase_price" key is what acquisition.compute_acquisition_costs
     and any other per-scenario computation should read.
     """
-    deck = deck if deck is not None else load_deck()
+
     scenario = deck["scenario"]
     reference = _constant(scenario["reference"])
     property_state = _constant(scenario["property_state"])
@@ -154,11 +159,11 @@ def get_scenarios(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     return scenarios
 
 
-def get_closing_date(deck: dict[str, Any] | None = None) -> dict[str, int]:
+def get_closing_date(deck: dict[str, Any]) -> dict[str, int]:
     """Returns scenario.closing_month/closing_year (see get_scenarios' own docstring -- TIMESTEP 0
     for every month-indexed model in this deck, e.g. carrying_costs.project_market_value_schedule).
     Returns {"closing_month", "closing_year"}."""
-    deck = deck if deck is not None else load_deck()
+
     scenario = deck["scenario"]
     return {
         "closing_month": _constant(scenario["closing_month"]),
@@ -166,7 +171,7 @@ def get_closing_date(deck: dict[str, Any] | None = None) -> dict[str, int]:
     }
 
 
-def get_acquisition_inputs(deck: dict[str, Any] | None = None) -> dict[str, float]:
+def get_acquisition_inputs(deck: dict[str, Any]) -> dict[str, float]:
     """Unwraps `acquisition`'s own `kind: constant` fields to plain values -- everything except
     purchase_price, which is a discoverability stub only (the real value comes from a scenario's
     own "purchase_price", see get_scenarios). Returns:
@@ -178,7 +183,7 @@ def get_acquisition_inputs(deck: dict[str, Any] | None = None) -> dict[str, floa
     respectively. total_cash_outlay (personal_cash_at_closing + family_loan) is DERIVED, not read
     here -- see acquisition.compute_acquisition_costs.
     """
-    deck = deck if deck is not None else load_deck()
+
     acquisition = deck["acquisition"]
     closing_costs = acquisition["purchase_closing_costs"]
     return {
@@ -194,14 +199,14 @@ def get_acquisition_inputs(deck: dict[str, Any] | None = None) -> dict[str, floa
     }
 
 
-def get_financing_inputs(deck: dict[str, Any] | None = None) -> dict[str, float | int]:
+def get_financing_inputs(deck: dict[str, Any]) -> dict[str, float | int]:
     """Unwraps `financing`'s own `kind: constant` fields to plain values. Returns
     {"mortgage_rate_primary_residence", "mortgage_rate_second_home", "mortgage_rate_investment",
     "non_warrantable_premium", "loan_term_years"}, straight off financing.mortgage_rate's three
     sub-fields, financing.non_warrantable_premium, financing.loan_term_years respectively.
     loan_occupancy_class itself is DERIVED, not read here -- see
     classification.get_loan_occupancy_class."""
-    deck = deck if deck is not None else load_deck()
+
     financing = deck["financing"]
     mortgage_rate = financing["mortgage_rate"]
     return {
@@ -228,12 +233,12 @@ def _fraction(value: Any, where: str, *, upper: float = 1.0, upper_inclusive: bo
     return float(value)
 
 
-def get_rental_operations_inputs(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_rental_operations_inputs(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps and validates `rental_operations`'s `kind: constant` fields (everything except
     `sources` and `managers`, see get_rental_operations_sources / get_rental_managers). Returns:
       occupancy_adr_correlation: in [-1, 1];
       adr_growth_latent: name of the derived latent that grows ADR."""
-    deck = deck if deck is not None else load_deck()
+
     rental_operations = deck["rental_operations"]
     where = "rental_operations"
     correlation = _constant(rental_operations["occupancy_adr_correlation"])
@@ -249,13 +254,13 @@ MANAGED_BY_OPTIONS = ("self", "company")
 _MANAGER_NAME_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789_")
 
 
-def get_rental_managers(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def get_rental_managers(deck: dict[str, Any]) -> list[dict[str, Any]]:
     """Validates `rental_operations.managers` (the named fee options; scenario.rental_manager sweeps over
     their names). Returns a list of {"name", "managed_by" (self | company, read by
     classification.get_loan_occupancy_class), "channel_commission_fraction", "mgmt_fee_fraction" (both in
     [0, 1)), "keep_fraction" = (1 - channel_commission_fraction) x (1 - mgmt_fee_fraction), the share of
     gross rent you keep}. Names: lowercase letters, digits and _ (they go into results folder names)."""
-    deck = deck if deck is not None else load_deck()
+
     raw_managers = deck["rental_operations"].get("managers")
     if not isinstance(raw_managers, list) or not raw_managers:
         raise ValueError("rental_operations.managers: must be a non-empty list (see its deck comment)")
@@ -280,7 +285,7 @@ def get_rental_managers(deck: dict[str, Any] | None = None) -> list[dict[str, An
     return managers
 
 
-def get_rental_manager(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_rental_manager(scenario: dict[str, Any], deck: dict[str, Any]) -> dict[str, Any]:
     """The rental_operations.managers entry scenario["rental_manager"] names (see get_rental_managers)."""
     by_name = {m["name"]: m for m in get_rental_managers(deck)}
     name = scenario["rental_manager"]
@@ -305,7 +310,7 @@ def _rental_observation(raw: Any, where: str) -> dict[str, float | None]:
     return {"occupancy": occupancy, "adr": float(cast(float, adr))}
 
 
-def get_rental_operations_sources(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def get_rental_operations_sources(deck: dict[str, Any]) -> list[dict[str, Any]]:
     """Validates and normalizes `rental_operations.sources` (see that field's deck comment for what
     each field means). Returns EVERY source, included or not (the fit plots show excluded ones too),
     each as {"label", "include", "kind", "year", "resolution", "occupancy"/"adr" (annual only),
@@ -313,7 +318,7 @@ def get_rental_operations_sources(deck: dict[str, Any] | None = None) -> list[di
     "owner_nights_by_month" (history only, None if not given), "manager" (optional: the
     rental_operations.managers name whose performance/fees the source reflects, None if not given; used only
     by the manager comparison plot)}. Raises if no source is included."""
-    deck = deck if deck is not None else load_deck()
+
     raw_sources = deck["rental_operations"]["sources"]
     if not isinstance(raw_sources, list) or not raw_sources:
         raise ValueError("rental_operations.sources: must be a non-empty list (see its deck comment)")
@@ -370,13 +375,13 @@ def get_rental_operations_sources(deck: dict[str, Any] | None = None) -> list[di
     return sources
 
 
-def get_personal_use_plans(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def get_personal_use_plans(deck: dict[str, Any]) -> list[dict[str, Any]]:
     """Validates `personal_use.plans` (the named personal-use options; scenario.personal_use_plan sweeps over
     their names, user 2026-11-30). Returns a list of {"name", "personal_use_days_by_month" ({month: days},
     each 0..days in that month, no leap-day February)}. Names: lowercase letters, digits and _ (they go into
     results folder names). The FIRST plan is the default for deck-wide figures that need one occupancy (the
     rental fit report, the manager comparison, utilities' `deck` calibration choice)."""
-    deck = deck if deck is not None else load_deck()
+
     raw_plans = deck["personal_use"].get("plans")
     if not isinstance(raw_plans, list) or not raw_plans:
         raise ValueError("personal_use.plans: must be a non-empty list (see its deck comment)")
@@ -405,7 +410,7 @@ def get_personal_use_plans(deck: dict[str, Any] | None = None) -> list[dict[str,
     return plans
 
 
-def get_personal_use_days_by_month(deck: dict[str, Any] | None = None, plan: str | None = None) -> dict[str, float]:
+def get_personal_use_days_by_month(deck: dict[str, Any], plan: str | None = None) -> dict[str, float]:
     """{month: days} YOU stay in the unit under personal_use.plans' `plan` (a scenario's personal_use_plan);
     plan=None -> the FIRST listed plan (deck-wide figures, see get_personal_use_plans)."""
     plans = get_personal_use_plans(deck)
@@ -417,13 +422,13 @@ def get_personal_use_days_by_month(deck: dict[str, Any] | None = None, plan: str
     return by_name[plan]["personal_use_days_by_month"]
 
 
-def get_annual_personal_days(deck: dict[str, Any] | None = None, plan: str | None = None) -> float:
+def get_annual_personal_days(deck: dict[str, Any], plan: str | None = None) -> float:
     """That plan's personal days summed over the year (see get_personal_use_days_by_month). Used for
     occupancy/tax classification (classification.get_tax_use_class)."""
     return sum(get_personal_use_days_by_month(deck, plan).values())
 
 
-def get_personal_use_inputs(deck: dict[str, Any] | None = None, plan: str | None = None) -> dict[str, Any]:
+def get_personal_use_inputs(deck: dict[str, Any], plan: str | None = None) -> dict[str, Any]:
     """Unwraps and validates section 8 (`personal_use`) for one plan (None -> the first). Returns:
       plan: the plan's name;
       personal_use_days_by_month: {month: days} (see get_personal_use_days_by_month);
@@ -432,7 +437,7 @@ def get_personal_use_inputs(deck: dict[str, Any] | None = None, plan: str | None
         2026-11-23: the user works out what they'd really pay and enters that);
       alternate_lodging_growth_latent: name of the derived latent that grows it (resolved later by
         get_growth_fit)."""
-    deck = deck if deck is not None else load_deck()
+
     personal_use = deck["personal_use"]
     plan = plan if plan is not None else get_personal_use_plans(deck)[0]["name"]
     return {
@@ -445,14 +450,14 @@ def get_personal_use_inputs(deck: dict[str, Any] | None = None, plan: str | None
     }
 
 
-def get_rent_reference_inputs(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_rent_reference_inputs(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps and validates section 10 (`rent_reference`). Returns:
       lease_cost_by_month: {month: USD >= 0}, today's (closing-date) dollars, all-in, charged IN FULL every
         month as entered (any lease arrangement -- 12-month, month to month, seasonal -- is expressed by the
         user's own month values);
       lease_growth_latent: name of the latent that grows it, ONCE A YEAR at each closing anniversary
         (resolved later by get_growth_fit)."""
-    deck = deck if deck is not None else load_deck()
+
     rent_reference = deck["rent_reference"]
     return {
         "lease_cost_by_month": _monthly_costs(rent_reference["lease_cost_by_month"], "rent_reference.lease_cost_by_month"),
@@ -471,14 +476,14 @@ def _monthly_costs(entry: Any, where: str) -> dict[str, float]:
     return {month: float(costs[month]) for month in MONTH_KEYS}
 
 
-def get_property_tax_inputs(deck: dict[str, Any] | None = None) -> dict[str, dict[str, float]]:
+def get_property_tax_inputs(deck: dict[str, Any]) -> dict[str, dict[str, float]]:
     """Unwraps `carrying_costs.property_tax.mill_levy` -- the parcel's own levies, one per component of
     the property state's property-tax model (CO: local, school), each a plain fraction >= 0. The
     mechanic itself (assessment rates, value reductions, classification) comes from the tax
     jurisdiction's state layer (jurisdictions.TaxJurisdiction.property_tax_model), which also checks the
     component names match. Returns {"mill_levies": {component: fraction}}. market_value has its own
     dedicated shape -- see get_market_value_config."""
-    deck = deck if deck is not None else load_deck()
+
     raw = deck["carrying_costs"]["property_tax"]["mill_levy"]
     mill_levies = {}
     for name, entry in raw.items():
@@ -489,7 +494,7 @@ def get_property_tax_inputs(deck: dict[str, Any] | None = None) -> dict[str, dic
     return {"mill_levies": mill_levies}
 
 
-def get_hoa_dues_config(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_hoa_dues_config(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps carrying_costs.hoa_dues_annual's KNOWN-VALUE+GROWTH shape (REDESIGNED 2026-09-30 --
     see that field's own deck comment for the full reasoning). Two separate REAL truth inputs --
     `initial_annual_dues` (the regular monthly-billed dues, annualized) and
@@ -503,7 +508,7 @@ def get_hoa_dues_config(deck: dict[str, Any] | None = None) -> dict[str, Any]:
     called this out as producing a mixed/censored shape, not a real lognormal one; removed entirely --
     a real lognormal, driven purely by construction_cost's own fitted drift, is trusted as-is).
     Returns {"initial_annual_dues", "initial_annual_association_dues", "latent"}."""
-    deck = deck if deck is not None else load_deck()
+
     entry = deck["carrying_costs"]["hoa_dues_annual"]
     _expect_kind(entry, "known_plus_growth", "carrying_costs.hoa_dues_annual")
     return {
@@ -513,7 +518,7 @@ def get_hoa_dues_config(deck: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
-def get_insurance_config(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_insurance_config(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps carrying_costs.insurance_annual's GUESS+GROWTH shape (REDESIGNED 2026-09-30: moved
     from a KNOWN-VALUE shape to the same shape maintenance_annual uses, per the user's own
     correction -- a real current insurance premium isn't actually known truth data the way
@@ -523,13 +528,13 @@ def get_insurance_config(deck: dict[str, Any] | None = None) -> dict[str, Any]:
     get_maintenance_config's own docstring for the exact reasoning, shared identically here (both
     built by utils.prior_utils's shared _build_guess_plus_growth_model). Returns
     {"initial_guess_premium", "latent"}."""
-    deck = deck if deck is not None else load_deck()
+
     entry = deck["carrying_costs"]["insurance_annual"]
     _expect_kind(entry, "guess_plus_growth", "carrying_costs.insurance_annual")
     return {"initial_guess_premium": entry["initial_guess_premium"], "latent": entry["growth"]["latent"]}
 
 
-def get_maintenance_config(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_maintenance_config(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps carrying_costs.maintenance_annual's GUESS+GROWTH shape: there's no real truth data for
     TODAY's maintenance cost -- `initial_guess_mean` is a genuine hand-elicited guess, so there IS
     real point-in-time uncertainty about it. Rather than a separately hand-picked cv, that
@@ -539,23 +544,23 @@ def get_maintenance_config(deck: dict[str, Any] | None = None) -> dict[str, Any]
     plausible guess about the level right now," not "how much does this compound over a 10-year
     horizon," which is what a naively-large cv would otherwise smuggle in). Returns
     {"initial_guess_mean", "latent"}."""
-    deck = deck if deck is not None else load_deck()
+
     entry = deck["carrying_costs"]["maintenance_annual"]
     _expect_kind(entry, "guess_plus_growth", "carrying_costs.maintenance_annual")
     return {"initial_guess_mean": entry["initial_guess_mean"], "latent": entry["growth"]["latent"]}
 
 
-def get_market_value_config(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_market_value_config(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps carrying_costs.property_tax.market_value's OWN shape (see that field's own deck
     comment for why it's not the generic LEVEL+GROWTH pattern -- a closing-date-anchored,
     averaged-window stair-step instead, and for the "reassessment means the EFFECTIVE DATE, not the
     averaging window" clarification). Returns {"initial_price", "reassessment_frequency_years",
     "first_reassessment_year" (an int -- 1 = the January immediately after closing_year, see that
-    field's own deck comment), "latent", "validation_data_source" (a filename under data/manual/, or
+    field's own deck comment), "latent", "validation_data_source" (a filename under workspace/inputs/files/, or
     None if the field is absent/blank -- see that field's own deck comment; used by
     utils.prior_utils.load_market_value_history)}. Used by carrying_costs.project_market_value_schedule
     and utils.prior_utils.build_market_value_change_magnitude."""
-    deck = deck if deck is not None else load_deck()
+
     entry = deck["carrying_costs"]["property_tax"]["market_value"]
     _expect_kind(entry, "market_value_schedule", "carrying_costs.property_tax.market_value")
     return {
@@ -571,7 +576,7 @@ SPECIAL_ASSESSMENT_TIMINGS = ("uniform", "worst_case_year1")
 SPECIAL_ASSESSMENT_NO_GROWTH = "none"
 
 
-def get_special_assessment_config(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_special_assessment_config(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps and VALIDATES carrying_costs.special_assessment's frequency_severity shape
     (redesigned 2026-11-22 from the old p x lognormal-severity mixture -- see the deck comment).
     Validated here, not later, because every bad value below would otherwise produce a silently
@@ -583,7 +588,7 @@ def get_special_assessment_config(deck: dict[str, Any] | None = None) -> dict[st
     Returns {"annual_rate", "size_scenarios" (list of {"label", "amount_today_usd", "probability"}),
     "latent" (a forecast_models/derived_latents key, or "none" for no size growth), "timing",
     "k_max"}."""
-    deck = deck if deck is not None else load_deck()
+
     where = "carrying_costs.special_assessment"
     entry = deck["carrying_costs"]["special_assessment"]
     _expect_kind(entry, "frequency_severity", where)
@@ -651,7 +656,7 @@ def _is_number(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, int | float)
 
 
-def get_utilities_prior_config(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_utilities_prior_config(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps and VALIDATES carrying_costs.utilities' THREE-CATEGORY shape (redesigned 2026-11-22,
     replacing the temperature-sine seasonal shape -- see the deck comment and
     utils.prior_utils.build_utilities_prior_model). Validated here because every bad value below
@@ -667,7 +672,7 @@ def get_utilities_prior_config(deck: dict[str, Any] | None = None) -> dict[str, 
     UTILITY_COMPONENTS, missing ones filled with zeros), "heating_type", "heating_share",
     "occupied_setpoint_f", "vacant_setpoint_f", "daily_temperature_std_f", "additional_flat_monthly" (list of {"label",
     "amount_usd"}), "seasonal_data_source", "latent"}."""
-    deck = deck if deck is not None else load_deck()
+
     where = "carrying_costs.utilities"
     entry = deck["carrying_costs"]["utilities"]
     _expect_kind(entry, "three_category", where)
@@ -776,11 +781,11 @@ def get_utilities_prior_config(deck: dict[str, Any] | None = None) -> dict[str, 
 TAX_FILING_STATUSES = ("mfj",)
 
 
-def get_tax_jurisdiction_selection(deck: dict[str, Any] | None = None) -> dict[str, str | None]:
+def get_tax_jurisdiction_selection(deck: dict[str, Any]) -> dict[str, str | None]:
     """Unwraps `taxes.jurisdiction` -> {"state", "county", "municipality"} (county/municipality may be
     None = that layer off). Checks the shape and that state matches scenario.property_state; whether
     the layers exist on disk is checked when jurisdictions.load_tax_jurisdiction loads them."""
-    deck = deck if deck is not None else load_deck()
+
     raw = _constant(deck["taxes"]["jurisdiction"])
     if not isinstance(raw, dict) or not raw.get("state"):
         raise ValueError(f"taxes.jurisdiction must be {{state, county, municipality}} with a state, got {raw!r}")
@@ -798,12 +803,12 @@ def get_tax_jurisdiction_selection(deck: dict[str, Any] | None = None) -> dict[s
     return selection
 
 
-def get_taxes_inputs(deck: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Unwraps `taxes`' household facts (the law lives in data/tax_jurisdictions/, selected by
+def get_taxes_inputs(deck: dict[str, Any]) -> dict[str, Any]:
+    """Unwraps `taxes`' household facts (the law lives in src/condobuyuq2026/jurisdictions/data/, selected by
     get_tax_jurisdiction_selection). Returns {"jurisdiction" (see get_tax_jurisdiction_selection),
     "filing_status", "household_agi", "other_itemized_deductions", "other_salt_paid" (USD/year, >= 0),
     "average_guest_stay_nights" (> 0), "owner_materially_participates" (bool)}."""
-    deck = deck if deck is not None else load_deck()
+
     taxes = deck["taxes"]
     filing_status = _constant(taxes["filing_status"])
     if filing_status not in TAX_FILING_STATUSES:
@@ -829,11 +834,11 @@ def get_taxes_inputs(deck: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
-def get_exit_inputs(deck: dict[str, Any] | None = None) -> dict[str, float]:
+def get_exit_inputs(deck: dict[str, Any]) -> dict[str, float]:
     """Unwraps `exit.selling_costs`' own `kind: constant` fields. Returns
     {"selling_costs_fixed_fees", "selling_costs_percent_of_price"}. exit_year/sale_price are
     DERIVED, not read here -- see carrying_costs.project_sale_price."""
-    deck = deck if deck is not None else load_deck()
+
     selling_costs = deck["exit"]["selling_costs"]
     return {
         "selling_costs_fixed_fees": _constant(selling_costs["fixed_fees"]),
@@ -844,7 +849,7 @@ def get_exit_inputs(deck: dict[str, Any] | None = None) -> dict[str, float]:
 CAPITAL_MARKETS_ACCOUNTS = ("market", "cash")
 
 
-def get_capital_markets_inputs(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_capital_markets_inputs(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps and validates section 11 (`capital_markets`). Returns:
       initial_investment: acquisition.personal_cash_at_closing (USD; the stub in capital_markets only
         points there -- never family_loan or total_cash_outlay, see the deck comment);
@@ -852,7 +857,7 @@ def get_capital_markets_inputs(deck: dict[str, Any] | None = None) -> dict[str, 
       cash_yield: annual interest rate on the cash account (>= 0);
       dividend_paying_fraction (0-1) and dividend_yield (>= 0): effective dividend yield on the market
         account = paying_fraction x yield."""
-    deck = deck if deck is not None else load_deck()
+
     section = deck["capital_markets"]
     if _constant(section["initial_investment"]) is not None:
         raise ValueError(
@@ -889,11 +894,11 @@ def get_capital_markets_inputs(deck: dict[str, Any] | None = None) -> dict[str, 
     }
 
 
-def get_report_quantiles(deck: dict[str, Any] | None = None) -> list[float]:
+def get_report_quantiles(deck: dict[str, Any]) -> list[float]:
     """Returns run.report_quantiles (e.g. [0.1, 0.5, 0.9]), validated: at least 2 probabilities, each in
     (0, 1), strictly increasing. Only the FIRST and LAST are used (every reported band); the median is
     always reported separately. (May become a two-value report_band later -- see the deck note.)"""
-    deck = deck if deck is not None else load_deck()
+
     quantiles = _constant(deck["run"]["report_quantiles"])
     if (not isinstance(quantiles, list) or len(quantiles) < 2 or not all(_is_number(q) and 0 < q < 1 for q in quantiles)
             or any(b <= a for a, b in zip(quantiles, quantiles[1:], strict=False))):
@@ -901,16 +906,16 @@ def get_report_quantiles(deck: dict[str, Any] | None = None) -> list[float]:
     return [float(q) for q in quantiles]
 
 
-def get_report_band(deck: dict[str, Any] | None = None) -> tuple[float, float]:
+def get_report_band(deck: dict[str, Any]) -> tuple[float, float]:
     """(first, last) of run.report_quantiles: the reported uncertainty band."""
     quantiles = get_report_quantiles(deck)
     return quantiles[0], quantiles[-1]
 
 
-def get_outer_band(deck: dict[str, Any] | None = None) -> tuple[float, float]:
+def get_outer_band(deck: dict[str, Any]) -> tuple[float, float]:
     """run.outer_band (lo, hi): the wide reference band on every plot and ΔW's outer band. Validated: both in
     (0, 1), lo below report_quantiles' first value, hi above its last."""
-    deck = deck if deck is not None else load_deck()
+
     band = deck["run"]["outer_band"]
     lo, hi = _constant(band["lo"]), _constant(band["hi"])
     report_lo, report_hi = get_report_band(deck)
@@ -927,11 +932,11 @@ def format_band(lo: float, hi: float) -> str:
     return f"{lo * 100:g}-{hi * 100:g}%"
 
 
-def get_solver_settings(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def get_solver_settings(deck: dict[str, Any]) -> dict[str, Any]:
     """run.solver, validated. Returns {"exit_price_integration_points" (int >= 5), "delta_w_moment_grouping_months"
     (int >= 1), "cornish_fisher_z_range" (float > check_z), "cornish_fisher_grid_points" (int >= 101),
     "cornish_fisher_check_z" (float, 0 < check_z < z_range)}. See the deck's comments for what each does."""
-    deck = deck if deck is not None else load_deck()
+
     solver = deck["run"]["solver"]
     cf = solver["cornish_fisher"]
     points = _constant(solver["exit_price_integration_points"])
@@ -956,11 +961,11 @@ def get_solver_settings(deck: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
-def get_warning_thresholds(deck: dict[str, Any] | None = None) -> dict[str, float]:
+def get_warning_thresholds(deck: dict[str, Any]) -> dict[str, float]:
     """run.warning_thresholds, validated: {"special_assessment_tail": probability in (0, 1),
     "forecast_band_coverage": tolerance in (0, 1) -- how far (in probability points) a forecast model's actual
     coverage of its report band may stray from the band's width before the run warns}."""
-    deck = deck if deck is not None else load_deck()
+
     thresholds = deck["run"]["warning_thresholds"]
     tail = _constant(thresholds["special_assessment_tail"])
     coverage = _constant(thresholds["forecast_band_coverage"])
@@ -971,23 +976,23 @@ def get_warning_thresholds(deck: dict[str, Any] | None = None) -> dict[str, floa
     return {"special_assessment_tail": float(tail), "forecast_band_coverage": float(coverage)}
 
 
-def get_build_horizon_months(deck: dict[str, Any] | None = None) -> int:
+def get_build_horizon_months(deck: dict[str, Any]) -> int:
     """How far (months) the every-run model builds must project: the longest scenario.horizon_years in the
     sweep x 12. Replaces the old hardcoded 120."""
-    deck = deck if deck is not None else load_deck()
+
     horizons = _sweep(deck["scenario"]["horizon_years"])
     if not horizons or not all(isinstance(h, int) and not isinstance(h, bool) and h >= 1 for h in horizons):
         raise ValueError(f"scenario.horizon_years must list whole numbers >= 1, got {horizons!r}")
     return 12 * max(horizons)
 
 
-def _load_checked_fit(model_name: str) -> dict[str, float]:
-    """Loads models/<model_name>/fit.json (see utils.ou_fitting.save_fit) and checks it's
+def _load_checked_fit(model_name: str, ctx: RunContext) -> dict[str, float]:
+    """Loads workspace/models/<model_name>/fit.json (see utils.ou_fitting.save_fit) and checks it's
     well-formed enough to use as a process: the file exists and isn't empty, it has every key
     fit_annual_ou produces, and phi_monthly is a valid AR(1) persistence (0 < phi < 1 -- outside
     that range the fit isn't a proper mean-reverting process; see utils.ou_fitting.fit_annual_ou).
     """
-    path = model_fit_path(model_name)
+    path = ctx.workspace.model_fit_path(model_name)
     if not path.exists():
         raise FileNotFoundError(
             f"forecast_models references model {model_name!r}, but {path} doesn't exist -- run its "
@@ -1009,47 +1014,47 @@ def _load_checked_fit(model_name: str) -> dict[str, float]:
     return fit
 
 
-def get_forecast_model_name(name: str, deck: dict[str, Any] | None = None) -> str:
+def get_forecast_model_name(name: str, deck: dict[str, Any]) -> str:
     """Returns forecast_models.<name>.model_name (e.g. "fred_denver_homes_1987_1_2026_8" for
     "home_price") -- the raw string identifying which model this founding process resolves to, for
-    a caller that needs to locate that model's raw historical data (data/raw/<model_name>.csv, see
+    a caller that needs to locate that model's raw historical data (workspace/data/raw/<model_name>.csv, see
     manual_utils.raw_csv_path) rather than its fitted OU parameters (see get_fitted_forecast_model
     for that). name must be one of DERIVED_LATENT_COMPONENTS -- a derived_latents entry has no raw
     data of its own (it's a synthetic weighted combination, not fetched from anywhere)."""
-    deck = deck if deck is not None else load_deck()
+
     return deck["forecast_models"][name]["model_name"]
 
 
-def get_fitted_forecast_model(name: str, deck: dict[str, Any] | None = None) -> dict[str, float]:
+def get_fitted_forecast_model(name: str, ctx: RunContext) -> dict[str, float]:
     """Resolves forecast_models.<name> -- an entry that just names a model fit (model_name) rather
     than holding hand-elicited distribution parameters inline (no `kind` at all -- see the deck's
     schema reference) -- to its checked, loaded fit (see _load_checked_fit). Callers use the fit
     as-is (e.g. via utils.ou_fitting.project_term_structure/project_monthly_rate, or
     fit["phi_monthly"] directly) -- no conversion into some other shape needed.
     """
-    deck = deck if deck is not None else load_deck()
-    return _load_checked_fit(deck["forecast_models"][name]["model_name"])
+    deck = ctx.deck
+    return _load_checked_fit(deck["forecast_models"][name]["model_name"], ctx)
 
 
-def get_forecast_model_general(deck: dict[str, Any] | None = None) -> dict[str, float]:
+def get_forecast_model_general(ctx: RunContext) -> dict[str, float]:
     """Resolves forecast_models.general -- see get_fitted_forecast_model. Fit built by
     run/manual/build_general_price_model.py."""
-    return get_fitted_forecast_model("general", deck)
+    return get_fitted_forecast_model("general", ctx)
 
 
-def get_forecast_model_home_price(deck: dict[str, Any] | None = None) -> dict[str, float]:
+def get_forecast_model_home_price(ctx: RunContext) -> dict[str, float]:
     """Resolves forecast_models.home_price -- see get_fitted_forecast_model. Fit built by
     run/manual/build_co_home_price_model.py."""
-    return get_fitted_forecast_model("home_price", deck)
+    return get_fitted_forecast_model("home_price", ctx)
 
 
-def get_forecast_model_market(deck: dict[str, Any] | None = None) -> dict[str, float]:
+def get_forecast_model_market(ctx: RunContext) -> dict[str, float]:
     """Resolves forecast_models.market -- see get_fitted_forecast_model. Fit built by
     run/manual/build_market_model.py."""
-    return get_fitted_forecast_model("market", deck)
+    return get_fitted_forecast_model("market", ctx)
 
 
-def get_derived_latents(deck: dict[str, Any] | None = None) -> dict[str, dict[str, float]]:
+def get_derived_latents(deck: dict[str, Any]) -> dict[str, dict[str, float]]:
     """Returns derived_latents.*.weights for every entry (construction_cost, insurance,
     maintenance, adr, utilities), keyed by entry name -> {"market": a, "home_price": b, "general":
     c} (see DERIVED_LATENT_COMPONENTS). Checks a^2+b^2+c^2 <= 1 for each -- the shortfall is that
@@ -1057,7 +1062,7 @@ def get_derived_latents(deck: dict[str, Any] | None = None) -> dict[str, dict[st
     .claude/implementation-plan.md's "Derived latents" design note); raises clearly if violated,
     since a violation would make the idiosyncratic weight imaginary.
     """
-    deck = deck if deck is not None else load_deck()
+
     result: dict[str, dict[str, float]] = {}
     for name, entry in deck["derived_latents"].items():
         weights = {key: entry["weights"][key] for key in DERIVED_LATENT_COMPONENTS}
@@ -1071,18 +1076,18 @@ def get_derived_latents(deck: dict[str, Any] | None = None) -> dict[str, dict[st
     return result
 
 
-def get_derived_latent_fit(name: str, deck: dict[str, Any] | None = None) -> dict[str, float]:
-    """Resolves derived_latents.<name>'s own BUILT fit (models/derived_variables/<name>/fit.json --
+def get_derived_latent_fit(name: str, ctx: RunContext) -> dict[str, float]:
+    """Resolves derived_latents.<name>'s own BUILT fit (workspace/models/derived_variables/<name>/fit.json --
     see manual_utils.build_derived_latent_model) to its checked, loaded fit (see
     _load_checked_fit -- the same validation get_fitted_forecast_model uses for forecast_models, at
     a different path). name must be an actual derived_latents entry (construction_cost/insurance/
     maintenance/adr/utilities) -- for a `growth.latent` that might instead name one of the three
     FOUNDING processes (general/home_price/market, e.g. carrying_costs.property_tax.market_value's
     own growth), use get_growth_fit instead, which dispatches to whichever this actually is."""
-    return _load_checked_fit(f"derived_variables/{name}")
+    return _load_checked_fit(f"derived_variables/{name}", ctx)
 
 
-def get_growth_fit(name: str, deck: dict[str, Any] | None = None) -> dict[str, float]:
+def get_growth_fit(name: str, ctx: RunContext) -> dict[str, float]:
     """Resolves a `growth.latent` reference to its fitted OU model, whichever kind of process it
     names: one of the three FOUNDING processes (DERIVED_LATENT_COMPONENTS: general/home_price/
     market -- e.g. carrying_costs.property_tax.market_value's own growth, via
@@ -1090,7 +1095,6 @@ def get_growth_fit(name: str, deck: dict[str, Any] | None = None) -> dict[str, f
     adr/utilities -- e.g. hoa_dues_annual's, via get_derived_latent_fit). Prefer this over calling
     either directly when the caller doesn't already know which kind a given `growth.latent` name is
     -- every utils.prior_utils.build_* carrying-cost-prior function does."""
-    deck = deck if deck is not None else load_deck()
     if name in DERIVED_LATENT_COMPONENTS:
-        return get_fitted_forecast_model(name, deck)
-    return get_derived_latent_fit(name, deck)
+        return get_fitted_forecast_model(name, ctx)
+    return get_derived_latent_fit(name, ctx)

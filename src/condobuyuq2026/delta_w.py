@@ -82,6 +82,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.carrying_costs import (
     load_carrying_cost_prior_fit,
     utilities_scenario_periods,
@@ -102,7 +103,6 @@ from condobuyuq2026.input_deck import (
     get_solver_settings,
     get_report_quantiles,
     get_taxes_inputs,
-    load_deck,
 )
 from condobuyuq2026.rent_reference import LEASE_RENEWAL_MONTHS
 from condobuyuq2026.taxes import (
@@ -142,9 +142,10 @@ class _Factors:
     each founding process, then of each derived latent's own share. Item factors (K1 of them) are
     registered by name as terms need them. growth(X)[h] is the loading vector of log G_X(h) - median."""
 
-    def __init__(self, horizon_months: int, deck: dict[str, Any]) -> None:
+    def __init__(self, horizon_months: int, ctx: RunContext) -> None:
         self.horizon_months = horizon_months
-        self.deck = deck
+        self.ctx = ctx
+        self.deck = deck = ctx.deck
         report_quantiles = get_report_quantiles(deck)
         self.ci = (report_quantiles[0], report_quantiles[-1])
         self.weights = get_derived_latents(deck)
@@ -171,7 +172,7 @@ class _Factors:
         (H+1) x K0 loading matrix of log G(h) - mu(h)."""
         if name not in self._growth:
             hm = self.horizon_months
-            projection = project_term_structure(get_growth_fit(name, self.deck), 1.0, hm, ci=self.ci)
+            projection = project_term_structure(get_growth_fit(name, self.ctx), 1.0, hm, ci=self.ci)
             median = projection["median"].to_numpy()[: hm + 1]
             mu = np.log(median)
             var = ((np.log(projection["hi"].to_numpy()[: hm + 1] / median) / norm.ppf(self.ci[1])) ** 2)
@@ -263,11 +264,12 @@ def _carrying_item_loading(factors: _Factors, latent: str, h: int, total_var: fl
 
 
 def _flow_terms(scenario: dict[str, Any], factors: _Factors,
-                deck: dict[str, Any]) -> tuple[list[tuple[int, float, float, np.ndarray | None, dict[int, float], str]],
+                ctx: RunContext) -> tuple[list[tuple[int, float, float, np.ndarray | None, dict[int, float], str]],
                                                np.ndarray]:
     """Every piece of D_h = buy spending - rent spending as (h, coef, mu, l0, l1, source), h = 0..H (H = the
     horizon instant), plus E[D_h] by month."""
     hm = factors.horizon_months
+    deck = ctx.deck
     closing_month = get_closing_date(deck)["closing_month"]
     calendar = [MONTH_KEYS[(closing_month - 1 + h) % 12] for h in range(hm)]
     flows: list[tuple[int, float, float, np.ndarray | None, dict[int, float], str]] = []
@@ -281,13 +283,13 @@ def _flow_terms(scenario: dict[str, Any], factors: _Factors,
     # Carrying costs: known part + lognormal part per month (the saved periods, as the stages use them).
     for label, name, scale in CARRYING_ITEMS:
         if name == "market_value":
-            config = load_market_value_change_magnitude()
-            periods = market_value_periods_to_tax_periods(config["periods"], deck)
+            config = load_market_value_change_magnitude(ctx)
+            periods = market_value_periods_to_tax_periods(config["periods"], ctx)
         elif name == "utilities":  # this scenario's own (its personal_use plan's days x the daily costs)
-            config = load_carrying_cost_prior_fit(name)
-            periods = utilities_scenario_periods(scenario, deck)
+            config = load_carrying_cost_prior_fit(name, ctx)
+            periods = utilities_scenario_periods(scenario, ctx)
         else:
-            config = load_carrying_cost_prior_fit(name)
+            config = load_carrying_cost_prior_fit(name, ctx)
             periods = config["periods"]
         for h in range(hm):
             period = resolve_period(periods, h)
@@ -459,10 +461,11 @@ class _FundLedger:
 
 
 def _run_ledger(scenario: dict[str, Any], reference_result: dict[str, Any], expected_flows: np.ndarray,
-                factors: _Factors, deck: dict[str, Any]) -> dict[str, Any]:
+                factors: _Factors, ctx: RunContext) -> dict[str, Any]:
     """Runs the fund on the expected path with yearly taxes by holder (see _FundLedger)."""
     hm = factors.horizon_months
     horizon_years = hm // 12
+    deck = ctx.deck
     inputs = get_capital_markets_inputs(deck)
     taxes_inputs = get_taxes_inputs(deck)
     closing_year = get_closing_date(deck)["closing_year"]
@@ -472,7 +475,7 @@ def _run_ledger(scenario: dict[str, Any], reference_result: dict[str, Any], expe
                          inputs["dividend_paying_fraction"] * inputs["dividend_yield"] / 12, price_growth)
 
     # The rent household's return: the section 11 portfolio's items each year (and its sale in the last year).
-    jurisdiction = get_scenario_tax_jurisdiction(scenario, deck)
+    jurisdiction = get_scenario_tax_jurisdiction(scenario, ctx)
     portfolio = reference_result["capital_markets"]
     portfolio_gain = max(0.0, float(portfolio["sale"]["gain"]))
     base_owner = scenario["taxes"]["annual_schedule"]
@@ -489,10 +492,10 @@ def _run_ledger(scenario: dict[str, Any], reference_result: dict[str, Any], expe
     def buy_tax(year: int, final_items: dict[str, float]) -> float:
         by_year = {y: dict(items) for y, items in ledger.income[BUY].items() if y < year}
         by_year[year] = final_items
-        schedule = compute_owner_tax_schedule(scenario, deck, investment_income_by_year=by_year)
+        schedule = compute_owner_tax_schedule(scenario, ctx, investment_income_by_year=by_year)
         tax = float(schedule.loc[year, "tax"] - base_owner.loc[year, "tax"])
         if year == horizon_years:
-            tax += owner_sale_tax_function(scenario, schedule, deck)(expected_price)["tax"] - base_owner_sale
+            tax += owner_sale_tax_function(scenario, schedule, ctx)(expected_price)["tax"] - base_owner_sale
         return tax
 
     def has_income(items: dict[str, float]) -> bool:
@@ -674,7 +677,7 @@ class CornishFisher:
 
 
 def compute_delta_w(scenario: dict[str, Any], reference_result: dict[str, Any],
-                    deck: dict[str, Any] | None = None) -> dict[str, Any]:
+                    ctx: RunContext) -> dict[str, Any]:
     """ΔW for one buy scenario vs its reference case (see the module docstring). Needs scenario["financing"],
     ["carrying_costs"], ["rental_operations"], ["taxes"], ["exit"], and reference_result["capital_markets"].
     Returns:
@@ -688,17 +691,17 @@ def compute_delta_w(scenario: dict[str, Any], reference_result: dict[str, Any],
       "overlay": the special-assessment overlay (enabled, p_buy_beats_rent, mean, by_count table,
         breakeven_assessment, compound_factor, outcomes) -- see the module docstring;
       "flags": approximation warnings; "ci", "outer_ci"."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     hm = int(scenario["horizon_years"]) * 12
-    factors = _Factors(hm, deck)
+    factors = _Factors(hm, ctx)
     solver = get_solver_settings(deck)
     ci, outer_ci = factors.ci, get_outer_band(deck)
     quantiles = {"median": 0.5, "lo": ci[0], "hi": ci[1], "lo_outer": outer_ci[0], "hi_outer": outer_ci[1]}
     flags: list[str] = []
 
     # Step 1: the spending gap and the fund on the expected path.
-    flows, expected_flows = _flow_terms(scenario, factors, deck)
-    ledger = _run_ledger(scenario, reference_result, expected_flows, factors, deck)
+    flows, expected_flows = _flow_terms(scenario, factors, ctx)
+    ledger = _run_ledger(scenario, reference_result, expected_flows, factors, ctx)
     inputs = ledger["inputs"]
     market_share = inputs["allocation"]["market"]
     cash_rate = inputs["cash_yield"] / 12

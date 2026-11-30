@@ -41,6 +41,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     get_capital_markets_inputs,
     get_closing_date,
@@ -48,7 +49,6 @@ from condobuyuq2026.input_deck import (
     get_outer_band,
     get_report_quantiles,
     get_taxes_inputs,
-    load_deck,
 )
 from condobuyuq2026.rental_operations import _lognormal_from_moments, _lognormal_quantiles, _sum_moments
 from condobuyuq2026.taxes import get_scenario_tax_jurisdiction, investment_income_tax, investment_sale_tax
@@ -60,7 +60,7 @@ MARKET_LATENT = "market"
 def project_portfolio(
     contributions: np.ndarray,
     case: dict[str, Any],
-    deck: dict[str, Any] | None = None,
+    ctx: RunContext,
 ) -> dict[str, Any]:
     """Projects a portfolio fed by `contributions` (USD at the START of each scenario month h = 0 ..
     12 x horizon_years - 1, split by capital_markets.allocation) to the horizon, with yearly taxes and the
@@ -73,10 +73,10 @@ def project_portfolio(
       "horizon": cash, pre_tax_mean / pre_tax_<band> (cash + market, before the sale tax), after_tax_mean /
         after_tax_<band>, contributions, income_tax (all yearly taxes), total_tax (yearly + sale);
       "inputs", "ci", "outer_ci"; "terms" (the after-tax value as lognormal terms, for the ΔW stage)."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     inputs = get_capital_markets_inputs(deck)
     taxes_inputs = get_taxes_inputs(deck)
-    jurisdiction = get_scenario_tax_jurisdiction(case, deck)
+    jurisdiction = get_scenario_tax_jurisdiction(case, ctx)
     closing_year = get_closing_date(deck)["closing_year"]
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
@@ -89,7 +89,7 @@ def project_portfolio(
     if contributions.shape != (horizon_months,) or (contributions < 0).any():
         raise ValueError(f"contributions must be {horizon_months} monthly amounts >= 0")
 
-    growth = project_term_structure(get_growth_fit(MARKET_LATENT, deck), 1.0, horizon_months, ci=ci)
+    growth = project_term_structure(get_growth_fit(MARKET_LATENT, ctx), 1.0, horizon_months, ci=ci)
     mu = np.log(growth["median"].to_numpy())[: horizon_months + 1]
     var = ((np.log(growth["hi"].to_numpy() / growth["median"].to_numpy()) / norm.ppf(ci[1])) ** 2)[: horizon_months + 1]
     monthly_price_growth = np.exp(np.diff(mu) + np.diff(var) / 2)  # E[G_(h+1) / G_h]
@@ -189,11 +189,11 @@ def project_portfolio(
             "terms": terms}
 
 
-def compute_capital_markets(reference_case: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def compute_capital_markets(reference_case: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """Cut 1: the rent branch invests capital_markets.initial_investment (= acquisition.
     personal_cash_at_closing) once, at closing, and holds it to the horizon. See project_portfolio."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     horizon_months = int(reference_case["horizon_years"]) * 12
     contributions = np.zeros(horizon_months)
     contributions[0] = get_capital_markets_inputs(deck)["initial_investment"]
-    return project_portfolio(contributions, reference_case, deck)
+    return project_portfolio(contributions, reference_case, ctx)

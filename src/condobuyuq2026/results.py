@@ -1,6 +1,6 @@
-"""Saves per-scenario RESULT plots (results/<scenario_label>/carrying_costs/<name>.png) -- SCALED,
+"""Saves per-scenario RESULT plots (workspace/results/<scenario_label>/carrying_costs/<name>.png) -- SCALED,
 real-dollar visualizations of one specific scenario's own carrying-cost projections, as opposed to
-models/carrying_cost_priors/<name>/plots/model.png (the UNSCALED change-magnitude sanity-check plot
+workspace/models/carrying_cost_priors/<name>/plots/model.png (the UNSCALED change-magnitude sanity-check plot
 every deck edit rebuilds, see manual_utils.build_all_carrying_cost_prior_models). Wired into
 runner.run_scenarios, once per buy scenario.
 """
@@ -19,6 +19,7 @@ from scipy.stats import norm
 matplotlib.use("Agg")  # headless-safe: these scripts only ever save figures, never display them
 import matplotlib.pyplot as plt
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.carrying_costs import (
     compute_special_assessment,
     compute_total_carrying_costs_schedule,
@@ -28,16 +29,15 @@ from condobuyuq2026.carrying_costs import (
     market_value_periods_to_tax_periods,
     resolve_period,
 )
-from condobuyuq2026.input_deck import format_band, get_outer_band, get_report_quantiles, load_deck
-from condobuyuq2026.paths import RESULTS_DIR
+from condobuyuq2026.input_deck import format_band, get_outer_band, get_report_quantiles
 from condobuyuq2026.plotting.forecast_plots import (
     plot_periods_stairstep,
     plot_special_assessment_cost,
 )
 
 
-def scenario_results_dir(scenario: dict[str, Any]) -> Path:
-    """results/buy_h<horizon_years>y_p<purchase_price>_<residency_state>[_loan_kept]_<rental_manager>_<personal_use_plan>/
+def scenario_results_dir(scenario: dict[str, Any], ctx: RunContext) -> Path:
+    """workspace/results/buy_h<horizon_years>y_p<purchase_price>_<residency_state>[_loan_kept]_<rental_manager>_<personal_use_plan>/
     carrying_costs/ -- a readable folder name from the scenario's own SWEPT fields (the only ones that can
     distinguish two scenarios -- everything else is a fixed deck constant). "_loan_kept" is added only when
     family_loan_repaid_at_sale is false; the rental manager's name and then the personal-use plan's name
@@ -48,17 +48,17 @@ def scenario_results_dir(scenario: dict[str, Any]) -> Path:
     if not scenario.get("family_loan_repaid_at_sale", True):
         label += "_loan_kept"
     label += f"_{scenario['rental_manager']}_{scenario['personal_use_plan']}"
-    path = RESULTS_DIR / label / "carrying_costs"
+    path = ctx.workspace.results_dir / label / "carrying_costs"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def reference_results_dir(reference_id: int, reference_case: dict[str, Any]) -> Path:
-    """results/rent_ref<reference_id>_h<horizon_years>y_<residency_state>/ -- one folder per reference
+def reference_results_dir(reference_id: int, reference_case: dict[str, Any], ctx: RunContext) -> Path:
+    """workspace/results/rent_ref<reference_id>_h<horizon_years>y_<residency_state>/ -- one folder per reference
     case (scenarios.get_scenario_set), the rent-branch counterpart of scenario_results_dir. The id is
     first-seen order, so it's stable across repeated runs of the same deck only."""
     label = f"rent_ref{reference_id}_h{reference_case['horizon_years']}y_{reference_case['residency_state']}"
-    path = RESULTS_DIR / label
+    path = ctx.workspace.results_dir / label
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -283,7 +283,7 @@ def _plot_total_carrying_costs(
     spike in a continuous (daily-looking) cost, when every value here is one month's total. Schedule
     row m (1..horizon_months) is scenario month m - 1, drawn over [m - 1, m].
 
-    Saved in the PARENT results/<scenario>/ folder, not the carrying_costs/ subfolder (the user's own
+    Saved in the PARENT workspace/results/<scenario>/ folder, not the carrying_costs/ subfolder (the user's own
     explicit call: every per-variable plot lives in the subfolder, this one total summary lives one
     level up)."""
     save_path = Path(save_path)
@@ -311,8 +311,8 @@ def _plot_total_carrying_costs(
     return save_path
 
 
-def save_carrying_cost_result_plots(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Path]:
-    """Saves this scenario's own SCALED carrying-cost plots into results/<scenario>/carrying_costs/
+def save_carrying_cost_result_plots(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Path]:
+    """Saves this scenario's own SCALED carrying-cost plots into workspace/results/<scenario>/carrying_costs/
     (with ONE exception -- the total, see below). Every plot reads DIRECTLY from each prior's own
     saved `fit.json` (carrying_costs.load_carrying_cost_prior_fit), at that prior's own FULL saved
     resolution -- never a separate re-projection -- so every plot here is guaranteed to show exactly
@@ -340,19 +340,19 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], deck: dict[str, An
 
     No market_value plot of its own is saved here (2026-09-29) -- market_value is an internal input to
     property_tax, not itself a carrying cost paid; its own unscaled sanity-check plots live under
-    models/carrying_cost_priors/informed/market_value/plots/ instead (utils.prior_utils.
+    workspace/models/carrying_cost_priors/informed/market_value/plots/ instead (utils.prior_utils.
     build_market_value_informed_model).
 
     ONE EXCEPTION to the "carrying_costs/ subfolder" rule: `total_carrying_costs.png` (see
     carrying_costs.compute_total_carrying_costs_schedule -- the combined MONTHLY total across
     property_tax/hoa_dues/insurance/maintenance/utilities, EXCLUDING special_assessment) is saved in
-    the PARENT results/<scenario>/ folder directly, per the user's own explicit request -- it's the
+    the PARENT workspace/results/<scenario>/ folder directly, per the user's own explicit request -- it's the
     scenario's own headline carrying-cost number, not one variable among the rest.
 
     Returns {name: path} for every plot saved.
     """
-    deck = deck if deck is not None else load_deck()
-    out_dir = scenario_results_dir(scenario)
+    deck = ctx.deck
+    out_dir = scenario_results_dir(scenario, ctx)
     horizon_years = scenario["horizon_years"]
     horizon_months = horizon_years * 12
     report_quantiles = get_report_quantiles(deck)
@@ -365,8 +365,8 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], deck: dict[str, An
         ("maintenance", "maintenance_annual", "Maintenance — Scenario Projection", "USD/year", False),
         ("utilities", "utilities", "Utilities — Scenario Projection", "USD/month", True),
     ):
-        periods = (utilities_scenario_periods(scenario, deck) if prior_name == "utilities"
-                   else load_carrying_cost_prior_fit(prior_name)["periods"])
+        periods = (utilities_scenario_periods(scenario, ctx) if prior_name == "utilities"
+                   else load_carrying_cost_prior_fit(prior_name, ctx)["periods"])
         paths[result_name] = _plot_annual_projection_with_final_distribution(
             periods,
             horizon_months,
@@ -378,7 +378,7 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], deck: dict[str, An
             aggregate_final_year=aggregate_final_year,
         )
 
-    hoa_fit = load_carrying_cost_prior_fit("hoa_dues_annual")
+    hoa_fit = load_carrying_cost_prior_fit("hoa_dues_annual", ctx)
     paths["hoa_dues"] = plot_periods_stairstep(
         hoa_fit["periods"],
         ci,
@@ -388,8 +388,8 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], deck: dict[str, An
         save_path=out_dir / "hoa_dues.png",
     )
 
-    change_magnitude = load_market_value_change_magnitude()
-    tax_periods = market_value_periods_to_tax_periods(change_magnitude["periods"], deck)
+    change_magnitude = load_market_value_change_magnitude(ctx)
+    tax_periods = market_value_periods_to_tax_periods(change_magnitude["periods"], ctx)
     paths["property_tax"] = _plot_period_distributions(
         tax_periods,
         horizon_years,
@@ -399,7 +399,7 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], deck: dict[str, An
     )
 
     special_assessment = (scenario.get("carrying_costs") or {}).get("special_assessment") or compute_special_assessment(
-        scenario, deck
+        scenario, ctx
     )
     if special_assessment["enabled"]:  # annual_rate: 0 is the deck's off switch -- nothing to plot
         horizon_label = f"{horizon_years}-Year Horizon (λ = {special_assessment['annual_rate']:g}/yr)"
@@ -410,7 +410,7 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], deck: dict[str, An
             save_path=out_dir / "special_assessment_cost.png",
         )
 
-    total_schedule = compute_total_carrying_costs_schedule(scenario, deck, outer_ci)
+    total_schedule = compute_total_carrying_costs_schedule(scenario, ctx, outer_ci)
     paths["total_carrying_costs"] = _plot_total_carrying_costs(
         total_schedule,
         ci,
@@ -554,23 +554,22 @@ def _plot_net_rental_income(
     return save_path
 
 
-def save_rental_operations_result_plots(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Path]:
+def save_rental_operations_result_plots(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Path]:
     """Saves this scenario's rental plots (section 7):
-      results/<scenario>/rental_operations/occupancy.png      rented nights per month (with your cap)
-      results/<scenario>/rental_operations/adr.png            ADR per month, grown by the adr latent
-      results/<scenario>/rental_operations/gross_revenue.png  gross per month + final-year total distribution
-      results/<scenario>/net_rental_income.png                per year: gross split into net + each deduction
+      workspace/results/<scenario>/rental_operations/occupancy.png      rented nights per month (with your cap)
+      workspace/results/<scenario>/rental_operations/adr.png            ADR per month, grown by the adr latent
+      workspace/results/<scenario>/rental_operations/gross_revenue.png  gross per month + final-year total distribution
+      workspace/results/<scenario>/net_rental_income.png                per year: gross split into net + each deduction
     All read scenario["rental_operations"] (rental_operations.compute_rental_operations), computed here if
     the runner hasn't stored it yet."""
     from condobuyuq2026.rental_operations import compute_rental_operations, rentable_nights_by_month
 
-    deck = deck if deck is not None else load_deck()
-    rental = scenario.get("rental_operations") or compute_rental_operations(scenario, deck)
+    rental = scenario.get("rental_operations") or compute_rental_operations(scenario, ctx)
     monthly, annual = rental["monthly"], rental["annual"]
     ci, outer_ci = rental["ci"], rental["outer_ci"]
-    scenario_dir = scenario_results_dir(scenario).parent
+    scenario_dir = scenario_results_dir(scenario, ctx).parent
     out_dir = scenario_dir / "rental_operations"
-    rentable = rentable_nights_by_month(deck, scenario["personal_use_plan"])
+    rentable = rentable_nights_by_month(ctx, scenario["personal_use_plan"])
     final = annual.iloc[-1]
 
     return {
@@ -599,20 +598,19 @@ def save_rental_operations_result_plots(scenario: dict[str, Any], deck: dict[str
     }
 
 
-def save_personal_use_result_plots(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Path]:
+def save_personal_use_result_plots(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Path]:
     """Saves this scenario's personal_use plot (section 8):
-      results/<scenario>/personal_use/alternate_lodging_cost.png  alternate lodging per month (charged as
+      workspace/results/<scenario>/personal_use/alternate_lodging_cost.png  alternate lodging per month (charged as
                                                                   entered) + final-year total distribution
     Reads scenario["personal_use"] (personal_use.compute_personal_use), computed here if the runner hasn't
     stored it yet."""
     from condobuyuq2026.personal_use import compute_personal_use
 
-    deck = deck if deck is not None else load_deck()
-    personal_use = scenario.get("personal_use") or compute_personal_use(scenario, deck)
+    personal_use = scenario.get("personal_use") or compute_personal_use(scenario, ctx)
     monthly, annual = personal_use["monthly"], personal_use["annual"]
     final = annual.iloc[-1]
     latent = personal_use["inputs"]["alternate_lodging_growth_latent"]
-    out_dir = scenario_results_dir(scenario).parent / "personal_use"
+    out_dir = scenario_results_dir(scenario, ctx).parent / "personal_use"
     final_year = None
     if final["lodging_median"] > 0:
         final_year = {"median": float(final["lodging_median"]), "hi_outer": float(final["lodging_hi_outer"]),
@@ -628,16 +626,16 @@ def save_personal_use_result_plots(scenario: dict[str, Any], deck: dict[str, Any
 
 
 def save_rent_reference_result_plots(
-    reference_id: int, reference_case: dict[str, Any], rent_reference: dict[str, Any]
+    reference_id: int, reference_case: dict[str, Any], rent_reference: dict[str, Any], ctx: RunContext
 ) -> dict[str, Path]:
     """Saves this reference case's rent_reference plot (section 10):
-      results/rent_ref<id>_h<h>y_<residency>/rent_reference/alt_lease_cost.png  the rent branch's lease per
+      workspace/results/rent_ref<id>_h<h>y_<residency>/rent_reference/alt_lease_cost.png  the rent branch's lease per
           month (charged as entered, stepped up once a year at each closing anniversary) + final-year total
     `rent_reference` is rent_reference.compute_rent_reference's result."""
     monthly, annual = rent_reference["monthly"], rent_reference["annual"]
     final = annual.iloc[-1]
     latent = rent_reference["inputs"]["lease_growth_latent"]
-    out_dir = reference_results_dir(reference_id, reference_case) / "rent_reference"
+    out_dir = reference_results_dir(reference_id, reference_case, ctx) / "rent_reference"
     final_year = None
     if final["lease_median"] > 0 and final["lease_hi_outer"] > final["lease_median"]:
         final_year = {"median": float(final["lease_median"]), "hi_outer": float(final["lease_hi_outer"]),
@@ -654,10 +652,10 @@ def save_rent_reference_result_plots(
 
 
 def save_capital_markets_result_plots(
-    reference_id: int, reference_case: dict[str, Any], capital_markets: dict[str, Any]
+    reference_id: int, reference_case: dict[str, Any], capital_markets: dict[str, Any], ctx: RunContext
 ) -> dict[str, Path]:
     """Saves this reference case's capital_markets plot (section 11):
-      results/rent_ref<id>_h<h>y_<residency>/capital_markets/portfolio.png
+      workspace/results/rent_ref<id>_h<h>y_<residency>/capital_markets/portfolio.png
         top: the portfolio at each year end (cash + market median, market bands as whiskers, cost basis), then
              the after-sale-tax value at the horizon;
         bottom: the portfolio's taxes each year (interest, dividends) and at the sale.
@@ -665,7 +663,7 @@ def save_capital_markets_result_plots(
     annual, sale, horizon = capital_markets["annual"], capital_markets["sale"], capital_markets["horizon"]
     ci, outer_ci = capital_markets["ci"], capital_markets["outer_ci"]
     allocation = capital_markets["inputs"]["allocation"]
-    save_path = reference_results_dir(reference_id, reference_case) / "capital_markets" / "portfolio.png"
+    save_path = reference_results_dir(reference_id, reference_case, ctx) / "capital_markets" / "portfolio.png"
     save_path.parent.mkdir(parents=True, exist_ok=True)
 
     years = annual.index.to_numpy()
@@ -719,15 +717,15 @@ def save_capital_markets_result_plots(
     return {"portfolio": save_path}
 
 
-def save_exit_result_plots(scenario: dict[str, Any]) -> dict[str, Path]:
+def save_exit_result_plots(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Path]:
     """Saves this scenario's exit plot (section 12):
-      results/<scenario>/exit/sale_proceeds.png  a waterfall from the sale price through selling costs,
+      workspace/results/<scenario>/exit/sale_proceeds.png  a waterfall from the sale price through selling costs,
         mortgage payoff, family loan (if repaid) and the expected sale tax (negative = a saving from a
         deductible loss, drawn as an increase) to net equity, at EXPECTED values, with the
         sale price's and net equity's bands as whiskers. Reads scenario["exit"] (exit.compute_exit)."""
     ex = scenario["exit"]
     price, equity = ex["sale_price"], ex["net_equity"]
-    save_path = scenario_results_dir(scenario).parent / "exit" / "sale_proceeds.png"
+    save_path = scenario_results_dir(scenario, ctx).parent / "exit" / "sale_proceeds.png"
     save_path.parent.mkdir(parents=True, exist_ok=True)
     loan_label = "Family loan\n(repaid)" if ex["family_loan_repaid_at_sale"] else "Family loan\n(not repaid)"
     steps = [("Selling costs", ex["selling_costs"]), ("Mortgage\npayoff", ex["mortgage_payoff"]),
@@ -774,17 +772,16 @@ def save_exit_result_plots(scenario: dict[str, Any]) -> dict[str, Path]:
     return {"sale_proceeds": save_path}
 
 
-def save_tax_result_plots(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Path]:
+def save_tax_result_plots(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Path]:
     """Saves this scenario's taxes plot (section 9):
-      results/<scenario>/taxes/tax_effects_by_year.png  the condo's tax effect each year + at the sale,
+      workspace/results/<scenario>/taxes/tax_effects_by_year.png  the condo's tax effect each year + at the sale,
                                                         split federal / property state / residence state
     Each bar is the household's tax WITH the condo minus WITHOUT it (taxes.py): above zero the condo
     adds tax, below zero it saves tax. Reads scenario["taxes"] (taxes.compute_owner_taxes), computed
     here if the runner hasn't stored it yet."""
     from condobuyuq2026.taxes import compute_owner_taxes
 
-    deck = deck if deck is not None else load_deck()
-    taxes = scenario.get("taxes") or compute_owner_taxes(scenario, deck)
+    taxes = scenario.get("taxes") or compute_owner_taxes(scenario, ctx)
     schedule, sale, jurisdiction, rules = taxes["annual_schedule"], taxes["sale"], taxes["jurisdiction"], taxes["rules"]
     lines = [
         ("federal", "Federal", "C0"),
@@ -861,7 +858,7 @@ def save_tax_result_plots(scenario: dict[str, Any], deck: dict[str, Any] | None 
     ax_rent.set_title("Where the rent went", fontsize=10)
     ax_rent.legend(loc="best", fontsize=8)
     fig.tight_layout()
-    out_dir = scenario_results_dir(scenario).parent / "taxes"
+    out_dir = scenario_results_dir(scenario, ctx).parent / "taxes"
     out_dir.mkdir(parents=True, exist_ok=True)
     save_path = out_dir / "tax_effects_by_year.png"
     fig.savefig(save_path, dpi=120)
@@ -874,9 +871,9 @@ def _tex_safe(text: str) -> str:
     return text.replace("$", r"\$")
 
 
-def save_delta_w_result_plots(scenario: dict[str, Any]) -> dict[str, Path]:
+def save_delta_w_result_plots(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Path]:
     """Saves this scenario's ΔW plots (the ΔW stage, delta_w.compute_delta_w), under
-    results/<scenario>/delta_w/:
+    workspace/results/<scenario>/delta_w/:
       distribution.png        ΔW = W_buy - W_rent: density (top) and P(ΔW <= x) (bottom), Cornish-Fisher, with
                               P(buy beats rent) at 0; dashed = with the special-assessment overlay.
       variance_breakdown.png  share of Var(ΔW) by source (first-order shares, scaled to the exact variance).
@@ -887,7 +884,7 @@ def save_delta_w_result_plots(scenario: dict[str, Any]) -> dict[str, Path]:
     from condobuyuq2026.delta_w import delta_w_cdf
 
     dw = scenario["delta_w"]
-    out_dir = scenario_results_dir(scenario).parent / "delta_w"
+    out_dir = scenario_results_dir(scenario, ctx).parent / "delta_w"
     out_dir.mkdir(parents=True, exist_ok=True)
     money = matplotlib.ticker.FuncFormatter(lambda v, _: f"${v:,.0f}")
     horizon = scenario["horizon_years"]
@@ -1018,15 +1015,15 @@ def save_delta_w_result_plots(scenario: dict[str, Any]) -> dict[str, Path]:
     return paths
 
 
-def save_run_summary(table: pd.DataFrame) -> dict[str, Path]:
+def save_run_summary(table: pd.DataFrame, ctx: RunContext) -> dict[str, Path]:
     """Saves the cross-scenario summary (deck section 13, run_outputs.summary_table):
-      results/summary.csv  one row per buy scenario (see run_outputs.summary_table for the columns);
-      results/summary.png  P(buy beats rent) vs horizon, one line per purchase price (solid; dashed = with the
+      workspace/results/summary.csv  one row per buy scenario (see run_outputs.summary_table for the columns);
+      workspace/results/summary.png  P(buy beats rent) vs horizon, one line per purchase price (solid; dashed = with the
                            special-assessment overlay), a 50% reference line, one panel per combination of
                            the OTHER swept fields that take more than one value (residency, loan switch, ...).
     A first cut (user, 2026-11-25: "I won't know until I see it"); easy to change."""
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    paths = {"summary_csv": RESULTS_DIR / "summary.csv", "summary_png": RESULTS_DIR / "summary.png"}
+    ctx.workspace.results_dir.mkdir(parents=True, exist_ok=True)
+    paths = {"summary_csv": ctx.workspace.results_dir / "summary.csv", "summary_png": ctx.workspace.results_dir / "summary.png"}
     table.to_csv(paths["summary_csv"], index=False, float_format="%.6g")
 
     facet_fields = [f for f in ("alternative", "residency_state", "family_loan_repaid_at_sale", "rental_manager",

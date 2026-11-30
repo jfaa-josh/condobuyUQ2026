@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.acquisition import compute_acquisition_costs
 from condobuyuq2026.capital_markets import compute_capital_markets
 from condobuyuq2026.carrying_costs import compute_carrying_costs
@@ -78,7 +79,7 @@ from condobuyuq2026.scenarios import get_scenario_set
 from condobuyuq2026.taxes import compute_owner_taxes, compute_renter_taxes
 
 
-def run_scenarios(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def run_scenarios(ctx: RunContext) -> dict[str, Any]:
     """Iterates every buy scenario (see scenarios.get_scenario_set), running its matching reference
     case the FIRST time that reference_id is seen (cached after that -- see module docstring), then
     immediately following it with that scenario's own buy-side computation (acquisition,
@@ -95,7 +96,7 @@ def run_scenarios(deck: dict[str, Any] | None = None) -> dict[str, Any]:
       "rent_reference" (compute_rent_reference's lease cost), "capital_markets" (compute_capital_markets)
       and "taxes" (compute_renter_taxes, the portfolio's taxes) stored into reference_results[reference_id] the first time each reference case is seen.
     """
-    reference_cases, scenarios = get_scenario_set(deck)
+    reference_cases, scenarios = get_scenario_set(ctx)
     reference_results: dict[int, dict[str, Any]] = {}
 
     for scenario in scenarios:
@@ -105,15 +106,15 @@ def run_scenarios(deck: dict[str, Any] | None = None) -> dict[str, Any]:
         else:
             reference_case = reference_cases[reference_id]
             print_reference_report(reference_id, reference_case)
-            rent_reference = compute_rent_reference(reference_case, deck)
+            rent_reference = compute_rent_reference(reference_case, ctx)
             print_rent_reference_report(rent_reference)
             print_rent_reference_result_plots_report(
-                save_rent_reference_result_plots(reference_id, reference_case, rent_reference)
+                save_rent_reference_result_plots(reference_id, reference_case, rent_reference, ctx)
             )
-            capital_markets = compute_capital_markets(reference_case, deck)
+            capital_markets = compute_capital_markets(reference_case, ctx)
             print_capital_markets_report(capital_markets)
             print_capital_markets_result_plots_report(
-                save_capital_markets_result_plots(reference_id, reference_case, capital_markets)
+                save_capital_markets_result_plots(reference_id, reference_case, capital_markets, ctx)
             )
             renter_taxes = compute_renter_taxes(capital_markets)
             reference_results[reference_id] = {
@@ -125,51 +126,51 @@ def run_scenarios(deck: dict[str, Any] | None = None) -> dict[str, Any]:
 
         # scenarios.get_scenario_set already computed this (to dedup reference cases) and stored it
         # on the scenario -- reuse it instead of recomputing.
-        acquisition_costs = scenario.get("acquisition") or compute_acquisition_costs(scenario, deck)
+        acquisition_costs = scenario.get("acquisition") or compute_acquisition_costs(scenario, ctx)
         scenario["acquisition"] = acquisition_costs
         print_acquisition_report(scenario, acquisition_costs)
 
-        classification = compute_occupancy_classification(scenario, deck)
+        classification = compute_occupancy_classification(scenario, ctx)
         scenario["classification"] = classification
         print_classification_report(classification)
 
-        financing = compute_financing(scenario, deck)
+        financing = compute_financing(scenario, ctx)
         scenario["financing"] = financing
         print_financing_report(financing)
 
-        carrying_costs = compute_carrying_costs(scenario, deck)
+        carrying_costs = compute_carrying_costs(scenario, ctx)
         scenario["carrying_costs"] = carrying_costs
         print_carrying_costs_report(carrying_costs)
         print_special_assessment_report(carrying_costs["special_assessment"],
-                                        get_warning_thresholds(deck)["special_assessment_tail"])
+                                        get_warning_thresholds(ctx.deck)["special_assessment_tail"])
 
-        result_plots = save_carrying_cost_result_plots(scenario, deck)
+        result_plots = save_carrying_cost_result_plots(scenario, ctx)
         print_carrying_cost_result_plots_report(result_plots)
 
-        rental_operations = compute_rental_operations(scenario, deck)
+        rental_operations = compute_rental_operations(scenario, ctx)
         scenario["rental_operations"] = rental_operations
         print_rental_operations_report(rental_operations)
-        print_rental_operations_result_plots_report(save_rental_operations_result_plots(scenario, deck))
+        print_rental_operations_result_plots_report(save_rental_operations_result_plots(scenario, ctx))
 
-        personal_use = compute_personal_use(scenario, deck)
+        personal_use = compute_personal_use(scenario, ctx)
         scenario["personal_use"] = personal_use
         print_personal_use_report(personal_use)
-        print_personal_use_result_plots_report(save_personal_use_result_plots(scenario, deck))
+        print_personal_use_result_plots_report(save_personal_use_result_plots(scenario, ctx))
 
-        owner_taxes = compute_owner_taxes(scenario, deck)
+        owner_taxes = compute_owner_taxes(scenario, ctx)
         scenario["taxes"] = owner_taxes
         print_taxes_report(owner_taxes)
-        print_tax_result_plots_report(save_tax_result_plots(scenario, deck))
+        print_tax_result_plots_report(save_tax_result_plots(scenario, ctx))
 
-        exit_result = compute_exit(scenario, deck)
+        exit_result = compute_exit(scenario, ctx)
         scenario["exit"] = exit_result
         print_exit_report(exit_result)
-        print_exit_result_plots_report(save_exit_result_plots(scenario))
+        print_exit_result_plots_report(save_exit_result_plots(scenario, ctx))
 
-        delta_w = compute_delta_w(scenario, reference_results[reference_id], deck)
+        delta_w = compute_delta_w(scenario, reference_results[reference_id], ctx)
         scenario["delta_w"] = delta_w
         print_delta_w_report(delta_w, reference_id)
-        print_delta_w_result_plots_report(save_delta_w_result_plots(scenario))
+        print_delta_w_result_plots_report(save_delta_w_result_plots(scenario, ctx))
         print()  # blank line -- groups this scenario's reference/alternative/result together
 
     return {"reference_cases": reference_cases, "reference_results": reference_results, "scenarios": scenarios}

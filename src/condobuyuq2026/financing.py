@@ -15,17 +15,18 @@ from typing import Any
 
 import pandas as pd
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.acquisition import compute_acquisition_costs
 from condobuyuq2026.classification import get_loan_occupancy_class
-from condobuyuq2026.input_deck import get_financing_inputs, load_deck
+from condobuyuq2026.input_deck import get_financing_inputs
 
 
-def get_mortgage_rate(loan_occupancy_class: str, deck: dict[str, Any] | None = None) -> float:
+def get_mortgage_rate(loan_occupancy_class: str, ctx: RunContext) -> float:
     """Resolves financing.mortgage_rate.<loan_occupancy_class> (one of "primary_residence",
     "second_home", "investment" -- see classification.get_loan_occupancy_class) plus
     financing.non_warrantable_premium on top (0.0 by default -- see that field's own deck
     comment)."""
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     inputs = get_financing_inputs(deck)
     base_rate = inputs[f"mortgage_rate_{loan_occupancy_class}"]
     return base_rate + inputs["non_warrantable_premium"]
@@ -74,7 +75,7 @@ def amortize_loan(
     )
 
 
-def compute_financing(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
+def compute_financing(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """Computes one scenario's financing-stage results: reuses scenario["classification"]'s
     loan_occupancy_class if runner.run_scenarios already set it, otherwise resolves it fresh (see
     classification.get_loan_occupancy_class); either way, resolves the applicable mortgage_rate
@@ -92,13 +93,13 @@ def compute_financing(scenario: dict[str, Any], deck: dict[str, Any] | None = No
     - ending_balance: amortization_schedule's last "balance" -- what's still owed if the property
       sells at horizon_years (needed by the future exit stage to compute net sale proceeds).
     """
-    deck = deck if deck is not None else load_deck()
+    deck = ctx.deck
     inputs = get_financing_inputs(deck)
     classification = scenario.get("classification") or {}
-    loan_occupancy_class = classification.get("loan_occupancy_class") or get_loan_occupancy_class(scenario, deck)
-    mortgage_rate = get_mortgage_rate(loan_occupancy_class, deck)
+    loan_occupancy_class = classification.get("loan_occupancy_class") or get_loan_occupancy_class(scenario, ctx)
+    mortgage_rate = get_mortgage_rate(loan_occupancy_class, ctx)
 
-    acquisition = scenario.get("acquisition") or compute_acquisition_costs(scenario, deck)
+    acquisition = scenario.get("acquisition") or compute_acquisition_costs(scenario, ctx)
     loan_amount = acquisition["loan_amount"]
     amortization_schedule = amortize_loan(
         loan_amount, mortgage_rate, inputs["loan_term_years"], scenario["horizon_years"]

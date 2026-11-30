@@ -1,4 +1,4 @@
-"""Jurisdiction layer classes. Each data file under data/tax_jurisdictions/ names its class with a
+"""Jurisdiction layer classes. Each data file under src/condobuyuq2026/jurisdictions/data/ names its class with a
 `model:` key (see LAYER_MODELS at the bottom); the class turns that file's statutory values into
 behavior. The base class carries what every level can have (guest taxes, notes, sources, a hook to
 adjust the property-tax model); FederalLayer and StateLayer add the income-tax math for their level.

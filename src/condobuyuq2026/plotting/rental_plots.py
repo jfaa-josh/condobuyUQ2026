@@ -1,6 +1,6 @@
 """Model-folder check plots for rental_operations' two priors (occupancy, ADR): the fitted per-month
 prior against every source's RAW values, so the fit can be eyeballed against the data it came from
-(user request, 2026-11-22). Scenario-independent (no horizon, no growth): results/ holds the per-
+(user request, 2026-11-22). Scenario-independent (no horizon, no growth): workspace/results/ holds the per-
 scenario plots.
 
 Conventions match plotting.forecast_plots: shaded band = run.report_quantiles' outer pair, dashed C1
@@ -19,7 +19,7 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from condobuyuq2026.input_deck import MONTH_KEYS, format_band, get_outer_band
+from condobuyuq2026.input_deck import MONTH_KEYS, format_band
 
 _SOURCE_COLORS = ("C0", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9")
 _MONTH_LABELS = [m.capitalize() for m in MONTH_KEYS]
@@ -29,11 +29,11 @@ def _source_color(index: int) -> str:
     return _SOURCE_COLORS[index % len(_SOURCE_COLORS)]
 
 
-def _draw_monthly_fit(ax, bands: dict[str, list[float]]) -> None:
+def _draw_monthly_fit(ax, bands: dict[str, list[float]], outer_band: tuple[float, float]) -> None:
     """Fitted median (step) + shaded main band + dashed outer band (run.outer_band) over the 12 calendar months."""
     edges = np.arange(13) - 0.5  # each month spans its full tick slot, Jan and Dec included
     ax.stairs(bands["hi"], edges, baseline=bands["lo"], fill=True, color="C1", alpha=0.2, label="Fitted band")
-    ax.stairs(bands["lo_outer"], edges, baseline=None, linestyle="--", color="C1", alpha=0.6, linewidth=1, label=f"{format_band(*get_outer_band())} Band")
+    ax.stairs(bands["lo_outer"], edges, baseline=None, linestyle="--", color="C1", alpha=0.6, linewidth=1, label=f"{format_band(*outer_band)} Band")
     ax.stairs(bands["hi_outer"], edges, baseline=None, linestyle="--", color="C1", alpha=0.6, linewidth=1)
     ax.stairs(bands["median"], edges, baseline=None, color="C1", linewidth=2, label="Fitted median")
     ax.set_xticks(np.arange(12), _MONTH_LABELS)
@@ -60,7 +60,7 @@ def _draw_monthly_points(ax, points: list[dict[str, Any]]) -> None:
                        label=f"{point['label']} (excluded){suffix}")
 
 
-def _draw_annual(ax, annual: dict[str, Any], value_format: str) -> None:
+def _draw_annual(ax, annual: dict[str, Any], value_format: str, outer_band: tuple[float, float]) -> None:
     """Each source's annual value (dots, deck colors) against the fitted annual median + bands."""
     sources = annual["sources"]
     x = np.arange(len(sources))
@@ -73,7 +73,7 @@ def _draw_annual(ax, annual: dict[str, Any], value_format: str) -> None:
                     xytext=(8, 0), va="center", fontsize=9)
     fitted = annual["fitted"]
     ax.axhspan(fitted["lo"], fitted["hi"], color="C1", alpha=0.2, label="Fitted band")
-    ax.axhline(fitted["lo_outer"], linestyle="--", color="C1", alpha=0.6, linewidth=1, label=f"{format_band(*get_outer_band())} Band")
+    ax.axhline(fitted["lo_outer"], linestyle="--", color="C1", alpha=0.6, linewidth=1, label=f"{format_band(*outer_band)} Band")
     ax.axhline(fitted["hi_outer"], linestyle="--", color="C1", alpha=0.6, linewidth=1)
     ax.axhline(fitted["median"], color="C1", linewidth=2, label=f"Fitted median {value_format.format(fitted['median'])}")
     ax.set_xticks(x, [s["label"] + ("" if s["include"] else "\n(excluded)") for s in sources], fontsize=9)
@@ -93,6 +93,8 @@ def plot_rental_prior(
     save_path: Path,
     nights: dict[str, Any] | None = None,
     note: str | None = None,
+    *,
+    outer_band: tuple[float, float],
 ) -> Path:
     """Two panels (three for occupancy, when `nights` is given):
     1. by calendar month: every source's raw value vs the fitted median and bands;
@@ -104,20 +106,20 @@ def plot_rental_prior(
     fig, axes = plt.subplots(rows, 1, figsize=(12, 4.6 * rows), gridspec_kw={"height_ratios": [1.3] + [1] * (rows - 1)})
 
     ax = axes[0]
-    _draw_monthly_fit(ax, monthly_bands)
+    _draw_monthly_fit(ax, monthly_bands, outer_band)
     _draw_monthly_points(ax, points)
     ax.set_ylabel(ylabel)
     ax.set_title(title)
     ax.set_ylim(top=ax.get_ylim()[1] * 1.15)  # headroom for the legend
     ax.legend(loc="upper center", fontsize=8, ncol=3)
 
-    _draw_annual(axes[1], annual, value_format)
+    _draw_annual(axes[1], annual, value_format, outer_band)
     axes[1].set_ylabel(annual_ylabel)
     axes[1].set_title("Annual: each source vs the fitted year", fontsize=11)
 
     if nights is not None:
         ax = axes[2]
-        _draw_monthly_fit(ax, nights)
+        _draw_monthly_fit(ax, nights, outer_band)
         ax.stairs(nights["cap"], np.arange(13) - 0.5, baseline=None, color="k", linewidth=1.2, linestyle=":",
                   label="Cap: nights you leave available")
         ax.set_ylim(0, max(nights["cap"]) * 1.3)  # headroom so the legend clears the cap line
