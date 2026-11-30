@@ -32,8 +32,9 @@
 # dist family -- see carrying_costs.special_assessment's own frequency_severity shape.)
 #
 # SWEEPS ARE DELIBERATELY MINIMAL: only `scenario.alternatives`, `scenario.horizon_years`,
-# `scenario.residency_state`, `scenario.purchase_price`, `scenario.family_loan_repaid_at_sale` and
-# `scenario.rental_manager` are swept. Everything else is a single manually-set value per run.
+# `scenario.residency_state`, `scenario.purchase_price`, `scenario.family_loan_repaid_at_sale`,
+# `scenario.rental_manager` and `scenario.personal_use_plan` are swept. Everything else is a single
+# manually-set value per run.
 #
 # "SEE scenario.X" STUB PATTERN: `purchase_price` is actually swept in `scenario` (kept
 # together with the other sweeps for visibility), but conceptually belongs to `acquisition`.
@@ -95,7 +96,8 @@
 # 1. scenario
 # -----------------------------------------------------------------------------
 # Every sweep in this deck lives here: alternatives x horizon_years x residency_state x
-# purchase_price x family_loan_repaid_at_sale x rental_manager is the full run — watch the combined count as you add values to any of these.
+# purchase_price x family_loan_repaid_at_sale x rental_manager x personal_use_plan is the full run — watch the combined
+# count as you add values to any of these (each buy scenario costs about the same run time).
 scenario:
   reference:
     # Baseline being compared against. OPTIONS: rent (fixed).
@@ -150,6 +152,15 @@ scenario:
     # occupancy and ADR come from all included rental_operations.sources either way.
     kind: sweep
     values: [vail_properties, company_b]
+
+  personal_use_plan:
+    # How much YOU use the condo: names from personal_use.plans (section 8). Each listed name is its own
+    # set of buy scenarios (rent cases aren't affected), so the summary compares them side by side. A plan
+    # changes your rented nights, the tax use class (the 280A 14-day / 10% line -- the run reports how
+    # many personal days you have left before it) and utilities. Alternate lodging is the same for every
+    # plan (personal_use.alternate_lodging_cost_by_month).
+    kind: sweep
+    values: [ski_and_summer, two_weeks]
 
   closing_month:
     # Month (1-12) the purchase closes. Together with closing_year below, this is TIMESTEP 0 for
@@ -643,7 +654,7 @@ carrying_costs:
     # point heats on about half its days.
     #
     # CALIBRATION: the three categories are sized so that, under calibration_occupied_days_by_month,
-    # one year of bills (before growth) adds up to EXACTLY 12 x initial_annual_average_monthly_cost.
+    # one year of bills (before growth) adds up to EXACTLY 12 x the combined bill (`bills` below).
     # Then each month's cost = flat + (cost per occupied day x occupied days) + (cost per heating
     # degree-day x that month's heating weight) + additional_flat_monthly, grown by `growth.latent`.
     # See utils.prior_utils.build_utilities_prior_model for the exact formulas.
@@ -651,9 +662,13 @@ carrying_costs:
     # MONTHS ARE REAL CALENDAR MONTHS, anchored to scenario.closing_month: scenario month 0 is the
     # closing month (fixed 2026-11-22 -- utilities used to treat month 0 as January regardless).
     #
-    # OCCUPANCY comes from other sections: occupied days per month = EXPECTED rented nights (the
+    # HISTORY vs FORECAST: the bills and calibration_occupied_days_by_month are HISTORY -- they
+    # teach the model what a VACANT day and an OCCUPIED day cost in each calendar month (saved in the
+    # utilities fit.json as daily costs, closing-date $). The FORECAST is separate: each scenario
+    # multiplies those daily costs by ITS OWN predicted days -- occupied = EXPECTED rented nights (the
     # mean of rental_operations' fitted occupancy prior, capped at the nights you leave available)
-    # + personal_use.personal_use_days_by_month.
+    # + that scenario's personal_use plan; vacant = the rest of the month -- and grows them by
+    # `growth.latent`. So a different personal-use plan changes utilities without refitting anything.
     kind: three_category
     bills:
       # A LIST of whatever you know about the bill: one entry per year of real bills, or an estimate
@@ -682,9 +697,11 @@ carrying_costs:
                                                #     + owner nights per month, averaged over the included
                                                #     rental_operations.sources of kind: history that give
                                                #     owner_nights_by_month (e.g. the 2025 owner statement).
-                                               #   `deck` = assume it was YOUR occupancy (rented + your
-                                               #     personal use), i.e. the previous owner used the unit
-                                               #     like you will.
+                                               #   `deck` = the fallback when there's NO record of past
+                                               #     occupancy: assume it was YOUR predicted occupancy
+                                               #     (rented + your personal use under the FIRST
+                                               #     personal_use plan), i.e. the previous owner used the
+                                               #     unit like you will.
                                                #   a 12-month map of occupied days, e.g.
                                                #     {jan: 25, feb: 22, ..., dec: 24}.
     components:
@@ -781,10 +798,10 @@ carrying_costs:
 #   See src/condobuyuq2026/models/rental_operations_priors/ for the fit and plots of it against your
 #   raw source values.
 #
-# YOUR OWN USE IS NOT ENTERED HERE: predictions use YOUR personal use (personal_use.
-# personal_use_days_by_month, section 8). Occupancy is a RATE of nights available to rent, so a
-# source's rate is applied to the nights YOU leave available: predicted rented nights per month =
-# occupancy x (days in month - your personal-use days).
+# YOUR OWN USE IS NOT ENTERED HERE: predictions use YOUR personal use (the scenario's personal_use
+# plan, section 8). Occupancy is a RATE of nights available to rent, so a source's rate is applied to
+# the nights YOU leave available: predicted rented nights per month = occupancy x (days in month - your
+# personal-use days). Deck-wide figures (the fit report, the manager comparison) use the FIRST plan.
 #
 # LODGING TAX IS NOT MODELED, on purpose: enter every number BEFORE lodging tax (as owner statements
 # and manager projections report them). Lodging tax (state + county + town sales/lodging taxes) is
@@ -796,8 +813,7 @@ carrying_costs:
 #
 # tax_use_class (OPTIONS: personal_use | mixed_use | rental) is DERIVED -- not set anywhere in this
 # deck (see classification.get_tax_use_class) -- from annual rented days (the fitted MEDIAN rented
-# nights, summed over the year) and annual personal days (personal_use.personal_use_days_by_month,
-# summed): rented <=14 days/year -> personal_use (rental income is tax-free); else personal use >14
+# nights, summed over the year) and annual personal days (the scenario's personal_use plan, summed): rented <=14 days/year -> personal_use (rental income is tax-free); else personal use >14
 # days/year OR >10% of rented days -> mixed_use (deductions capped at rental income, no loss
 # allowed); else -> rental (a pure rental -- a loss is passive unless you materially participate;
 # see taxes.average_guest_stay_nights). Thresholds come from data/tax_jurisdictions/federal.yaml.
@@ -943,35 +959,56 @@ rental_operations:
 # -----------------------------------------------------------------------------
 # 8. personal_use
 # -----------------------------------------------------------------------------
-# WHAT THIS SECTION DOES: two plain estimates about YOUR OWN use of the place (buy branch).
-#   1. How many nights a month you stay in the condo yourself.
+# WHAT THIS SECTION DOES: plain estimates about YOUR OWN use of the place (buy branch).
+#   1. How many nights a month you stay in the condo yourself -- as named PLANS you can compare.
 #   2. What you'd pay each month for lodging somewhere else while the condo is busy being a rental.
 # Nothing here is fitted from data; both are your own judgement, used exactly as entered.
 personal_use:
-  personal_use_days_by_month:
-    # WHAT TO ENTER: nights per calendar month that YOU stay in the unit (whole numbers, 0 up to the
-    # days in that month; February = 28). Same every year of the horizon. Friends/family stays that
-    # aren't rented count here too (no separate field: small effect, not worth the complexity).
-    # HOW IT'S USED (three places):
-    #   - Rental cap (section 7): nights you leave available to rent = days in month - this. The
+  plans:
+    # A LIST of named personal-use plans; scenario.personal_use_plan picks which ones the run compares.
+    # Add, edit or remove plans freely. Each plan has:
+    #   name: lowercase letters, digits and _ (it goes into results folder names).
+    #   personal_use_days_by_month: nights per calendar month that YOU stay in the unit (whole numbers,
+    #     0 up to the days in that month; February = 28). Same every year of the horizon. Friends/family
+    #     stays that aren't rented count here too (no separate field: small effect).
+    # HOW A PLAN IS USED (three places):
+    #   - Rental cap (section 7): nights you leave available to rent = days in month - your nights. The
     #     fitted occupancy RATE is applied to those nights, so more personal use = fewer rented nights.
     #   - Tax use class (section 9): the year's total personal days vs rented days decides
-    #     personal_use / mixed_use / rental (IRC 280A's 14-day / 10% tests). THIS CAN CHANGE YOUR TAXES.
-    #   - Utilities (section 6): occupied days = expected rented nights + these days.
-    kind: constant
-    value:
-      jan: 7                         # example — a ski week
-      feb: 0
-      mar: 0
-      apr: 0
-      may: 0
-      jun: 3
-      jul: 7                         # example — a summer week
-      aug: 0
-      sep: 0
-      oct: 0
-      nov: 0
-      dec: 7                         # example — holidays
+    #     personal_use / mixed_use / rental (IRC 280A: more than 14 days or 10% of rented days ->
+    #     mixed_use). THIS CAN CHANGE YOUR TAXES; the run reports each scenario's headroom (personal
+    #     days you could add before crossing that line; negative = already over it).
+    #   - Utilities (section 6): occupied days = expected rented nights + your nights.
+    # The FIRST plan is also used for deck-wide figures that need one occupancy (the rental fit
+    # report, the manager comparison, utilities' `deck` calibration fallback).
+    - name: ski_and_summer           # example
+      personal_use_days_by_month:
+        jan: 7                       # example — a ski week
+        feb: 0
+        mar: 0
+        apr: 0
+        may: 0
+        jun: 3
+        jul: 7                       # example — a summer week
+        aug: 0
+        sep: 0
+        oct: 0
+        nov: 0
+        dec: 7                       # example — holidays
+    - name: two_weeks                # example — 14 nights, at the 280A line (rental class)
+      personal_use_days_by_month:
+        jan: 7
+        feb: 0
+        mar: 0
+        apr: 0
+        may: 0
+        jun: 0
+        jul: 7
+        aug: 0
+        sep: 0
+        oct: 0
+        nov: 0
+        dec: 0
 
   alternate_lodging_cost_by_month:
     # WHAT TO ENTER: the dollars per calendar month YOU WILL PAY for lodging somewhere else (buy
@@ -979,7 +1016,7 @@ personal_use:
     # (rent_reference.lease_cost_by_month); this is what the buy branch spends to get whatever access
     # you want while your own unit is rented out.
     # IMPORTANT: EACH MONTH'S NUMBER IS CHARGED IN FULL, EVERY MONTH, as entered. The model does NOT
-    # prorate it by your personal-use days above or by bookings. Work out the real cost yourself and
+    # prorate it by your personal-use plan above or by bookings. Work out the real cost yourself and
     # enter that. For example:
     #   - a full-month lease elsewhere, even though you still stay in the unit a night or two -> the
     #     full lease price;
@@ -1114,7 +1151,7 @@ rent_reference:
     # (utilities, parking, fees, renter's insurance, ...). There are no separate fields for those.
     # A refundable security deposit is NOT a cost: leave it out.
     # IMPORTANT: EACH MONTH'S NUMBER IS CHARGED IN FULL, EVERY MONTH, as entered. The model does NOT
-    # prorate it by personal_use_days_by_month or anything else (same rule as alternate lodging).
+    # prorate it by your personal-use plan or anything else (same rule as alternate lodging).
     # HOW IT'S USED: a rent-branch cost in the final buy-vs-rent comparison, grown by
     # lease_growth_latent. Rent goes up ONCE A YEAR, like a lease renewal, not every month: during
     # year 1 (the 12 months starting at closing) you pay exactly the amounts below. At each

@@ -97,6 +97,11 @@ def print_utilities_build_report(report: dict[str, Any]) -> None:
         f"occupancy ${calibration['occupancy_pool']:,.0f}/yr (${calibration['cost_per_occupied_day']:,.2f}/occupied day), "
         f"heating ${calibration['heating_pool']:,.0f}/yr (${calibration['cost_per_heating_degree_day']:,.4f}/heating degree-day)"
     )
+    daily = report["daily_costs"]
+    jan, jul = daily["jan"], daily["jul"]
+    print(f"  utilities daily costs (closing-date $, before growth; what scenarios multiply by their own days): "
+          f"jan vacant ${jan['vacant']:,.2f} / occupied ${jan['occupied']:,.2f}, "
+          f"jul vacant ${jul['vacant']:,.2f} / occupied ${jul['occupied']:,.2f} (all months in fit.json)")
     print(
         f"  utilities year 1 (before growth): ${report['year_1_total_excluding_add_ons']:,.0f} excluding add-ons, "
         f"+ ${report['year_1_add_ons_total']:,.0f} add-ons (new costs on top of the previous owner's bill)"
@@ -122,12 +127,15 @@ def print_acquisition_report(scenario: dict[str, Any], acquisition_costs: dict[s
 def print_classification_report(classification: dict[str, Any]) -> None:
     """Prints one scenario's occupancy classification (see
     classification.compute_occupancy_classification) as a single line -- loan_occupancy_class,
-    tax_use_class, and the annual day counts tax_use_class was decided from."""
+    tax_use_class, the annual day counts tax_use_class was decided from, and the personal-day headroom
+    before the 280A mixed_use line (negative = over it)."""
+    headroom = classification.get("personal_days_headroom")
+    headroom_text = "" if headroom is None else f", personal_days_headroom={headroom:+.1f}"
     print(
         f"loan_occupancy_class={classification['loan_occupancy_class']}, "
         f"tax_use_class={classification['tax_use_class']} "
         f"(annual_rented_days={classification['annual_rented_days']:.0f}, "
-        f"annual_personal_days={classification['annual_personal_days']:.0f})"
+        f"annual_personal_days={classification['annual_personal_days']:.0f}{headroom_text})"
     )
 
 
@@ -163,6 +171,14 @@ def print_carrying_costs_report(carrying_costs: dict[str, Any]) -> None:
         f"tax=${property_tax_year_1['tax_median']:,.0f} "
         f"(${property_tax_year_1['tax_lo']:,.0f}-${property_tax_year_1['tax_hi']:,.0f})"
     )
+    forecast = carrying_costs.get("utilities_forecast")
+    if forecast is not None:
+        print(
+            f"  utilities year 1 forecast (this scenario's personal-use plan): occupied "
+            f"{forecast['occupied_days'].sum():.0f} days (rented {forecast['rented_nights'].sum():.0f} + yours "
+            f"{forecast['personal_days'].sum():.0f}), vacant {forecast['vacant_days'].sum():.0f} -> "
+            f"${forecast['year_1_cost'].sum():,.0f} before growth"
+        )
 
 
 def print_rental_operations_result_plots_report(result_plots: dict[str, Path]) -> None:

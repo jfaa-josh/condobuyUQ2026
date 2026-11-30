@@ -85,6 +85,7 @@ def get_scenario_set(
                 "purchase_price": scenario["purchase_price"],
                 "family_loan_repaid_at_sale": scenario["family_loan_repaid_at_sale"],
                 "rental_manager": scenario["rental_manager"],
+                "personal_use_plan": scenario["personal_use_plan"],
                 "closing_month": scenario["closing_month"],
                 "closing_year": scenario["closing_year"],
                 "reference_id": ids_by_key[key],

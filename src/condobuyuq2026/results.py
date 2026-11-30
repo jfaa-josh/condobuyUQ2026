@@ -23,6 +23,7 @@ from condobuyuq2026.carrying_costs import (
     compute_special_assessment,
     compute_total_carrying_costs_schedule,
     load_carrying_cost_prior_fit,
+    utilities_scenario_periods,
     load_market_value_change_magnitude,
     market_value_periods_to_tax_periods,
     resolve_period,
@@ -36,16 +37,17 @@ from condobuyuq2026.plotting.forecast_plots import (
 
 
 def scenario_results_dir(scenario: dict[str, Any]) -> Path:
-    """results/buy_h<horizon_years>y_p<purchase_price>_<residency_state>[_loan_kept]_<rental_manager>/carrying_costs/
-    -- a readable folder name from the scenario's own SWEPT fields (the only ones that can distinguish
-    two scenarios -- everything else is a fixed deck constant). "_loan_kept" is added only when
-    family_loan_repaid_at_sale is false; the rental manager's name always ends it (2026-11-30). Not a
+    """results/buy_h<horizon_years>y_p<purchase_price>_<residency_state>[_loan_kept]_<rental_manager>_<personal_use_plan>/
+    carrying_costs/ -- a readable folder name from the scenario's own SWEPT fields (the only ones that can
+    distinguish two scenarios -- everything else is a fixed deck constant). "_loan_kept" is added only when
+    family_loan_repaid_at_sale is false; the rental manager's name and then the personal-use plan's name
+    always end it (2026-11-30). Not a
     stable id across deck edits that change the sweep values themselves, but stable across repeated
     runs of the same deck."""
     label = f"buy_h{scenario['horizon_years']}y_p{scenario['purchase_price']}_{scenario['residency_state']}"
     if not scenario.get("family_loan_repaid_at_sale", True):
         label += "_loan_kept"
-    label += f"_{scenario['rental_manager']}"
+    label += f"_{scenario['rental_manager']}_{scenario['personal_use_plan']}"
     path = RESULTS_DIR / label / "carrying_costs"
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -363,7 +365,8 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], deck: dict[str, An
         ("maintenance", "maintenance_annual", "Maintenance — Scenario Projection", "USD/year", False),
         ("utilities", "utilities", "Utilities — Scenario Projection", "USD/month", True),
     ):
-        periods = load_carrying_cost_prior_fit(prior_name)["periods"]
+        periods = (utilities_scenario_periods(scenario, deck) if prior_name == "utilities"
+                   else load_carrying_cost_prior_fit(prior_name)["periods"])
         paths[result_name] = _plot_annual_projection_with_final_distribution(
             periods,
             horizon_months,
@@ -567,7 +570,7 @@ def save_rental_operations_result_plots(scenario: dict[str, Any], deck: dict[str
     ci, outer_ci = rental["ci"], rental["outer_ci"]
     scenario_dir = scenario_results_dir(scenario).parent
     out_dir = scenario_dir / "rental_operations"
-    rentable = rentable_nights_by_month(deck)
+    rentable = rentable_nights_by_month(deck, scenario["personal_use_plan"])
     final = annual.iloc[-1]
 
     return {
@@ -1026,10 +1029,15 @@ def save_run_summary(table: pd.DataFrame) -> dict[str, Path]:
     paths = {"summary_csv": RESULTS_DIR / "summary.csv", "summary_png": RESULTS_DIR / "summary.png"}
     table.to_csv(paths["summary_csv"], index=False, float_format="%.6g")
 
-    facet_fields = [f for f in ("alternative", "residency_state", "family_loan_repaid_at_sale", "rental_manager")
-                    if table[f].nunique() > 1]
+    facet_fields = [f for f in ("alternative", "residency_state", "family_loan_repaid_at_sale", "rental_manager",
+                                "personal_use_plan") if table[f].nunique() > 1]
     facets = list(table.groupby(facet_fields)) if facet_fields else [((), table)]
-    fig, axes = plt.subplots(1, len(facets), figsize=(6.5 * len(facets) + 1, 5.5), sharey=True, squeeze=False)
+    ncols = 2 if len(facets) == 4 else min(len(facets), 3)  # 4 panels read best as 2 x 2
+    nrows = -(-len(facets) // ncols)
+    fig, grid = plt.subplots(nrows, ncols, figsize=(6.5 * ncols + 1, 5.5 * nrows), sharey=True, squeeze=False)
+    for ax in grid.flat[len(facets):]:
+        ax.set_visible(False)
+    axes = [list(grid.flat[: len(facets)])]
     prices = sorted(table["purchase_price"].unique())
     colors = {price: f"C{i % 10}" for i, price in enumerate(prices)}
     for ax, (key, rows) in zip(axes[0], facets, strict=True):
@@ -1052,7 +1060,8 @@ def save_run_summary(table: pd.DataFrame) -> dict[str, Path]:
         keys = key if isinstance(key, tuple) else (key,)
         label = ", ".join(f"{field.replace('_', ' ')}: {value}" for field, value in zip(facet_fields, keys, strict=True))
         ax.set_title(label or "All scenarios", fontsize=10)
-    axes[0][0].set_ylabel("P(buy beats rent), %")
+    for row in grid:
+        row[0].set_ylabel("P(buy beats rent), %")
     axes[0][0].legend(title="Purchase price (solid; dashed = with special assessments)", fontsize="small",
                       title_fontsize="small", loc="upper left")
     fig.suptitle("Buy vs Rent across scenarios — chance that buying leaves you wealthier at the sale")

@@ -42,6 +42,7 @@ from condobuyuq2026.input_deck import (
     get_closing_date,
     get_forecast_model_name,
     get_outer_band,
+    get_personal_use_plans,
     get_rental_operations_sources,
     get_report_quantiles,
 )
@@ -325,8 +326,8 @@ def build_rental_operations_prior_models(deck: dict[str, Any] | None = None) -> 
     sources exactly as entered (included or not), the observations actually fitted (ADR CPI-restated,
     annual sources spread by season), the seasonal patterns, each month's fit (n, mean, std, cv, median,
     sigma_log = year-to-year, level_sigma_log = persistent, hard_zero, pooled_cv_used), year-1 bands,
-    and warnings. Occupancy's fit.json also holds YOUR rentable and rented nights by month (they depend
-    on personal_use, a deck constant, so still scenario-independent). Returns {name: {"fit_path",
+    and warnings. Occupancy's fit.json also holds YOUR rentable and rented nights by month under the FIRST
+    personal_use plan (scenarios use their own plan's; the fit itself doesn't depend on personal use). Returns {name: {"fit_path",
     "plot_path", ...summary}} for reporting.print_rental_operations_prior_build_report."""
     # Imported here: rental_operations reads the fit.json this function writes.
     from condobuyuq2026.plotting.rental_plots import plot_rental_prior
@@ -339,7 +340,8 @@ def build_rental_operations_prior_models(deck: dict[str, Any] | None = None) -> 
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
     quantiles = _band_quantiles(ci, get_outer_band(deck))
-    rentable = rentable_nights_by_month(deck)
+    first_plan = get_personal_use_plans(deck)[0]["name"]
+    rentable = rentable_nights_by_month(deck, first_plan)
     days = {m: float(d) for m, d in DAYS_IN_MONTH.items()}
 
     # ---- per-source annual values (as fitted: ADR restated) and monthly plot points ----
@@ -382,8 +384,8 @@ def build_rental_operations_prior_models(deck: dict[str, Any] | None = None) -> 
         band: [min(values[i] * rentable[m], rentable[m]) for i, m in enumerate(MONTH_KEYS)]
         for band, values in occupancy_bands.items()
     }
-    rented_median = rented_nights_by_month(deck, "median", fit)
-    rented_mean = rented_nights_by_month(deck, "mean", fit)
+    rented_median = rented_nights_by_month(deck, "median", fit, first_plan)
+    rented_mean = rented_nights_by_month(deck, "mean", fit, first_plan)
 
     # ---- fit.json ----
     common_json = {
@@ -407,6 +409,7 @@ def build_rental_operations_prior_models(deck: dict[str, Any] | None = None) -> 
         "months": fit["occupancy"],
         "bands_by_month": occupancy_bands,
         "annual_band": occupancy_annual,
+        "personal_use_plan": first_plan,
         "rentable_nights_by_month": rentable,
         "rented_nights_by_month": {"median": rented_median, "mean": rented_mean, "bands": nights_bands},
         "annual_rented_nights": {"median_sum": sum(rented_median.values()), "mean": sum(rented_mean.values())},
@@ -501,9 +504,12 @@ def build_manager_comparison(deck: dict[str, Any] | None = None) -> dict[str, An
     sources = get_rental_operations_sources(deck)
     factors, _ = cpi_restatement_factors({s["year"] for s in sources}, deck)
     fitted = {o["label"]: o for o in fit_rental_priors(deck)["observations"]}
-    rentable = rentable_nights_by_month(deck)
+    plan = get_personal_use_plans(deck)[0]["name"]  # deck-wide figure: the first personal_use plan
+    rentable = rentable_nights_by_month(deck, plan)
 
-    year_1 = compute_rental_operations({"horizon_years": 1, "rental_manager": managers[0]["name"]}, deck)["annual"].loc[1]
+    year_1 = compute_rental_operations(
+        {"horizon_years": 1, "rental_manager": managers[0]["name"], "personal_use_plan": plan}, deck
+    )["annual"].loc[1]
     bands = ("median", "lo", "hi", "lo_outer", "hi_outer")
     pooled_gross = {"mean": float(year_1["gross_mean"]), **{b: float(year_1[f"gross_{b}"]) for b in bands}}
     source_rows = []
@@ -526,6 +532,7 @@ def build_manager_comparison(deck: dict[str, Any] | None = None) -> dict[str, An
                  "one on its own, under your personal use, closing-date dollars, no growth."),
         "caveat": ("The model uses ONE occupancy/ADR prior for every manager: only fees and the loan class change "
                    "with the manager. A source tagged with a manager shows what THAT manager's own numbers imply."),
+        "personal_use_plan": plan,
         "managers": [{**m, "net_mean": pooled_gross["mean"] * m["keep_fraction"],
                       "net_bands": {b: pooled_gross[b] * m["keep_fraction"] for b in bands}} for m in managers],
         "fitted_gross_year1": pooled_gross,

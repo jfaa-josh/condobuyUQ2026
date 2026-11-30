@@ -208,7 +208,8 @@ def plot_manager_comparison(payload: dict[str, Any], save_path: Path) -> Path:
     lines = [f"{b['manager']} nets more than {b['versus']} if it brings in at least {b['gross_ratio_needed']:.0%} of "
              f"{b['versus']}'s gross" for b in payload["break_even"]]
     caption = ("Bars: the fitted prior from ALL included sources (the model uses this one prior for every manager; "
-               "only fees change). Dots: each source on its own, with your personal use, closing-date $.")
+               f"only fees change). Dots: each source on its own. All with personal-use plan "
+               f"'{payload['personal_use_plan']}' (the first listed), closing-date $.")
     fig.text(0.01, 0.01, caption + ("\nBreak-even: " + "; ".join(lines) if lines else ""), fontsize=8.5,
              va="bottom", ha="left")
     fig.suptitle("Rental managers compared, year 1")

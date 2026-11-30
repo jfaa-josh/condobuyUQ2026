@@ -35,9 +35,9 @@ def compute_personal_use(scenario: dict[str, Any], deck: dict[str, Any] | None =
       "annual": DataFrame indexed by scenario year with personal_days, lodging_mean, lodging_sd and the
         lodging_<band> bands;
       "horizon": {"lodging_mean", "lodging_sd", lodging_<band>};
-      "inputs": get_personal_use_inputs' result; "ci", "outer_ci"."""
+      "inputs": get_personal_use_inputs' result for the scenario's personal_use_plan; "ci", "outer_ci"."""
     deck = deck if deck is not None else load_deck()
-    inputs = get_personal_use_inputs(deck)
+    inputs = get_personal_use_inputs(deck, scenario["personal_use_plan"])
     personal = inputs["personal_use_days_by_month"]
     projection = project_grown_monthly_cost(
         inputs["alternate_lodging_cost_by_month"],

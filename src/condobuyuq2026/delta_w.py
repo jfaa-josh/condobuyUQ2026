@@ -84,6 +84,7 @@ from scipy.stats import norm
 
 from condobuyuq2026.carrying_costs import (
     load_carrying_cost_prior_fit,
+    utilities_scenario_periods,
     load_market_value_change_magnitude,
     market_value_periods_to_tax_periods,
     resolve_period,
@@ -282,6 +283,9 @@ def _flow_terms(scenario: dict[str, Any], factors: _Factors,
         if name == "market_value":
             config = load_market_value_change_magnitude()
             periods = market_value_periods_to_tax_periods(config["periods"], deck)
+        elif name == "utilities":  # this scenario's own (its personal_use plan's days x the daily costs)
+            config = load_carrying_cost_prior_fit(name)
+            periods = utilities_scenario_periods(scenario, deck)
         else:
             config = load_carrying_cost_prior_fit(name)
             periods = config["periods"]

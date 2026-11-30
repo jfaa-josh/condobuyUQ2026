@@ -30,12 +30,12 @@ from condobuyuq2026.jurisdictions import load_federal_layer
 from condobuyuq2026.rental_operations import rented_nights_by_month
 
 
-def get_annual_rented_days(deck: dict[str, Any] | None = None) -> float:
+def get_annual_rented_days(deck: dict[str, Any] | None = None, plan: str | None = None) -> float:
     """Annual rented days for the day-count rules: the fitted MEDIAN rented nights per month (capped at
-    the nights you leave available), summed -- a threshold rule, so the median, not the mean (see
-    rental_operations.rented_nights_by_month). Uncertain occupancy could flip the class in a given year;
-    not modeled."""
-    return sum(rented_nights_by_month(deck, "median").values())
+    the nights you leave available under personal_use plan `plan`; None -> the first), summed -- a threshold
+    rule, so the median, not the mean (see rental_operations.rented_nights_by_month). Uncertain occupancy
+    could flip the class in a given year; not modeled."""
+    return sum(rented_nights_by_month(deck, "median", plan=plan).values())
 
 
 def get_loan_occupancy_class(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> str:
@@ -53,17 +53,18 @@ def get_tax_use_class(
     deck: dict[str, Any] | None = None,
     annual_rented_days: float | None = None,
     annual_personal_days: float | None = None,
+    plan: str | None = None,
 ) -> str:
-    """Resolves tax_use_class from the deck's own annual day counts (see module docstring) --
-    doesn't depend on the scenario at all (residency/purchase_price don't affect day counts).
-    annual_rented_days/annual_personal_days are computed from deck if not given -- pass them
-    through if a caller (compute_occupancy_classification) already has them, to avoid recomputing.
+    """Resolves tax_use_class from one personal_use plan's annual day counts (see module docstring; plan
+    None -> the first listed plan) -- the only scenario input it depends on (residency/purchase_price/manager
+    don't affect day counts). annual_rented_days/annual_personal_days are computed from deck if not given --
+    pass them through if a caller (compute_occupancy_classification) already has them, to avoid recomputing.
     """
     deck = deck if deck is not None else load_deck()
     if annual_rented_days is None:
-        annual_rented_days = get_annual_rented_days(deck)
+        annual_rented_days = get_annual_rented_days(deck, plan)
     if annual_personal_days is None:
-        annual_personal_days = get_annual_personal_days(deck)
+        annual_personal_days = get_annual_personal_days(deck, plan)
 
     rule = load_federal_layer().vacation_home
     if annual_rented_days <= rule["max_excluded_rented_days"]:
@@ -76,13 +77,21 @@ def get_tax_use_class(
 def compute_occupancy_classification(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
     """Computes both classifications for one scenario, plus the annual day counts tax_use_class was
     decided from (for transparency/printing -- see reporting.print_classification_report). Returns
-    {"loan_occupancy_class", "tax_use_class", "annual_rented_days", "annual_personal_days"}."""
+    {"loan_occupancy_class", "tax_use_class", "annual_rented_days", "annual_personal_days",
+    "personal_days_headroom" (personal days you could still add before the year tips into mixed_use: the
+    280A limit max(floor, fraction x rented) minus personal days; negative = already over it; None for
+    personal_use, where it doesn't apply)}. Day counts come from the scenario's personal_use_plan."""
     deck = deck if deck is not None else load_deck()
-    annual_rented_days = get_annual_rented_days(deck)
-    annual_personal_days = get_annual_personal_days(deck)
+    plan = scenario["personal_use_plan"]
+    annual_rented_days = get_annual_rented_days(deck, plan)
+    annual_personal_days = get_annual_personal_days(deck, plan)
+    tax_use_class = get_tax_use_class(deck, annual_rented_days, annual_personal_days)
+    rule = load_federal_layer().vacation_home
+    limit = max(rule["personal_days_floor"], rule["personal_fraction_of_rented_days"] * annual_rented_days)
     return {
         "loan_occupancy_class": get_loan_occupancy_class(scenario, deck),
-        "tax_use_class": get_tax_use_class(deck, annual_rented_days, annual_personal_days),
+        "tax_use_class": tax_use_class,
         "annual_rented_days": annual_rented_days,
         "annual_personal_days": annual_personal_days,
+        "personal_days_headroom": None if tax_use_class == "personal_use" else limit - annual_personal_days,
     }

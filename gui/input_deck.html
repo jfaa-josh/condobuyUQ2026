@@ -245,6 +245,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       purchase_price: [375000, 400000],
       family_loan_repaid_at_sale: [true],
       rental_manager: ["vail_properties", "company_b"],
+      personal_use_plan: ["ski_and_summer", "two_weeks"],
       closing_month: 10,
       closing_year: 2026
     },
@@ -355,7 +356,10 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       adr_growth_latent: "adr"
     },
     personal_use: {
-      personal_use_days_by_month: { jan: 7, feb: 0, mar: 0, apr: 0, may: 0, jun: 3, jul: 7, aug: 0, sep: 0, oct: 0, nov: 0, dec: 7 },
+      plans: [
+        { name: "ski_and_summer", personal_use_days_by_month: { jan: 7, feb: 0, mar: 0, apr: 0, may: 0, jun: 3, jul: 7, aug: 0, sep: 0, oct: 0, nov: 0, dec: 7 } },
+        { name: "two_weeks", personal_use_days_by_month: { jan: 7, feb: 0, mar: 0, apr: 0, may: 0, jun: 0, jul: 7, aug: 0, sep: 0, oct: 0, nov: 0, dec: 0 } }
+      ],
       alternate_lodging_cost_by_month: { jan: 3200, feb: 3200, mar: 2800, apr: 1600, may: 1300, jun: 1800, jul: 2100, aug: 2000, sep: 1600, oct: 1300, nov: 1700, dec: 3200 },
       alternate_lodging_growth_latent: "adr"
     },
@@ -462,7 +466,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
   const SECTIONS = [
     {
       n: 1, id: "scenario", title: "Scenario",
-      intro: "Every sweep in the deck lives here. The full run is alternatives × horizon_years × residency_state × purchase_price × family_loan_repaid_at_sale × rental_manager, so the count grows quickly as you add values.",
+      intro: "Every sweep in the deck lives here. The full run is alternatives × horizon_years × residency_state × purchase_price × family_loan_repaid_at_sale × rental_manager × personal_use_plan, so the count grows quickly as you add values. Each buy scenario takes about the same run time; section 13 shows the total before you run.",
       groups: [
         { title: "Sweeps", fields: [
           { path: "scenario.alternatives", label: "Alternatives", kind: "sweep", type: "sweep-cat", options: ["buy"], hint: "Compared against the reference below." },
@@ -472,7 +476,9 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
           { path: "scenario.family_loan_repaid_at_sale", label: "Family loan repaid at the sale", kind: "sweep", type: "sweep-cat", options: [true, false], labels: { true: "repaid", false: "not repaid" },
             hint: "Whether acquisition.family_loan comes out of the sale proceeds (section 12). Buy branch only: checking both doubles the buy scenarios, not the rent cases." },
           { path: "scenario.rental_manager", label: "Rental manager", kind: "sweep", type: "custom", render: renderManagerSweep, wide: true,
-            hint: "Who runs the rental: the fee options from section 7. Each one ticked is its own set of buy scenarios (not rent cases). Only the fees and the loan class change with the manager; occupancy and ADR come from all included sources either way." }
+            hint: "Who runs the rental: the fee options from section 7. Each one ticked is its own set of buy scenarios (not rent cases). Only the fees and the loan class change with the manager; occupancy and ADR come from all included sources either way." },
+          { path: "scenario.personal_use_plan", label: "Personal-use plan", kind: "sweep", type: "custom", render: renderPlanSweep, wide: true,
+            hint: "How much you use the condo yourself: the plans from section 8. Each one ticked is its own set of buy scenarios (not rent cases). A plan changes your rented nights, the tax use class (the 14-day / 10% line) and utilities; alternate lodging is the same for every plan." }
         ]},
         { title: "Fixed", fields: [
           { path: "scenario.reference", label: "Reference", kind: "constant", type: "fixed", hint: "The baseline being compared against. Fixed to rent." },
@@ -600,12 +606,11 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     },
     {
       n: 8, id: "personal_use", title: "Personal use",
-      intro: "Your own use of the condo (buy branch): the nights you stay in it yourself, and what you'd pay for lodging elsewhere while it's rented out. Both are your own estimates, used exactly as entered. Nothing here is fitted.",
+      intro: "Your own use of the condo (buy branch): the nights you stay in it yourself, as named plans you can compare, and what you'd pay for lodging elsewhere while it's rented out. Both are your own estimates, used exactly as entered. Nothing here is fitted.",
       groups: [
         { title: "Your own nights in the unit", fields: [
-          { path: "personal_use.personal_use_days_by_month", label: "Nights you stay, per month", kind: "constant", type: "custom", wide: true,
-            render: personalMonthMap("personal_use_days_by_month", { maxFn: (i) => DAYS[i], step: 1, what: "Personal nights", total: (t) => t + " nights a year" }),
-            hint: "Whole nights, the same every year (February = 28). Unrented friends/family stays count too. Used three ways: nights left to rent = days − these (section 7); the tax use class (section 9) compares these with rented nights; utilities count them as occupied days (section 6)." }
+          { path: "personal_use.plans", label: "Personal-use plans", kind: "constant", type: "custom", render: renderPlans, wide: true,
+            hint: "Named plans you can compare (section 1's Personal-use plan sweep picks which ones run). Each is your nights in the unit per month: whole nights, the same every year (February = 28); unrented friends/family stays count too. Used three ways: nights left to rent = days − these (section 7); the tax use class (section 9) compares them with rented nights; utilities count them as occupied days (section 6). The first plan is used for deck-wide figures (section 7's fit and manager comparison)." }
         ]},
         { title: "Alternate lodging · charged in full every month, exactly as entered", fields: [
           { path: "personal_use.alternate_lodging_cost_by_month", label: "What you'll pay to stay elsewhere, per month", kind: "constant", type: "custom", wide: true,
@@ -963,14 +968,14 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
 
   function previewScenario(box) {
     const s = deck.scenario;
-    const n = s.alternatives.length * s.horizon_years.length * s.residency_state.length * s.purchase_price.length * s.family_loan_repaid_at_sale.length * s.rental_manager.length;
+    const n = s.alternatives.length * s.horizon_years.length * s.residency_state.length * s.purchase_price.length * s.family_loan_repaid_at_sale.length * s.rental_manager.length * s.personal_use_plan.length;
     const stats = el("div", "stat-row");
     [[n, "scenarios in the run"], [s.horizon_years.length + " × " + s.purchase_price.length + " × " + s.residency_state.length, "horizons × prices × states"], [MONTHS[s.closing_month - 1] + " " + s.closing_year, "timestep 0"]]
       .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, String(v)), el("small", null, l)); stats.append(d); });
     const ids = el("div", "ids");
-    s.alternatives.forEach((a) => s.horizon_years.forEach((h) => s.purchase_price.forEach((p) => s.residency_state.forEach((r) => s.family_loan_repaid_at_sale.forEach((lr) => s.rental_manager.forEach((mg) => {
-      ids.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + r + (lr ? "" : "_loan_kept") + "_" + mg));
-    }))))));
+    s.alternatives.forEach((a) => s.horizon_years.forEach((h) => s.purchase_price.forEach((p) => s.residency_state.forEach((r) => s.family_loan_repaid_at_sale.forEach((lr) => s.rental_manager.forEach((mg) => s.personal_use_plan.forEach((pl) => {
+      ids.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + r + (lr ? "" : "_loan_kept") + "_" + mg + "_" + pl));
+    })))))));
     box.append(stats, el("p", "hint", "Scenario IDs (same naming as the results/ folders):"), ids);
   }
 
@@ -1283,6 +1288,79 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     wrap.append(box);
   }
 
+  // Section 8: named personal-use plans (personal_use.plans). Renaming one renames it in section 1's sweep; removing
+  // one removes it from the sweep.
+  const planNights = (p) => MONTH_KEYS.reduce((a, m) => a + (p.personal_use_days_by_month[m] || 0), 0);
+  const firstPlanDays = () => deck.personal_use.plans[0].personal_use_days_by_month;
+  function renderPlans(wrap, onChange, err) {
+    const list = deck.personal_use.plans;
+    const box = el("div", "sources");
+    const paint = () => {
+      box.textContent = "";
+      list.forEach((plan, idx) => {
+        const card = el("div", "source");
+        const head = el("div", "source-head");
+        const name = el("input", "source-name"); name.type = "text"; name.value = plan.name; name.spellcheck = false;
+        name.setAttribute("aria-label", "Plan name");
+        name.addEventListener("input", () => {
+          const v = name.value.trim();
+          if (!MANAGER_NAME.test(v)) { err.textContent = "Names: lowercase letters, digits and _ only (they go into folder names)."; return; }
+          if (list.some((x) => x !== plan && x.name === v)) { err.textContent = "'" + v + "' is already a plan."; return; }
+          err.textContent = "";
+          const old = plan.name;
+          plan.name = v;
+          deck.scenario.personal_use_plan = deck.scenario.personal_use_plan.map((n) => n === old ? v : n);
+          onChange();
+        });
+        const total = el("span", "pill neutral");
+        const paintTotal = () => { total.textContent = planNights(plan) + " nights a year" + (idx === 0 ? " · first plan" : ""); };
+        head.append(name, total, removeButton("Remove plan " + plan.name, () => {
+          if (list.length === 1) { err.textContent = "Keep at least one plan."; return; }
+          list.splice(idx, 1);
+          const left = deck.scenario.personal_use_plan.filter((n) => n !== plan.name);
+          deck.scenario.personal_use_plan = left.length ? left : [list[0].name];
+          err.textContent = "";
+          paint(); onChange();
+        }));
+        paintTotal();
+        card.append(head, monthGrid(plan.personal_use_days_by_month, { maxFn: (i) => DAYS[i], step: 1, what: plan.name + " nights" },
+          () => { paintTotal(); onChange(); }, err));
+        box.append(card);
+      });
+    };
+    const add = el("button", "btn ghost", "Add plan"); add.type = "button";
+    add.addEventListener("click", () => {
+      let k = list.length + 1; while (list.some((x) => x.name === "plan_" + k)) k++;
+      list.push({ name: "plan_" + k, personal_use_days_by_month: { ...list[list.length - 1].personal_use_days_by_month } });
+      paint(); onChange();
+    });
+    paint();
+    wrap.append(box, add, el("p", "hint", "A new plan starts as a copy of the last one, and isn't in the run until you tick it under section 1's Personal-use plan sweep."));
+  }
+
+  // Section 1: the personal_use_plan sweep's chips, one per section 8 plan (repainted when plans change).
+  function renderPlanSweep(wrap, onChange, err) {
+    const box = el("div", "chips"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Personal-use plans in the run");
+    const paint = () => {
+      box.textContent = "";
+      const sc = deck.scenario;
+      deck.personal_use.plans.forEach((p) => {
+        const c = el("label", "chip");
+        const i = el("input"); i.type = "checkbox"; i.checked = sc.personal_use_plan.includes(p.name);
+        i.addEventListener("change", () => {
+          const names = deck.personal_use.plans.map((x) => x.name);
+          const next = names.filter((n) => n === p.name ? i.checked : sc.personal_use_plan.includes(n));
+          if (!next.length) { i.checked = true; err.textContent = "A sweep needs at least one value."; return; }
+          err.textContent = ""; sc.personal_use_plan = next; onChange();
+        });
+        c.append(i, el("span", null, p.name + " · " + planNights(p) + " nights"));
+        box.append(c);
+      });
+    };
+    paint(); repaints.push(paint);
+    wrap.append(box);
+  }
+
   // Loan classes a residency state can reach with the swept managers (same rule as classification.get_loan_occupancy_class).
   function loanClassesFor(res) {
     const s = deck.scenario;
@@ -1457,43 +1535,58 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
   }
 
   // Tax use class, same rule as classification.get_tax_use_class (IRC 280A day counts, federal layer thresholds),
-  // on section 7's approximate rented nights. Returns { cls, personal, rented } (cls "—" with no sources).
-  function approxTaxClass() {
-    const days = deck.personal_use.personal_use_days_by_month, fit = rentalMonthFit(), vh = TAX_FEDERAL.vacation_home;
+  // on section 7's approximate rented nights, for one plan's nights (default: the first plan). Returns { cls, personal,
+  // rented, headroom } (cls "—" with no sources; headroom = personal nights you could add before mixed_use, null for
+  // personal_use).
+  function approxTaxClass(days = firstPlanDays()) {
+    const fit = rentalMonthFit(), vh = TAX_FEDERAL.vacation_home;
     let personal = 0, rented = 0;
     MONTH_KEYS.forEach((m, i) => { const avail = DAYS[i] - days[m]; personal += days[m]; if (fit) rented += Math.min(fit[i].occ * avail, avail); });
-    const cls = !fit ? "—" : rented <= vh.max_excluded_rented_days ? "personal_use"
-      : personal > Math.max(vh.personal_days_floor, vh.personal_fraction_of_rented * rented) ? "mixed_use" : "rental";
-    return { cls, personal, rented };
+    const limit = Math.max(vh.personal_days_floor, vh.personal_fraction_of_rented * rented);
+    const cls = !fit ? "—" : rented <= vh.max_excluded_rented_days ? "personal_use" : personal > limit ? "mixed_use" : "rental";
+    return { cls, personal, rented, headroom: fit && cls !== "personal_use" ? limit - personal : null };
   }
 
   function previewPersonal(box) {
-    const pu = deck.personal_use, days = pu.personal_use_days_by_month, cost = pu.alternate_lodging_cost_by_month;
+    const pu = deck.personal_use, cost = pu.alternate_lodging_cost_by_month, plans = pu.plans;
     const fit = rentalMonthFit();
-    let personalTot = 0, availTot = 0, rentedTot = 0, lodgingTot = 0;
+    const swept = deck.scenario.personal_use_plan;
+    let lodgingTot = 0;
     const rows = MONTH_KEYS.map((m, i) => {
-      const avail = DAYS[i] - days[m];
-      const rented = fit ? Math.min(fit[i].occ * avail, avail) : null;
-      personalTot += days[m]; availTot += avail; rentedTot += rented || 0; lodgingTot += cost[m];
+      lodgingTot += cost[m];
       const tr = el("tr");
-      tr.append(td(MONTHS[i]), td(String(DAYS[i]), "num dim"), td(String(days[m]), "num"), td(String(avail), "num"),
-        td(rented != null ? rented.toFixed(1) : "—", "num dim"), td(usd.format(cost[m]), "num"));
+      tr.append(td(MONTHS[i]), td(String(DAYS[i]), "num dim"));
+      plans.forEach((p) => tr.append(td(String(p.personal_use_days_by_month[m]), "num")));
+      tr.append(td(usd.format(cost[m]), "num"));
       return tr;
     });
     const tot = el("tr");
-    tot.append(td("Year"), td("365", "num dim"), td(String(personalTot), "num"), td(String(availTot), "num"),
-      td(fit ? rentedTot.toFixed(0) : "—", "num dim"), td(usd.format(lodgingTot), "num"));
+    tot.append(td("Year"), td("365", "num dim"));
+    plans.forEach((p) => tot.append(td(String(planNights(p)), "num")));
+    tot.append(td(usd.format(lodgingTot), "num"));
     rows.push(tot);
-    const cls = approxTaxClass().cls;
+    const planRows = plans.map((p) => {
+      const days = p.personal_use_days_by_month, t = approxTaxClass(days);
+      const avail = MONTH_KEYS.reduce((a, m, i) => a + DAYS[i] - days[m], 0);
+      const tr = el("tr");
+      tr.append(td(p.name), td(String(t.personal), "num"), td(String(avail), "num"), td(fit ? t.rented.toFixed(0) : "—", "num dim"),
+        td(el("span", "pill " + (t.cls === "rental" ? "ok" : t.cls === "mixed_use" ? "warn" : "neutral"), t.cls)),
+        td(t.headroom == null ? "—" : (t.headroom >= 0 ? "+" : "") + t.headroom.toFixed(1), "num" + (t.headroom != null && t.headroom < 0 ? " dim" : "")),
+        td(swept.includes(p.name) ? "yes" : "no", swept.includes(p.name) ? "" : "dim"));
+      return tr;
+    });
     const stats = el("div", "stat-row");
-    [[personalTot + " nights", "your own use per year"], [availTot + " nights", "left available to rent"],
-     [usd.format(lodgingTot), "alternate lodging, year 1 (before growth)"], [cls, "tax use class (approx.)"]]
+    [[plans.length + (plans.length === 1 ? " plan" : " plans"), swept.length + " in the run"],
+     [usd.format(lodgingTot), "alternate lodging, year 1 (before growth, every plan)"]]
       .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, v), el("small", null, l)); stats.append(d); });
     box.append(stats,
-      table([["Month"], ["Days", 1], ["Yours", 1], ["Available", 1], ["Rented (approx.)", 1], ["Alternate lodging", 1]], rows),
-      el("p", "hint", "Alternate lodging is charged exactly as entered, every month, whatever your own nights or bookings, then grown by "
-        + pu.alternate_lodging_growth_latent + " in the run. Rented nights use section 7's approximate fit. Tax class: rented ≤ 14 nights → personal_use; "
-        + "else personal nights > 14 or > 10% of rented → mixed_use; else rental. The run classifies on median rented nights, so a borderline case can differ."));
+      el("p", "hint", "Each plan, year 1 (rented nights from section 7's approximate fit):"),
+      table([["Plan"], ["Your nights", 1], ["Left to rent", 1], ["Rented (approx.)", 1], ["Tax class (approx.)"], ["Headroom", 1], ["In the run"]], planRows),
+      el("p", "hint", "Headroom: personal nights you could add before the year counts as mixed_use (more than 14 nights or 10% of rented nights); negative = already over it. "
+        + "The run classifies on median rented nights, so a borderline case can differ."),
+      table([["Month"], ["Days", 1], ...plans.map((p) => [p.name, 1]), ["Alternate lodging", 1]], rows),
+      el("p", "hint", "Alternate lodging is charged exactly as entered, every month, under every plan, whatever your own nights or bookings, then grown by "
+        + pu.alternate_lodging_growth_latent + " in the run."));
   }
 
   // Section 10: the rent branch's lease next to the buy branch's alternate lodging, year 1 (both as entered).
@@ -1692,11 +1785,14 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     const layers = [state, county, muni].filter(Boolean);
     const guest = layers.reduce((a, l) => a + Object.values(l.guest_taxes).reduce((x, y) => x + y, 0), 0);
 
-    const { cls } = approxTaxClass();
     const stay = t.average_guest_stay_nights;
     const deprYears = stay <= fed.depreciation.transient_max_nights ? fed.depreciation.nonresidential : fed.depreciation.residential;
-    const losses = cls !== "rental" ? (cls === "mixed_use" ? "capped at rent" : "n/a")
+    const lossesFor = (c) => c !== "rental" ? (c === "mixed_use" ? "capped at rent" : "n/a")
       : stay <= fed.not_rental_activity_max_nights ? (t.owner_materially_participates ? "nonpassive" : "passive") : "passive, $25k allowance";
+    const sweptPlans = deck.personal_use.plans.filter((p) => s.personal_use_plan.includes(p.name));
+    const classes = [...new Set(sweptPlans.map((p) => approxTaxClass(p.personal_use_days_by_month).cls))];
+    const cls = classes.join(" / ");
+    const losses = classes.map(lossesFor).join(" / ");
     const stats = el("div", "stat-row");
     [[cls, "tax use class (approx.)"], [deprYears + " yr", "building depreciation"], [losses, "rental losses"], [pct(guest, 3), "STR guest taxes (guest-paid)"]]
       .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, v), el("small", null, l)); stats.append(d); });
@@ -1760,7 +1856,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       el("span", "pill " + (Math.abs(psum - 1) < 1e-6 ? "ok" : "bad"), "assessment probabilities " + pct(psum, 1)),
       el("span", "pill " + (u.vacant_setpoint_f <= u.occupied_setpoint_f ? "ok" : "bad"), "setpoints " + u.vacant_setpoint_f + "°F ≤ " + u.occupied_setpoint_f + "°F"),
       el("span", "pill " + (u.heating_type === 4 ? "bad" : "ok"), u.heating_type === 4 ? "gas heat not yet supported" : "heating type " + u.heating_type));
-    box.append(checks, el("p", "hint", "Year-1 values in today's dollars, no growth. The run's utilities differ a little: it re-applies the calibrated bill to your own predicted occupancy."));
+    box.append(checks, el("p", "hint", "Year-1 values in today's dollars, no growth. The run's utilities differ a little: it turns the bill into a daily cost for a vacant and an occupied day, then each scenario multiplies those by its own predicted days (rented nights + that scenario's personal-use plan)."));
   }
 
   function previewRental(box) {
@@ -1768,7 +1864,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     const inc = ro.sources.filter((s) => s.include);
     const fit = rentalMonthFit();
     if (!fit) { box.append(el("span", "pill bad", "No source is included. The run needs at least one.")); return; }
-    const personal = deck.personal_use.personal_use_days_by_month;
+    const personal = firstPlanDays();
     let nightsTot = 0, availTot = 0, grossTot = 0;
     const rows = MONTH_KEYS.map((m, i) => {
       const { n, occ: mo, sd, adr } = fit[i];
@@ -1809,7 +1905,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       table([["Source"], ["Included"], ["Kind"], ["Year", 1], ["Resolution"], ["Occupancy", 1], ["ADR", 1]], perSource),
       el("p", "hint", "Fitted by calendar month (plain mean and spread across the included sources, zeros included; ADR from booked months only), applied to the nights you leave available:"),
       table([["Month"], ["Obs", 1], ["Occupancy", 1], ["cv", 1], ["ADR", 1], ["Available", 1], ["Nights", 1], ["Gross", 1]], rows),
-      el("p", "hint", "Approximate: no CPI restatement, no growth, and no lognormal/cap adjustment of the mean. The run's fit (models/rental_operations_priors/) and projection are the real numbers. Nights you leave available come from section 8."));
+      el("p", "hint", "Approximate: no CPI restatement, no growth, and no lognormal/cap adjustment of the mean. The run's fit (models/rental_operations_priors/) and projection are the real numbers. Nights you leave available come from section 8's first plan (" + deck.personal_use.plans[0].name + "); each scenario uses its own plan."));
   }
 
   // ---------------------------------------------------------------------------
@@ -1901,8 +1997,20 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     checks.forEach(([label, ok]) => pills.append(el("span", "pill " + (ok ? "ok" : "bad"), (ok ? "✓ " : "✗ ") + label)));
     // Scenario folders the run writes (same names as results.scenario_results_dir / reference_results_dir).
     const folders = el("div", "ids");
+    let buyRuns = 0;
     s.alternatives.forEach((a) => s.horizon_years.forEach((h) => s.residency_state.forEach((res) => s.purchase_price.forEach((p) =>
-      s.family_loan_repaid_at_sale.forEach((lr) => s.rental_manager.forEach((mg) => folders.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + res + (lr ? "" : "_loan_kept") + "_" + mg))))))));
+      s.family_loan_repaid_at_sale.forEach((lr) => s.rental_manager.forEach((mg) => s.personal_use_plan.forEach((pl) => {
+        buyRuns++;
+        folders.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + res + (lr ? "" : "_loan_kept") + "_" + mg + "_" + pl));
+      })))))));
+    // One rent case per distinct (horizon, residency state): scenarios.get_scenario_set's reference cases.
+    const rentRuns = s.horizon_years.length * s.residency_state.length;
+    const count = el("div", "stat-row");
+    [[String(buyRuns + rentRuns), "scenario runs this deck needs"], [buyRuns + " buy + " + rentRuns + " rent", "buy scenarios (one per sweep combination) + rent cases"]]
+      .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, v), el("small", null, l)); count.append(d); });
+    const sweepParts = [["horizon", s.horizon_years], ["price", s.purchase_price], ["state", s.residency_state], ["loan option", s.family_loan_repaid_at_sale],
+      ["manager", s.rental_manager], ["personal-use plan", s.personal_use_plan], ["alternative", s.alternatives]]
+      .map(([k, v]) => v.length + " " + k + (v.length === 1 ? "" : "s")).join(" × ");
     const maxH = Math.max(...s.horizon_years);
     // ΔW shape cost relative to the default grouping, for the longest horizon: ~ (pieces)^4, pieces ∝ months / grouping.
     const pieces = (g) => 2 * 8 * Math.ceil(maxH * 12 / g) + 2;
@@ -1912,7 +2020,10 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
      [maxH * 12 + " months", "model builds project to (longest horizon)"],
      [rel < 1.05 && rel > 0.95 ? "default" : (rel >= 1 ? "~" + Math.round(rel).toLocaleString() + "× slower" : "~" + (1 / rel).toFixed(0) + "× faster"), "ΔW shape cost vs yearly grouping"]]
       .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, v), el("small", null, l)); stats.append(d); });
-    box.append(stats, bandSketch(),
+    box.append(count,
+      el("p", "hint", "Run time grows with the number of buy scenarios: each takes about the same time (each rent case is quicker). " + sweepParts
+        + ". To shorten the run, untick values in section 1's sweeps."),
+      stats, bandSketch(),
       el("p", "hint", "Illustration only (a generic skewed distribution): the shaded area is the report band, the dashed lines the outer band."),
       pills,
       el("p", "hint", "Result folders this run will write under results/ (plus one rent_ref<id>_h<years>y_<state>/ per distinct rent case), next to summary.csv, summary.png and run_info.json:"),

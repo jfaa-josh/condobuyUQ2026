@@ -38,7 +38,7 @@ from condobuyuq2026.results import reference_results_dir, scenario_results_dir
 
 RUN_ROOT_FILES = ("summary.csv", "summary.png", "run_info.json")
 SWEPT_FIELDS = ("alternative", "horizon_years", "residency_state", "purchase_price", "family_loan_repaid_at_sale",
-                "rental_manager")
+                "rental_manager", "personal_use_plan")
 
 
 def scenario_folder(scenario: dict[str, Any]) -> Path:

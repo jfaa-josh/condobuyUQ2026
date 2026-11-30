@@ -37,8 +37,11 @@ import pandas as pd
 from scipy.stats import norm, poisson
 
 from condobuyuq2026.input_deck import (
+    DAYS_IN_MONTH,
+    MONTH_KEYS,
     get_closing_date,
     get_forecast_model_home_price,
+    get_growth_fit,
     get_outer_band,
     get_property_tax_inputs,
     get_report_quantiles,
@@ -47,6 +50,7 @@ from condobuyuq2026.input_deck import (
 )
 from condobuyuq2026.jurisdictions import load_tax_jurisdiction
 from condobuyuq2026.paths import model_fit_path
+from condobuyuq2026.rental_operations import expected_occupied_days_by_month, rented_nights_by_month
 from condobuyuq2026.utils.ou_fitting import load_fit, project_term_structure
 
 # Heating systems for carrying_costs.utilities.heating_type (2026-11-22). Hardcoded reference data, not
@@ -515,12 +519,154 @@ def compute_special_assessment(scenario: dict[str, Any], deck: dict[str, Any] | 
     }
 
 
-def _project_utilities_annual(horizon_years: int, deck: dict[str, Any] | None = None, statistic: str = "median") -> pd.Series:
-    """Annual utilities cost = sum of the 12 MONTHLY periods falling in that year (see
-    utils.prior_utils.bake_calendar_month_periods) -- a pure LOOKUP, no re-projection at scenario-run
-    time, same convention as _project_hoa_dues_annual."""
-    config = _load_carrying_cost_prior_fit("utilities")
-    periods = config["periods"]
+def bake_calendar_month_periods(
+    latent_fit: dict[str, float],
+    medians_by_month: dict[str, float],
+    ci: tuple[float, float],
+    horizon_months: int,
+    closing_month: int,
+    extra_log_variance: float = 0.0,
+) -> list[dict[str, Any]]:
+    """(Moved here from utils.prior_utils 2026-11-30 so scenarios can bake their own utilities periods.)
+    Bakes utilities' own 12-calendar-month costs into MONTHLY periods, one period per absolute
+    month 0..horizon_months (each 1 month wide, `known_value` always 0.0) -- the standardized periods
+    shape (see bake_annual_periods), at MONTHLY rather than annual granularity since utilities is the
+    one entry with real seasonal (month-to-month) structure to preserve.
+
+    CALENDAR ALIGNMENT (fixed 2026-11-22): absolute month h is calendar month
+    MONTH_KEYS[(closing_month - 1 + h) % 12] -- month 0 is the CLOSING month (scenario.closing_month,
+    TIMESTEP 0 for every month-indexed model), the same anchoring property tax already used (see
+    months_to_first_reassessment). Before this fix, month 0 was always treated as January, so e.g. an
+    October closing billed January's heating-season cost in October. medians_by_month must hold all
+    12 MONTH_KEYS.
+
+    Each absolute month is sampled from ITS calendar month's own independent OU trajectory (seeded at
+    that month's year-1 cost) at h = the END of the absolute month's own scenario YEAR (year*12) --
+    every month within a given year is evaluated at the SAME year-end horizon. extra_log_variance
+    defaults to 0.0: each month's current value is treated as KNOWN (it's calibrated from a single
+    real observed average bill), all uncertainty coming from the latent's own growth process.
+    """
+    z_hi = norm.ppf(ci[1])
+    month_projections = {
+        month: project_term_structure(
+            latent_fit,
+            p0=medians_by_month[month],
+            horizon_months=horizon_months,
+            ci=ci,
+            extra_log_variance=extra_log_variance,
+        )
+        for month in MONTH_KEYS
+    }
+    periods = []
+    for absolute_month in range(horizon_months):
+        month_name = MONTH_KEYS[(closing_month - 1 + absolute_month) % 12]
+        h = (absolute_month // 12 + 1) * 12
+        projection = month_projections[month_name]
+        median = projection.loc[h, "median"]
+        hi = projection.loc[h, "hi"]
+        sigma = float(np.log(hi / median) / z_hi) if hi > median else 0.0
+        periods.append(
+            {
+                "start_month": absolute_month,
+                "end_month": absolute_month + 1,
+                "calendar_month": month_name,
+                "known_value": 0.0,
+                "projected_value": float(median),
+                "growth_sigma": sigma,
+            }
+        )
+    return periods
+
+
+# ---------------------------------------------------------------------------------------------------
+# Utilities: daily costs -> each scenario's own periods (user, 2026-11-30)
+# ---------------------------------------------------------------------------------------------------
+#
+# The utilities MODEL (utils.prior_utils.build_utilities_prior_model) learns from HISTORY (the bills and the
+# occupancy they were run up under) and saves DAILY COSTS: per calendar month, the cost of one vacant and
+# one occupied day. Each scenario then PREDICTS: its own expected occupied days (rented nights + its
+# personal_use plan's days) x those costs, grown by the utilities latent. Exactly the same math as
+# apply_utilities, rearranged (cost_m = flat + add-ons + u x occ_m + k x (occ_m x hddO_m + vac_m x hddV_m)).
+
+
+def utilities_daily_costs(calibration: dict[str, Any], add_ons_monthly: float) -> dict[str, dict[str, float]]:
+    """{month: {"vacant", "occupied"}}: closing-date $ for one vacant / one occupied day, before growth.
+    The month's flat cost and add-ons are spread evenly over its days (so vacant x vacant days + occupied x
+    occupied days always adds back to the full month); heating uses the calibrated vacant/occupied HDD per
+    day; an occupied day also adds the per-occupied-day cost."""
+    k = calibration["cost_per_heating_degree_day"]
+    u = calibration["cost_per_occupied_day"]
+    out = {}
+    for month in MONTH_KEYS:
+        fixed_per_day = (calibration["flat_monthly"] + add_ons_monthly) / DAYS_IN_MONTH[month]
+        hdd = calibration["hdd_per_day"][month]
+        out[month] = {
+            "vacant": fixed_per_day + k * hdd["vacant"],
+            "occupied": fixed_per_day + u + k * hdd["occupied"],
+        }
+    return out
+
+
+def utilities_year1_from_daily_costs(
+    daily_costs: dict[str, dict[str, float]], occupied_days: dict[str, float]
+) -> dict[str, float]:
+    """{month: year-1 cost} = occupied days x occupied-day cost + vacant days x vacant-day cost."""
+    return {
+        month: occupied_days[month] * daily_costs[month]["occupied"]
+        + (DAYS_IN_MONTH[month] - occupied_days[month]) * daily_costs[month]["vacant"]
+        for month in MONTH_KEYS
+    }
+
+
+def utilities_forecast_readout(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> pd.DataFrame:
+    """FORECAST side of utilities for one scenario (its personal_use_plan): per calendar month, expected
+    rented nights, your personal days, occupied (sum, capped at the month) and vacant days, the saved daily
+    costs, and the year-1 cost before growth. Indexed by MONTH_KEYS."""
+    deck = deck if deck is not None else load_deck()
+    plan = scenario["personal_use_plan"]
+    daily = _load_carrying_cost_prior_fit("utilities")["daily_costs_by_calendar_month"]["by_month"]
+    occupied = expected_occupied_days_by_month(deck, plan)
+    rented = rented_nights_by_month(deck, "mean", plan=plan)
+    rows = {}
+    for month in MONTH_KEYS:
+        days = min(float(occupied[month]), float(DAYS_IN_MONTH[month]))
+        rows[month] = {
+            "rented_nights": rented[month],
+            "personal_days": occupied[month] - rented[month],
+            "occupied_days": days,
+            "vacant_days": DAYS_IN_MONTH[month] - days,
+            "vacant_day_cost": daily[month]["vacant"],
+            "occupied_day_cost": daily[month]["occupied"],
+        }
+    table = pd.DataFrame.from_dict(rows, orient="index")
+    costs = utilities_year1_from_daily_costs(daily, table["occupied_days"].to_dict())
+    table["year_1_cost"] = pd.Series(costs)
+    return table
+
+
+def utilities_scenario_periods(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """This scenario's MONTHLY utilities periods (the standardized periods shape, see
+    bake_calendar_month_periods): utilities_forecast_readout's year-1 costs, grown by the utilities latent,
+    over the scenario's horizon. What every per-scenario reader uses (_project_utilities_annual,
+    compute_total_carrying_costs_schedule, results' utilities plot, delta_w)."""
+    deck = deck if deck is not None else load_deck()
+    fit = _load_carrying_cost_prior_fit("utilities")
+    costs = utilities_forecast_readout(scenario, deck)["year_1_cost"].to_dict()
+    report_quantiles = get_report_quantiles(deck)
+    ci = (report_quantiles[0], report_quantiles[-1])
+    return bake_calendar_month_periods(
+        get_growth_fit(fit["latent"], deck), costs, ci, int(scenario["horizon_years"]) * 12,
+        get_closing_date(deck)["closing_month"],
+    )
+
+
+def _project_utilities_annual(
+    scenario: dict[str, Any], deck: dict[str, Any] | None = None, statistic: str = "median"
+) -> pd.Series:
+    """Annual utilities cost = sum of the 12 MONTHLY periods falling in that year, from this scenario's own
+    periods (utilities_scenario_periods: the saved daily costs x its personal_use plan's days, grown)."""
+    horizon_years = int(scenario["horizon_years"])
+    periods = utilities_scenario_periods(scenario, deck)
     totals = [
         sum(
             _period_value(period, statistic)
@@ -558,7 +704,7 @@ def compute_carrying_costs_schedule(
             "hoa_dues": _project_hoa_dues_annual(horizon_years, deck),
             "insurance": _project_carrying_cost_prior("insurance_annual", horizon_years, deck),
             "maintenance": _project_carrying_cost_prior("maintenance_annual", horizon_years, deck),
-            "utilities": _project_utilities_annual(horizon_years, deck),
+            "utilities": _project_utilities_annual(scenario, deck),
         }
     )
     schedule["total"] = schedule.sum(axis=1)
@@ -568,7 +714,7 @@ def compute_carrying_costs_schedule(
     schedule["hoa_dues_mean"] = _project_hoa_dues_annual(horizon_years, deck, "mean")
     schedule["insurance_mean"] = _project_carrying_cost_prior("insurance_annual", horizon_years, deck, "mean")
     schedule["maintenance_mean"] = _project_carrying_cost_prior("maintenance_annual", horizon_years, deck, "mean")
-    schedule["utilities_mean"] = _project_utilities_annual(horizon_years, deck, "mean")
+    schedule["utilities_mean"] = _project_utilities_annual(scenario, deck, "mean")
     schedule["total_mean"] = schedule[[f"{c}_mean" for c in ("property_tax", "hoa_dues", "insurance", "maintenance",
                                                              "utilities")]].sum(axis=1)
     return schedule
@@ -581,7 +727,8 @@ def compute_carrying_costs(scenario: dict[str, Any], deck: dict[str, Any] | None
     median folded into annual_schedule's own "property_tax" column), "total_carrying_costs"
     (annual_schedule's "total" column summed over the horizon), "special_assessment" (see
     compute_special_assessment -- kept as its own separate result, NOT part of annual_schedule or
-    total_carrying_costs)}."""
+    total_carrying_costs), "utilities_forecast" (utilities_forecast_readout: this scenario's year-1 occupied
+    vs vacant days and daily costs)}."""
     deck = deck if deck is not None else load_deck()
     property_tax_schedule = compute_property_tax_schedule(scenario, deck)
     annual_schedule = compute_carrying_costs_schedule(scenario, deck, property_tax_schedule)
@@ -590,6 +737,7 @@ def compute_carrying_costs(scenario: dict[str, Any], deck: dict[str, Any] | None
         "property_tax_schedule": property_tax_schedule,
         "total_carrying_costs": annual_schedule["total"].sum(),
         "special_assessment": compute_special_assessment(scenario, deck),
+        "utilities_forecast": utilities_forecast_readout(scenario, deck),
     }
 
 
@@ -637,7 +785,7 @@ def compute_total_carrying_costs_schedule(
         (_load_carrying_cost_prior_fit("hoa_dues_annual")["periods"], 1.0),
         (_load_carrying_cost_prior_fit("insurance_annual")["periods"], 1 / 12),
         (_load_carrying_cost_prior_fit("maintenance_annual")["periods"], 1 / 12),
-        (_load_carrying_cost_prior_fit("utilities")["periods"], 1.0),
+        (utilities_scenario_periods(scenario, deck), 1.0),
     ]
 
     medians, los, his, los_outer, his_outer = [], [], [], [], []

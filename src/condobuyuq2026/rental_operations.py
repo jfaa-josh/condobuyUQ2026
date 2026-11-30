@@ -65,9 +65,10 @@ def load_history_occupied_days() -> dict[str, Any] | None:
         return json.load(f).get("history_occupied_days_by_month")
 
 
-def rentable_nights_by_month(deck: dict[str, Any] | None = None) -> dict[str, float]:
-    """Nights YOU leave available to rent per calendar month: days in month - personal_use days."""
-    personal = get_personal_use_days_by_month(deck)
+def rentable_nights_by_month(deck: dict[str, Any] | None = None, plan: str | None = None) -> dict[str, float]:
+    """Nights YOU leave available to rent per calendar month: days in month - personal_use days, under
+    personal_use.plans' `plan` (a scenario's personal_use_plan; None -> the first listed plan)."""
+    personal = get_personal_use_days_by_month(deck, plan)
     return {m: DAYS_IN_MONTH[m] - personal[m] for m in MONTH_KEYS}
 
 
@@ -90,16 +91,17 @@ def capped_lognormal_moments(median: float, sigma_log: float, cap: float) -> tup
 
 
 def rented_nights_by_month(
-    deck: dict[str, Any] | None = None, statistic: str = "mean", fit: dict[str, Any] | None = None
+    deck: dict[str, Any] | None = None, statistic: str = "mean", fit: dict[str, Any] | None = None,
+    plan: str | None = None,
 ) -> dict[str, float]:
-    """Rented nights per calendar month for YEAR 1 (no growth applies to nights), under this deck's
-    personal use. statistic: "mean" (capped expectation -- for anything LINEAR in nights, e.g.
+    """Rented nights per calendar month for YEAR 1 (no growth applies to nights), under personal_use plan
+    `plan` (None -> the first listed plan). statistic: "mean" (capped expectation -- for anything LINEAR in nights, e.g.
     utilities) or "median" (min(median, cap) -- for threshold rules, e.g. tax classification).
     Uses the PREDICTIVE lognormal (year-to-year + persistent spread, centered so that before the cap
     its mean is the sources' plain average) -- the same one compute_rental_operations uses."""
     deck = deck if deck is not None else load_deck()
     fit = fit if fit is not None else load_rental_priors()
-    rentable = rentable_nights_by_month(deck)
+    rentable = rentable_nights_by_month(deck, plan)
     nights = {}
     for m in MONTH_KEYS:
         month_fit = fit["occupancy"][m]
@@ -113,12 +115,13 @@ def rented_nights_by_month(
     return nights
 
 
-def expected_occupied_days_by_month(deck: dict[str, Any] | None = None) -> dict[str, float]:
+def expected_occupied_days_by_month(deck: dict[str, Any] | None = None, plan: str | None = None) -> dict[str, float]:
     """EXPECTED occupied days per calendar month = expected (capped) rented nights + your personal-use
-    days. Utilities' forward occupancy (linear in occupied days, so the mean is the right statistic)."""
+    days, under personal_use plan `plan` (None -> the first listed plan). Utilities' forward occupancy
+    (linear in occupied days, so the mean is the right statistic)."""
     deck = deck if deck is not None else load_deck()
-    personal = get_personal_use_days_by_month(deck)
-    rented = rented_nights_by_month(deck, "mean")
+    personal = get_personal_use_days_by_month(deck, plan)
+    rented = rented_nights_by_month(deck, "mean", plan=plan)
     return {m: rented[m] + personal[m] for m in MONTH_KEYS}
 
 
@@ -192,13 +195,14 @@ def compute_rental_operations(scenario: dict[str, Any], deck: dict[str, Any] | N
         channel_commissions_mean, mgmt_fee_mean, net_mean and net_* bands;
       "horizon": {"gross_mean", "gross_sd", "net_mean", gross_*/net_* bands};
       "fees": {"manager", "channel_commission_fraction", "mgmt_fee_fraction", "keep_fraction"} (the scenario's
-        rental_manager, see input_deck.get_rental_manager; scenario needs "horizon_years" and "rental_manager");
+        rental_manager, see input_deck.get_rental_manager); "personal_use_plan" (the plan whose nights you keep
+        for yourself). scenario needs "horizon_years", "rental_manager" and "personal_use_plan";
       "ci", "outer_ci"; "terms" (the log-space structure, for the ΔW stage -- see the comment at the return)."""
     deck = deck if deck is not None else load_deck()
     inputs = get_rental_operations_inputs(deck)
     manager = get_rental_manager(scenario, deck)
     priors = load_rental_priors()
-    rentable = rentable_nights_by_month(deck)
+    rentable = rentable_nights_by_month(deck, scenario["personal_use_plan"])
     closing_month = get_closing_date(deck)["closing_month"]
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])

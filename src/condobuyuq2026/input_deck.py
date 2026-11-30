@@ -81,14 +81,15 @@ def _expect_kind(entry: dict[str, Any], expected: str, where: str) -> None:
 def get_scenarios(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Expands `scenario`'s sweeps -- alternatives x horizon_years x residency_state x
     purchase_price x family_loan_repaid_at_sale (bool) x rental_manager (a name from
-    rental_operations.managers), see the deck's "SWEEPS ARE DELIBERATELY MINIMAL" note -- into the full
+    rental_operations.managers) x personal_use_plan (a name from personal_use.plans), see the deck's "SWEEPS ARE DELIBERATELY MINIMAL" note -- into the full
     cartesian product of scenarios to run. Each returned dict also carries scenario's fixed
     (`kind: constant`) fields (reference, property_state, closing_month, closing_year) alongside
     that combination's swept values, e.g.:
 
         {"reference": "rent", "alternative": "buy", "horizon_years": 1, "residency_state": "FL",
          "property_state": "CO", "purchase_price": 375000, "family_loan_repaid_at_sale": True,
-         "rental_manager": "company_b", "closing_month": 10, "closing_year": 2026}
+         "rental_manager": "company_b", "personal_use_plan": "ski_and_summer", "closing_month": 10,
+         "closing_year": 2026}
 
     closing_month/closing_year are TIMESTEP 0 for month-indexed models (see
     carrying_costs.project_market_value_schedule) -- not swept, a single fixed reference point for
@@ -117,6 +118,15 @@ def get_scenarios(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         )
     if len(set(manager_values)) != len(manager_values):
         raise ValueError(f"scenario.rental_manager lists a name twice: {manager_values!r}")
+    plan_values = _sweep(scenario["personal_use_plan"])
+    plan_names = [p["name"] for p in get_personal_use_plans(deck)]
+    if not plan_values or any(v not in plan_names for v in plan_values):
+        raise ValueError(
+            f"scenario.personal_use_plan must list names from personal_use.plans ({', '.join(plan_names)}), "
+            f"got {plan_values!r}"
+        )
+    if len(set(plan_values)) != len(plan_values):
+        raise ValueError(f"scenario.personal_use_plan lists a name twice: {plan_values!r}")
 
     scenarios = []
     for alternative in _sweep(scenario["alternatives"]):
@@ -125,20 +135,22 @@ def get_scenarios(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
                 for purchase_price in _sweep(scenario["purchase_price"]):
                     for family_loan_repaid_at_sale in loan_repaid_values:
                         for rental_manager in manager_values:
-                            scenarios.append(
-                                {
-                                    "reference": reference,
-                                    "alternative": alternative,
-                                    "horizon_years": horizon_years,
-                                    "residency_state": residency_state,
-                                    "property_state": property_state,
-                                    "purchase_price": purchase_price,
-                                    "family_loan_repaid_at_sale": family_loan_repaid_at_sale,
-                                    "rental_manager": rental_manager,
-                                    "closing_month": closing_month,
-                                    "closing_year": closing_year,
-                                }
-                            )
+                            for personal_use_plan in plan_values:
+                                scenarios.append(
+                                    {
+                                        "reference": reference,
+                                        "alternative": alternative,
+                                        "horizon_years": horizon_years,
+                                        "residency_state": residency_state,
+                                        "property_state": property_state,
+                                        "purchase_price": purchase_price,
+                                        "family_loan_repaid_at_sale": family_loan_repaid_at_sale,
+                                        "rental_manager": rental_manager,
+                                        "personal_use_plan": personal_use_plan,
+                                        "closing_month": closing_month,
+                                        "closing_year": closing_year,
+                                    }
+                                )
     return scenarios
 
 
@@ -358,29 +370,62 @@ def get_rental_operations_sources(deck: dict[str, Any] | None = None) -> list[di
     return sources
 
 
-def get_personal_use_days_by_month(deck: dict[str, Any] | None = None) -> dict[str, float]:
-    """personal_use.personal_use_days_by_month as {month: days}, each checked to fit in its month
-    (no leap-day February)."""
+def get_personal_use_plans(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Validates `personal_use.plans` (the named personal-use options; scenario.personal_use_plan sweeps over
+    their names, user 2026-11-30). Returns a list of {"name", "personal_use_days_by_month" ({month: days},
+    each 0..days in that month, no leap-day February)}. Names: lowercase letters, digits and _ (they go into
+    results folder names). The FIRST plan is the default for deck-wide figures that need one occupancy (the
+    rental fit report, the manager comparison, utilities' `deck` calibration choice)."""
     deck = deck if deck is not None else load_deck()
-    days_by_month = _constant(deck["personal_use"]["personal_use_days_by_month"])
-    result = {}
-    for month in MONTH_KEYS:
-        days = days_by_month[month]
-        if not _is_number(days) or not 0 <= days <= DAYS_IN_MONTH[month]:
-            raise ValueError(f"personal_use.personal_use_days_by_month.{month}: must be 0..{DAYS_IN_MONTH[month]}, got {days!r}")
-        result[month] = float(days)
-    return result
+    raw_plans = deck["personal_use"].get("plans")
+    if not isinstance(raw_plans, list) or not raw_plans:
+        raise ValueError("personal_use.plans: must be a non-empty list (see its deck comment)")
+    plans, seen = [], set()
+    for index, raw in enumerate(raw_plans):
+        where = f"personal_use.plans[{index}]"
+        name = raw.get("name") if isinstance(raw, dict) else None
+        if not isinstance(name, str) or not name or not set(name) <= _MANAGER_NAME_CHARS:
+            raise ValueError(f"{where}.name: lowercase letters, digits and _ only (used in folder names), got {name!r}")
+        if name in seen:
+            raise ValueError(f"{where}.name: {name!r} is listed twice")
+        seen.add(name)
+        where = f"personal_use.plans[{index}] ({name})"
+        days_by_month = raw.get("personal_use_days_by_month")
+        if not isinstance(days_by_month, dict) or set(days_by_month) != set(MONTH_KEYS):
+            raise ValueError(f"{where}.personal_use_days_by_month: must give all 12 months ({', '.join(MONTH_KEYS)})")
+        days = {}
+        for month in MONTH_KEYS:
+            value = days_by_month[month]
+            if not _is_number(value) or not 0 <= value <= DAYS_IN_MONTH[month]:
+                raise ValueError(
+                    f"{where}.personal_use_days_by_month.{month}: must be 0..{DAYS_IN_MONTH[month]}, got {value!r}"
+                )
+            days[month] = float(value)
+        plans.append({"name": name, "personal_use_days_by_month": days})
+    return plans
 
 
-def get_annual_personal_days(deck: dict[str, Any] | None = None) -> float:
-    """Sums personal_use.personal_use_days_by_month (`kind: constant`, a plain {month: days} dict)
-    into an annual personal-use-days figure. Used only for occupancy/tax classification (see
-    classification.get_tax_use_class)."""
-    return sum(get_personal_use_days_by_month(deck).values())
+def get_personal_use_days_by_month(deck: dict[str, Any] | None = None, plan: str | None = None) -> dict[str, float]:
+    """{month: days} YOU stay in the unit under personal_use.plans' `plan` (a scenario's personal_use_plan);
+    plan=None -> the FIRST listed plan (deck-wide figures, see get_personal_use_plans)."""
+    plans = get_personal_use_plans(deck)
+    if plan is None:
+        return plans[0]["personal_use_days_by_month"]
+    by_name = {p["name"]: p for p in plans}
+    if plan not in by_name:
+        raise ValueError(f"personal_use_plan {plan!r} isn't in personal_use.plans ({', '.join(by_name)})")
+    return by_name[plan]["personal_use_days_by_month"]
 
 
-def get_personal_use_inputs(deck: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Unwraps and validates section 8 (`personal_use`). Returns:
+def get_annual_personal_days(deck: dict[str, Any] | None = None, plan: str | None = None) -> float:
+    """That plan's personal days summed over the year (see get_personal_use_days_by_month). Used for
+    occupancy/tax classification (classification.get_tax_use_class)."""
+    return sum(get_personal_use_days_by_month(deck, plan).values())
+
+
+def get_personal_use_inputs(deck: dict[str, Any] | None = None, plan: str | None = None) -> dict[str, Any]:
+    """Unwraps and validates section 8 (`personal_use`) for one plan (None -> the first). Returns:
+      plan: the plan's name;
       personal_use_days_by_month: {month: days} (see get_personal_use_days_by_month);
       alternate_lodging_cost_by_month: {month: USD >= 0}, today's (closing-date) dollars, charged IN
         FULL every month as entered -- no proration by personal days or bookings (user decision,
@@ -389,8 +434,10 @@ def get_personal_use_inputs(deck: dict[str, Any] | None = None) -> dict[str, Any
         get_growth_fit)."""
     deck = deck if deck is not None else load_deck()
     personal_use = deck["personal_use"]
+    plan = plan if plan is not None else get_personal_use_plans(deck)[0]["name"]
     return {
-        "personal_use_days_by_month": get_personal_use_days_by_month(deck),
+        "plan": plan,
+        "personal_use_days_by_month": get_personal_use_days_by_month(deck, plan),
         "alternate_lodging_cost_by_month": _monthly_costs(
             personal_use["alternate_lodging_cost_by_month"], "personal_use.alternate_lodging_cost_by_month"
         ),

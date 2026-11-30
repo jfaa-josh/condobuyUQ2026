@@ -47,9 +47,12 @@ from scipy.optimize import brentq
 from scipy.stats import norm
 
 from condobuyuq2026.carrying_costs import (
+    bake_calendar_month_periods,
     carrying_cost_prior_path,
     resolve_heating_type,
     special_assessment_count_probabilities,
+    utilities_daily_costs,
+    utilities_year1_from_daily_costs,
 )
 from condobuyuq2026.input_deck import (
     DAYS_IN_MONTH,
@@ -83,6 +86,7 @@ from condobuyuq2026.plotting.forecast_plots import (
     plot_utilities_year1_breakdown,
 )
 from condobuyuq2026.raw_data import load_monthly_series
+from condobuyuq2026.input_deck import get_personal_use_plans
 from condobuyuq2026.rental_operations import expected_occupied_days_by_month, load_history_occupied_days
 from condobuyuq2026.utils.rental_prior_utils import cpi_restatement_factors
 from condobuyuq2026.utils.manual_utils import model_fit_path, model_plots_dir
@@ -820,63 +824,6 @@ def build_special_assessment_prior_model(deck: dict[str, Any] | None = None, hor
     return {"fit_path": fit_path, "plot_path": plot_path}
 
 
-def bake_calendar_month_periods(
-    latent_fit: dict[str, float],
-    medians_by_month: dict[str, float],
-    ci: tuple[float, float],
-    horizon_months: int,
-    closing_month: int,
-    extra_log_variance: float = 0.0,
-) -> list[dict[str, Any]]:
-    """Bakes utilities' own 12-calendar-month costs into MONTHLY periods, one period per absolute
-    month 0..horizon_months (each 1 month wide, `known_value` always 0.0) -- the standardized periods
-    shape (see bake_annual_periods), at MONTHLY rather than annual granularity since utilities is the
-    one entry with real seasonal (month-to-month) structure to preserve.
-
-    CALENDAR ALIGNMENT (fixed 2026-11-22): absolute month h is calendar month
-    MONTH_KEYS[(closing_month - 1 + h) % 12] -- month 0 is the CLOSING month (scenario.closing_month,
-    TIMESTEP 0 for every month-indexed model), the same anchoring property tax already used (see
-    months_to_first_reassessment). Before this fix, month 0 was always treated as January, so e.g. an
-    October closing billed January's heating-season cost in October. medians_by_month must hold all
-    12 MONTH_KEYS.
-
-    Each absolute month is sampled from ITS calendar month's own independent OU trajectory (seeded at
-    that month's year-1 cost) at h = the END of the absolute month's own scenario YEAR (year*12) --
-    every month within a given year is evaluated at the SAME year-end horizon. extra_log_variance
-    defaults to 0.0: each month's current value is treated as KNOWN (it's calibrated from a single
-    real observed average bill), all uncertainty coming from the latent's own growth process.
-    """
-    z_hi = norm.ppf(ci[1])
-    month_projections = {
-        month: project_term_structure(
-            latent_fit,
-            p0=medians_by_month[month],
-            horizon_months=horizon_months,
-            ci=ci,
-            extra_log_variance=extra_log_variance,
-        )
-        for month in MONTH_KEYS
-    }
-    periods = []
-    for absolute_month in range(horizon_months):
-        month_name = MONTH_KEYS[(closing_month - 1 + absolute_month) % 12]
-        h = (absolute_month // 12 + 1) * 12
-        projection = month_projections[month_name]
-        median = projection.loc[h, "median"]
-        hi = projection.loc[h, "hi"]
-        sigma = float(np.log(hi / median) / z_hi) if hi > median else 0.0
-        periods.append(
-            {
-                "start_month": absolute_month,
-                "end_month": absolute_month + 1,
-                "calendar_month": month_name,
-                "known_value": 0.0,
-                "projected_value": float(median),
-                "growth_sigma": sigma,
-            }
-        )
-    return periods
-
 
 def load_temperature_seasonal_data(filename: str) -> dict[str, float]:
     """Loads data/manual/<filename> (columns "month","avg_temp_f" -- see that file's own README
@@ -1196,22 +1143,30 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
     actually drives each part of the bill (nothing, occupied days, or occupied days x cold), so a
     different occupancy -- or, later, an uncertain one -- moves the right part of the bill.
 
-    1. Calibrate (calibrate_utilities) against calibration_occupied_days_by_month ("deck" = this deck's
-       own expected occupancy, see rental_operations.expected_occupied_days_by_month), capped at days in
-       month (cap_occupied_days). This includes the GAINS OFFSET (calibrate_gains_offset), which sets
+    HISTORY vs FORECAST (user, 2026-11-30): step 1 LEARNS what things cost from the bills and the occupancy
+    they were run up under; steps 3-4 PREDICT. The model's output is DAILY COSTS (step 3); each scenario
+    multiplies them by its own predicted occupied/vacant days (carrying_costs.utilities_scenario_periods), so
+    a personal_use plan sweep moves utilities without refitting.
+
+    1. Calibrate (calibrate_utilities) against calibration_occupied_days_by_month ("history" = the previous
+       owner's rented + owner nights; a hand-entered map; or "deck" = the FALLBACK when there's no record of
+       past occupancy: this deck's own expected occupancy under the FIRST personal_use plan, see
+       rental_operations.expected_occupied_days_by_month), capped at days in month (cap_occupied_days). This includes the GAINS OFFSET (calibrate_gains_offset), which sets
        the occupied/vacant balance points below the thermostat setpoints.
     2. SELF-CHECK: applying the calibration to its own occupancy, without add-ons, must reproduce
        12 x the observed average bill exactly. Raised as an explicit AssertionError (not `assert`, which
        `python -O` strips) -- it guards the calibration algebra, not user input.
-    3. Apply (apply_utilities) to this deck's expected occupancy, with add-ons -> 12 calendar-month
-       year-1 costs.
-    4. Grow each calendar month via `latent` (bake_calendar_month_periods, anchored to
-       scenario.closing_month).
+    3. DAILY COSTS (carrying_costs.utilities_daily_costs): per calendar month, the cost of one VACANT day
+       and one OCCUPIED day (flat + add-ons spread over the month's days, plus heating at the vacant/occupied
+       degree-days; occupied also adds the per-occupied-day cost). Self-check: daily costs x the first plan's
+       days must equal apply_utilities' year-1 table.
+    4. For the model plots only: year 1 and its growth (bake_calendar_month_periods, anchored to
+       scenario.closing_month) under the FIRST personal_use plan.
 
     fit.json: the validated config, the resolved heating type, the calibration (incl. the calibrated
-    gains offsets, balance points and monthly HDD/day), the year-1 calendar-month table, any cap
-    warnings, closing_month, and the MONTHLY `periods` carrying_costs._project_utilities_annual sums
-    (the only field read back). Plots: model.png (the monthly periods, as before) and seasonal_shape.png
+    gains offsets, balance points and monthly HDD/day), "history_readout" (per month: occupied vs vacant
+    days the bills were run up under), "daily_costs_by_calendar_month" (what scenarios read back), the
+    first plan's year-1 table and `periods_first_plan` (model.png only), warnings, closing_month. Plots: model.png (the monthly periods, as before) and seasonal_shape.png
     (plotting.forecast_plots.plot_utilities_year1_breakdown: year-1 stacked categories over occupied
     days and HDD, captioned with the calibrated balance points).
 
@@ -1228,12 +1183,14 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
     heating = resolve_heating_type(config["heating_type"], config["heating_share"], config["components"])
     temperatures = load_temperature_seasonal_data(config["seasonal_data_source"])
 
-    deck_days, deck_warnings = cap_occupied_days(expected_occupied_days_by_month(deck))
+    first_plan = get_personal_use_plans(deck)[0]["name"]
+    deck_days, deck_warnings = cap_occupied_days(expected_occupied_days_by_month(deck, first_plan))
     calibration_warnings: list[str]
     calibration_choice = config["calibration_occupied_days_by_month"]
     if calibration_choice == UTILITIES_CALIBRATION_OCCUPANCY_FROM_DECK:
         calibration_days, calibration_warnings = deck_days, []
-        calibration_source = "deck occupancy (assumes the previous owner used the unit like you will)"
+        calibration_source = (f"deck occupancy under personal_use plan '{first_plan}' (assumes the previous owner "
+                              "used the unit like you will)")
     elif calibration_choice == UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY:
         history = load_history_occupied_days()
         if history is None:
@@ -1259,6 +1216,15 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
 
     year_1 = apply_utilities(calibration, deck_days, config["additional_flat_monthly"])
     monthly_costs = year_1["total"].to_dict()
+    add_ons_monthly = float(sum(a["amount_usd"] for a in config["additional_flat_monthly"]))
+    daily_costs = utilities_daily_costs(calibration, add_ons_monthly)
+    from_daily = utilities_year1_from_daily_costs(daily_costs, deck_days)
+    if not all(math.isclose(from_daily[m], monthly_costs[m], rel_tol=1e-9, abs_tol=1e-9) for m in MONTH_KEYS):
+        raise AssertionError("utilities daily-cost self-check failed: daily costs x days != apply_utilities' year 1")
+    history_readout = {
+        m: {"occupied_days": calibration_days[m], "vacant_days": DAYS_IN_MONTH[m] - calibration_days[m]}
+        for m in MONTH_KEYS
+    }
 
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
@@ -1270,6 +1236,8 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
         "calibration": calibration,
         "calibration_source": calibration_source,
         "calibration_occupied_days": calibration_days,
+        "daily_costs": daily_costs,
+        "first_plan": first_plan,
         "year_1_total_excluding_add_ons": year_1_excluding_add_ons,
         "year_1_add_ons_total": float(year_1["add_ons"].sum()),
         "bills": combined_bills,
@@ -1289,9 +1257,23 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
                 "heating": heating,
                 "calibration": calibration,
                 "calibration_occupied_days": calibration_days,
+                "history_readout": {
+                    "what": "HISTORY (learning costs): the occupancy the bills were run up under -- "
+                    + calibration_source,
+                    "by_calendar_month": history_readout,
+                },
+                "daily_costs_by_calendar_month": {
+                    "what": "Closing-date $ per day, before growth: one vacant day / one occupied day (flat + "
+                    "add-ons spread over the month's days, plus heating; occupied adds the per-occupied-day "
+                    "cost). Each scenario multiplies these by its own predicted days "
+                    "(carrying_costs.utilities_scenario_periods) and grows them by `latent`.",
+                    "add_ons_monthly": add_ons_monthly,
+                    "by_month": daily_costs,
+                },
+                "first_plan": first_plan,
                 "year_1_by_calendar_month": year_1.to_dict(orient="index"),
                 "warnings": report["warnings"],
-                "periods": periods,
+                "periods_first_plan": periods,
             },
             f,
             indent=2,
@@ -1305,7 +1287,8 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
         horizon_months,
         title=(
             f"Utilities (Monthly) — Uninformed Carrying-Cost Prior ({int(ci[0] * 100)}-{int(ci[1] * 100)}% Band)\n"
-            f"Month 0 = closing month ({MONTH_KEYS[closing_month - 1].capitalize()})"
+            f"Month 0 = closing month ({MONTH_KEYS[closing_month - 1].capitalize()}); personal-use plan "
+            f"'{first_plan}' (scenarios use their own)"
         ),
         save_path=plot_path,
         ylabel="USD/month",
@@ -1316,7 +1299,7 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
     plot_utilities_year1_breakdown(
         year_1,
         title=(
-            f"Utilities — Year-1 Monthly Cost by Category (before growth)\n"
+            f"Utilities — Year-1 Monthly Cost by Category (before growth), personal-use plan '{first_plan}'\n"
             f"Heating: {heating['name']}; observed average \\${config['average_monthly_cost']:,.0f}/month "
             f"({combined_bills['included_count']} bill entr{'y' if combined_bills['included_count'] == 1 else 'ies'}, "
             "closing-date \\$)"
