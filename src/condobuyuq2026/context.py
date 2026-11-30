@@ -6,7 +6,8 @@ can point at any workspace (see workspace.Workspace).
 
     ctx = RunContext.from_deck_file()            # input_deck.yaml + the default workspace
     ctx.deck                                     # the raw deck dict (validated by input_deck's getters)
-    ctx.workspace.model_fit_path("...")          # where produced/saved files live
+    ctx.workspace                                # where produced/saved files live
+    ctx.require_run()                            # the run in the run database (models, results, plot data)
 """
 
 from __future__ import annotations
@@ -16,17 +17,27 @@ from pathlib import Path
 from typing import Any
 
 from condobuyuq2026.input_deck import DECK_PATH, load_deck
+from condobuyuq2026.store import RunHandle
 from condobuyuq2026.workspace import Workspace
 
 
 @dataclass(frozen=True)
 class RunContext:
     """The inputs (the deck dict) and the workspace for one run. `deck_path` is where the deck was loaded from
-    (None for a deck built in memory) -- recorded in the run manifest."""
+    (None for a deck built in memory) -- recorded in the run manifest. `run` is the run's handle in the run
+    database (store.RunHandle): builders save models and plot data through it, stages read models back and save
+    their results. Attach one with `dataclasses.replace(ctx, run=store.start_run(...))`."""
 
     deck: dict[str, Any]
     workspace: Workspace
     deck_path: Path | None = None
+    run: RunHandle | None = None
+
+    def require_run(self) -> RunHandle:
+        """The run handle; raises if this context isn't attached to a run."""
+        if self.run is None:
+            raise RuntimeError("this RunContext has no run attached (see RunContext.run)")
+        return self.run
 
     @classmethod
     def from_deck_file(cls, path: Path = DECK_PATH, workspace: Workspace | None = None) -> RunContext:

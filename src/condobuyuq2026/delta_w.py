@@ -857,9 +857,20 @@ def _special_assessment_overlay(scenario: dict[str, Any], cf: CornishFisher, mea
     }
 
 
+def cornish_fisher_for(delta_w: dict[str, Any]) -> CornishFisher:
+    """compute_delta_w's CornishFisher, rebuilt from the saved moments (mean, sd, skewness, excess_kurtosis) and
+    solver settings -- the same object, for results read back from the run database (which store numbers, not
+    objects)."""
+    solver = delta_w["solver"]
+    return CornishFisher(delta_w["mean"], delta_w["sd"], delta_w["skewness"], delta_w["excess_kurtosis"],
+                         solver["cornish_fisher_z_range"], solver["cornish_fisher_grid_points"],
+                         solver["cornish_fisher_check_z"])
+
+
 def delta_w_cdf(delta_w: dict[str, Any], x: np.ndarray, with_overlay: bool = False) -> np.ndarray:
-    """P(ΔW <= x) (or ΔW_total with the special-assessment overlay) -- for plots and later stages."""
-    cf: CornishFisher = delta_w["cornish_fisher"]
+    """P(ΔW <= x) (or ΔW_total with the special-assessment overlay) -- for plots and later stages. Uses the result's
+    CornishFisher object when present, else rebuilds it (cornish_fisher_for)."""
+    cf: CornishFisher = delta_w.get("cornish_fisher") or cornish_fisher_for(delta_w)
     overlay = delta_w["overlay"]
     if not with_overlay or not overlay["enabled"]:
         return cf.cdf(x)

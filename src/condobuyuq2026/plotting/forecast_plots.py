@@ -279,8 +279,8 @@ def plot_market_value_correction_diagnostic(
     title: str,
     save_path: Path,
 ) -> Path:
-    """MODEL-DIAGNOSTIC ONLY (workspace/models/carrying_cost_priors/informed/market_value/plots/ -- never a
-    scenario's own workspace/results/ plot): two panels side by side, sharing a y-axis, so the effect of
+    """MODEL-DIAGNOSTIC ONLY (plot type market_value_correction, owner model:...market_value -- never a
+    scenario plot): two panels side by side, sharing a y-axis, so the effect of
     fit_market_value_calibration's own slope+intercept line is visible directly in dollar terms and
     over time, not just as a scatter of the two fitting points (see plot_market_value_calibration).
 

@@ -15,7 +15,6 @@ min(median O, c).
 
 from __future__ import annotations
 
-import json
 import math
 from typing import Any
 
@@ -39,29 +38,20 @@ from condobuyuq2026.utils.ou_fitting import project_term_structure
 
 
 def load_rental_priors(ctx: RunContext) -> dict[str, Any]:
-    """Reads the saved priors written by utils.rental_prior_utils.build_rental_operations_prior_models
+    """Reads the priors utils.rental_prior_utils.build_rental_operations_prior_models saved in the run
     (called by run/main.py before anything else needs them). Returns {"occupancy": {month: fit},
     "adr": {month: fit}} -- the same per-month shape fit_rental_priors returns."""
     priors = {}
     for name in ("occupancy", "adr"):
-        path = ctx.workspace.model_fit_path(f"rental_operations_priors/{name}")
-        if not path.exists() or path.stat().st_size == 0:
-            raise FileNotFoundError(
-                f"rental_operations_priors/{name}/fit.json doesn't exist or is empty -- run "
-                "utils.rental_prior_utils.build_rental_operations_prior_models (run/main.py does this) first."
-            )
-        with path.open(encoding="utf-8") as f:
-            priors[name] = json.load(f)["months"]
+        priors[name] = ctx.require_run().load_model(f"rental_operations_priors/{name}")["months"]
     return priors
 
 
 def load_history_occupied_days(ctx: RunContext) -> dict[str, Any] | None:
-    """The previous owner's occupied days per calendar month, as saved in the occupancy fit.json by
+    """The previous owner's occupied days per calendar month, as saved in the occupancy prior by
     utils.rental_prior_utils.history_occupied_days_by_month ({"days", "sources"}, or None if no history
     source gives owner nights)."""
-    path = ctx.workspace.model_fit_path("rental_operations_priors/occupancy")
-    with path.open(encoding="utf-8") as f:
-        return json.load(f).get("history_occupied_days_by_month")
+    return ctx.require_run().load_model("rental_operations_priors/occupancy").get("history_occupied_days_by_month")
 
 
 def rentable_nights_by_month(ctx: RunContext, plan: str | None = None) -> dict[str, float]:

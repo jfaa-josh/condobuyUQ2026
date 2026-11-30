@@ -19,10 +19,12 @@ as part of routine testing.
 from datetime import datetime
 
 from condobuyuq2026.input_deck import get_build_horizon_months, get_outer_band, get_report_quantiles, load_deck
-from condobuyuq2026.plotting.forecast_plots import plot_monthly_rate, plot_term_structure
+from condobuyuq2026.context import RunContext
+from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_raw_csv, save_raw_csv, to_monthly_series
 from condobuyuq2026.utils.manual_utils import fetch_bls_series, filter_monthly
 from condobuyuq2026.utils.ou_fitting import fit_annual_ou, project_monthly_rate, project_term_structure, save_fit
+from condobuyuq2026.store import Store
 from condobuyuq2026.workspace import Workspace
 
 # =============================================================================
@@ -66,23 +68,24 @@ if __name__ == "__main__":
     report_quantiles = get_report_quantiles(DECK)
     projection_ci = (report_quantiles[0], report_quantiles[-1])
 
-    term_structure_path = WORKSPACE.model_plots_dir(MODEL_NAME) / "term_structure.png"
-    plot_term_structure(
-        cpi,
-        project_term_structure(fit, p0=cpi.iloc[-1], horizon_months=PROJECTION_HORIZON_MONTHS, ci=projection_ci),
-        project_term_structure(fit, p0=cpi.iloc[-1], horizon_months=PROJECTION_HORIZON_MONTHS, ci=OUTER_CI),
-        title=f"{MODEL_NAME} — fitted price-level projection ({int(projection_ci[0] * 100)}-{int(projection_ci[1] * 100)}% band)",
-        save_path=term_structure_path,
-        outer_band=OUTER_CI,
-    )
-    print(f"Saved term-structure plot to {term_structure_path}")
-
-    monthly_rate_path = WORKSPACE.model_plots_dir(MODEL_NAME) / "monthly_rate.png"
-    plot_monthly_rate(
-        project_monthly_rate(fit, horizon_months=PROJECTION_HORIZON_MONTHS, ci=projection_ci),
-        project_monthly_rate(fit, horizon_months=PROJECTION_HORIZON_MONTHS, ci=OUTER_CI),
-        title=f"{MODEL_NAME} — fitted monthly growth-rate projection ({int(projection_ci[0] * 100)}-{int(projection_ci[1] * 100)}% band)",
-        save_path=monthly_rate_path,
-        outer_band=OUTER_CI,
-    )
-    print(f"Saved monthly-rate plot to {monthly_rate_path}")
+    # The plots are saved as plot data in a "model_build" run of the run database (drawn on demand,
+    # plotting.registry.render_plot), like every other plot; the fit itself stays a file every run copies in.
+    with Store(WORKSPACE) as store:
+        ctx = RunContext(deck=DECK, workspace=WORKSPACE, run=store.start_run("model_build", label=MODEL_NAME))
+        save_plot(
+            ctx, "forecast_term_structure", f"model:{MODEL_NAME}",
+            cpi,
+            project_term_structure(fit, p0=cpi.iloc[-1], horizon_months=PROJECTION_HORIZON_MONTHS, ci=projection_ci),
+            project_term_structure(fit, p0=cpi.iloc[-1], horizon_months=PROJECTION_HORIZON_MONTHS, ci=OUTER_CI),
+            title=f"{MODEL_NAME} — fitted price-level projection ({int(projection_ci[0] * 100)}-{int(projection_ci[1] * 100)}% band)",
+            outer_band=OUTER_CI,
+        )
+        save_plot(
+            ctx, "forecast_monthly_rate", f"model:{MODEL_NAME}",
+            project_monthly_rate(fit, horizon_months=PROJECTION_HORIZON_MONTHS, ci=projection_ci),
+            project_monthly_rate(fit, horizon_months=PROJECTION_HORIZON_MONTHS, ci=OUTER_CI),
+            title=f"{MODEL_NAME} — fitted monthly growth-rate projection ({int(projection_ci[0] * 100)}-{int(projection_ci[1] * 100)}% band)",
+            outer_band=OUTER_CI,
+        )
+        ctx.require_run().finish("completed")
+        print(f"Saved the term-structure and monthly-rate plot data to run {ctx.require_run().run_id} in {store.path}")

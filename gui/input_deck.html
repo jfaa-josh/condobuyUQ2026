@@ -491,7 +491,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     },
     {
       n: 2, id: "forecast_models", title: "Forecast models",
-      intro: "The three founding processes. Each one is fitted from real data as an annualized growth rate on a monthly AR(1) path. These are ground truth: nothing else in the deck feeds back into them. Every run also checks each one against its own data: workspace/models/<model>/plots/fit_check.png (every training point over the fit's assumed distribution) and horizon_check.png (the projection vs what actually happened, at each horizon in use); the coverage tolerance is in section 13.",
+      intro: "The three founding processes. Each one is fitted from real data as an annualized growth rate on a monthly AR(1) path. These are ground truth: nothing else in the deck feeds back into them. Every run also checks each one against its own data: the forecast_fit_check plot (every training point over the fit's assumed distribution) and forecast_horizon_check (the projection vs what actually happened, at each horizon in use); the coverage tolerance is in section 13.",
       custom: renderForecastModels
     },
     {
@@ -700,7 +700,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     },
     {
       n: 13, id: "run", title: "Run",
-      intro: "How the run reports results and how precisely it computes them. Nothing here describes the condo or your finances: changing it never changes what is modeled, only how results are summarized and how finely the closed-form math is evaluated. Every run also writes workspace/results/summary.csv and summary.png (all scenarios side by side) and workspace/results/run_info.json (the run manifest: when it ran, the code version, the deck's fingerprint, data dates, every warning). Result folders the run didn't write are listed in a warning, never deleted. The model builds project as far as your longest horizon (section 1), so there's no horizon setting here.",
+      intro: "How the run reports results and how precisely it computes them. Nothing here describes the condo or your finances: changing it never changes what is modeled, only how results are summarized and how finely the closed-form math is evaluated. Every run saves everything to one database (workspace/condobuy.sqlite): its inputs (so it can be rerun exactly), the models it used, every result, the summary across scenarios, the run manifest (when it ran, the code version, the deck's fingerprint, data dates, every warning) and the data for every plot. Plots are drawn on demand from that data, never during a run; past runs stay in the database. The model builds project as far as your longest horizon (section 1), so there's no horizon setting here.",
       groups: [
         { title: "Reporting", fields: [
           { path: "run.report_quantiles", label: "Report quantiles", kind: "constant", type: "custom", render: quantileList, wide: true,
@@ -726,15 +726,15 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
           { path: "run.warning_thresholds.special_assessment_tail", label: "Special-assessment tail", kind: "constant", type: "percent", step: 0.5, max: 100,
             hint: "The special-assessment model folds the chance of more than k_max assessments into k_max (section 6). Above this chance, the run warns you to raise k_max." },
           { path: "run.warning_thresholds.forecast_band_coverage", label: "Forecast-model coverage tolerance", kind: "constant", type: "percent", step: 1, max: 100,
-            hint: "Every run checks each forecast model (section 2) against its own data: how often what actually happened fell inside the model's report band, for the training points and at each horizon in use (plots: workspace/models/<model>/plots/fit_check.png and horizon_check.png). It should match the band's width (80% for 10–90%). Off by more than this, the run warns." }
+            hint: "Every run checks each forecast model (section 2) against its own data: how often what actually happened fell inside the model's report band, for the training points and at each horizon in use (plots: forecast_fit_check and forecast_horizon_check). It should match the band's width (80% for 10–90%). Off by more than this, the run warns." }
         ]}
       ],
       preview: previewRun
     },
     { n: "R", id: "results", title: "Results", soon: true,
       eyebrow: "Not built yet · a later step, with connecting this page to the model",
-      desc: "Where the run's results will show: the buy-vs-rent headline (P(buy beats rent), with and without special assessments), ΔW's distribution and band, what drives its uncertainty, expected wealth buy vs rent, the difference fund, the cross-scenario summary, every stage's plots, and the run's warnings. Until then they are in workspace/results/ (see workspace/results/summary.png and workspace/results/run_info.json).",
-      keys: ["workspace/results/summary.csv", "workspace/results/summary.png", "workspace/results/run_info.json", "workspace/results/<scenario>/delta_w/", "workspace/results/<scenario>/…"] }
+      desc: "Where results will show: a visualization page (with connecting this page to the model). Pick any plot type the code can draw from a list, then pick the saved data for it (a run, a scenario, a model) from the run database, and the plot is drawn on demand. Until then, everything a run produces is in workspace/condobuy.sqlite: results, models, the summary, the run manifest and every plot's data.",
+      keys: ["workspace/condobuy.sqlite", "runs", "stage_results", "plots"] }
   ];
 
   // ---------------------------------------------------------------------------
@@ -976,7 +976,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     s.alternatives.forEach((a) => s.horizon_years.forEach((h) => s.purchase_price.forEach((p) => s.residency_state.forEach((r) => s.family_loan_repaid_at_sale.forEach((lr) => s.rental_manager.forEach((mg) => s.personal_use_plan.forEach((pl) => {
       ids.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + r + (lr ? "" : "_loan_kept") + "_" + mg + "_" + pl));
     })))))));
-    box.append(stats, el("p", "hint", "Scenario IDs (same naming as the workspace/results/ folders):"), ids);
+    box.append(stats, el("p", "hint", "Scenario IDs (the names results are stored under):"), ids);
   }
 
   function previewAcquisition(box) {
@@ -1646,7 +1646,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     box.append(stats,
       table([["Residence · loan class"], ["Price", 1], ["Horizon", 1], ["Selling costs", 1], ["Loan balance", 1], ["Family loan", 1], ["Equity before tax", 1]], rows),
       el("p", "hint", "At TODAY's price (no appreciation) and before the sale tax, to show the known deductions. The run grows the price by forecast_models.home_price, "
-        + "adds its uncertainty band, works out the sale tax at every price across it, and saves workspace/results/<scenario>/exit/sale_proceeds.png."));
+        + "adds its uncertainty band, works out the sale tax at every price across it, and saves the sale_proceeds plot data."));
   }
 
   // ---------------------------------------------------------------------------
@@ -1712,7 +1712,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       table([["Residence"], ["Interest rate", 1], ["Dividend rate", 1], ["Year-1 tax", 1], ["Sale-gain rate", 1]], rows),
       el("p", "hint", "Approximate: marginal rates at your current income (federal + 3.8% NIIT if it applies + your residence state; investment income isn't Colorado-source for a nonresident). "
         + "The run adds the market's price growth and its uncertainty (forecast_models.market), taxes each year's whole return with and without the portfolio, "
-        + "taxes the sale's gain on top of the final year (which can reach the 20% bracket), and saves workspace/results/rent_ref…/capital_markets/portfolio.png."));
+        + "taxes the sale's gain on top of the final year (which can reach the 20% bracket), and saves the portfolio plot data."));
   }
 
   // ---------------------------------------------------------------------------
@@ -1825,7 +1825,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       table([["Layer"], ["As of"], ["Adds"], ["Data file (src/condobuyuq2026/jurisdictions/data/)"], ["Source"]], layerRows),
       el("p", "hint", "Your household without the condo: taxable income ≈ " + usd.format(ti) + "; 2026 SALT cap at your income " + usd.format(salt) + ". Marginal rates the condo's income starts from:"),
       table([["Residence"], ["Federal", 1], ["Cap. gains", 1], ["3.8% NIIT"], ["Deduction"], [state.name + " 2026 → 2027+", 1], [state.name + " taxes"]], homeRows),
-      el("p", "hint", "Approximate: marginal rates at your current income only. The run computes each year's whole return with and without the condo (bracket jumps in a sale year included) and saves workspace/results/<scenario>/taxes/tax_effects_by_year.png."));
+      el("p", "hint", "Approximate: marginal rates at your current income only. The run computes each year's whole return with and without the condo (bracket jumps in a sale year included) and saves the tax_effects_by_year plot data."));
   }
 
   function previewCarrying(box) {
@@ -1995,7 +1995,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     const checks = runChecks();
     const pills = el("div", "ids");
     checks.forEach(([label, ok]) => pills.append(el("span", "pill " + (ok ? "ok" : "bad"), (ok ? "✓ " : "✗ ") + label)));
-    // Scenario folders the run writes (same names as results.scenario_results_dir / reference_results_dir).
+    // Scenario names results are stored under (same as results.scenario_label / reference_label).
     const folders = el("div", "ids");
     let buyRuns = 0;
     s.alternatives.forEach((a) => s.horizon_years.forEach((h) => s.residency_state.forEach((res) => s.purchase_price.forEach((p) =>
@@ -2026,7 +2026,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       stats, bandSketch(),
       el("p", "hint", "Illustration only (a generic skewed distribution): the shaded area is the report band, the dashed lines the outer band."),
       pills,
-      el("p", "hint", "Result folders this run will write under workspace/results/ (plus one rent_ref<id>_h<years>y_<state>/ per distinct rent case), next to summary.csv, summary.png and run_info.json:"),
+      el("p", "hint", "Scenarios this run will store results under (plus one rent_ref<id>_h<years>y_<state> per distinct rent case), all in workspace/condobuy.sqlite:"),
       folders);
   }
 

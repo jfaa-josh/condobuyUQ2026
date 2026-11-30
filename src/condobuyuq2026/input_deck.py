@@ -986,26 +986,36 @@ def get_build_horizon_months(deck: dict[str, Any]) -> int:
     return 12 * max(horizons)
 
 
-def _load_checked_fit(model_name: str, ctx: RunContext) -> dict[str, float]:
-    """Loads workspace/models/<model_name>/fit.json (see utils.ou_fitting.save_fit) and checks it's
-    well-formed enough to use as a process: the file exists and isn't empty, it has every key
-    fit_annual_ou produces, and phi_monthly is a valid AR(1) persistence (0 < phi < 1 -- outside
-    that range the fit isn't a proper mean-reverting process; see utils.ou_fitting.fit_annual_ou).
-    """
-    path = ctx.workspace.model_fit_path(model_name)
-    if not path.exists():
-        raise FileNotFoundError(
-            f"forecast_models references model {model_name!r}, but {path} doesn't exist -- run its "
-            "build script (e.g. run/manual/build_general_price_model.py, "
-            "run/manual/build_co_home_price_model.py, or run/manual/build_market_model.py) first."
-        )
-    if path.stat().st_size == 0:
-        raise ValueError(f"Fit file for model {model_name!r} at {path} is empty.")
+def snapshot_forecast_model_fits(ctx: RunContext) -> list[str]:
+    """Copies each forecast_models entry's founding fit -- <workspace>/models/<model_name>/fit.json, written by
+    its run/manual/build_*.py script (live API data) -- into the current run's model snapshot, so the run is
+    self-contained and every later read comes from the run. Returns the model names copied."""
+    names = []
+    for name in DERIVED_LATENT_COMPONENTS:
+        model_name = get_forecast_model_name(name, ctx.deck)
+        path = ctx.workspace.model_dir(model_name) / "fit.json"
+        if not path.exists() or path.stat().st_size == 0:
+            raise FileNotFoundError(
+                f"forecast_models.{name} names model {model_name!r}, but {path} doesn't exist or is empty -- run its "
+                "build script (run/manual/build_general_price_model.py, build_co_home_price_model.py or "
+                "build_market_model.py) first."
+            )
+        ctx.require_run().save_model(model_name, load_fit(path))
+        names.append(model_name)
+    return names
 
-    fit = load_fit(path)
+
+def _load_checked_fit(model_name: str, ctx: RunContext) -> dict[str, float]:
+    """Loads OU fit `model_name` from the current run's model snapshot (store.RunHandle.load_model: a founding
+    fit copied in at run start by snapshot_forecast_model_fits, or a derived latent built this run) and checks
+    it's well-formed enough to use as a process: it has every key fit_annual_ou produces, and phi_monthly is a
+    valid AR(1) persistence (0 < phi < 1 -- outside that range the fit isn't a proper mean-reverting process;
+    see utils.ou_fitting.fit_annual_ou).
+    """
+    fit = ctx.require_run().load_model(model_name)
     missing = _OU_FIT_KEYS - fit.keys()
     if missing:
-        raise ValueError(f"Fit file for model {model_name!r} at {path} is missing keys: {sorted(missing)}.")
+        raise ValueError(f"Fit for model {model_name!r} is missing keys: {sorted(missing)}.")
     if not (0 < fit["phi_monthly"] < 1):
         raise ValueError(
             f"Fit for model {model_name!r} has phi_monthly={fit['phi_monthly']!r}, outside (0, 1) -- "

@@ -1,11 +1,14 @@
 """The workspace: ONE root folder holding everything the code produces or the user saves, never tracked in git
 (user's git policy, 2026-11-30: track code, functionality and settings only).
 
-    <root>/inputs/files/   user-supplied input files the deck names (e.g. the assessor's market-value history and
-                           the temperature normals); they become session attachments once the inputs store exists
-    <root>/data/raw/       API-scraped raw data (run/manual/build_*.py)
-    <root>/models/         fitted model instances (fit.json + plots)
-    <root>/results/        scenario results, the run summary and run_info.json
+    <root>/inputs/files/     user-supplied input files the deck names (e.g. the assessor's market-value history and
+                             the temperature normals); they become session attachments once the inputs store exists
+    <root>/data/raw/         API-scraped raw data (run/manual/build_*.py)
+    <root>/models/           the founding forecast fits (<model_name>/fit.json, run/manual/build_*.py), which every
+                             run copies into its own model snapshot
+    <root>/condobuy.sqlite   the run database (store.Store): every run's inputs snapshot, models, results and plot
+                             data -- plots are drawn on demand, never during a run
+    <root>/cache/plots/      plots drawn on demand (plotting.registry.render_plot); disposable
 
 The root is configurable (a Docker volume later, a temporary folder for tests): `Workspace.default()` reads the
 CONDOBUY_WORKSPACE environment variable and falls back to `<repo>/workspace`. Code never builds these paths itself;
@@ -48,8 +51,14 @@ class Workspace:
         return self.root / "models"
 
     @property
-    def results_dir(self) -> Path:
-        return self.root / "results"
+    def db_path(self) -> Path:
+        """The run database (store.Store): everything runs produce -- results, model snapshots, plot data."""
+        return self.root / "condobuy.sqlite"
+
+    @property
+    def plot_cache_dir(self) -> Path:
+        """Where plots drawn on demand from the database are written (plotting.registry.render_plot); disposable."""
+        return self.root / "cache" / "plots"
 
     def input_file(self, filename: str) -> Path:
         """A user-supplied input file the deck names; raises clearly if it isn't there."""

@@ -1,7 +1,7 @@
 """Model-folder check plots for rental_operations' two priors (occupancy, ADR): the fitted per-month
 prior against every source's RAW values, so the fit can be eyeballed against the data it came from
-(user request, 2026-11-22). Scenario-independent (no horizon, no growth): workspace/results/ holds the per-
-scenario plots.
+(user request, 2026-11-22). Scenario-independent (no horizon, no growth): plot type rental_prior (owner
+model:...); the per-scenario rental plots are results.py's.
 
 Conventions match plotting.forecast_plots: shaded band = run.report_quantiles' outer pair, dashed C1
 lines = run.outer_band, median in C1. Sources take fixed colors in deck order (C0, C2, C3, ...; C1 is

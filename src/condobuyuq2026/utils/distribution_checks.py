@@ -3,16 +3,16 @@ model's assumed distribution describe the data it was fitted from? (User request
 offline on every run (run/main.py) from the saved fit and workspace/data/raw -- no live API calls. Diagnostics only:
 nothing downstream reads them except the run's warnings.
 
-Two plots per model, saved next to its other plots (workspace/models/<model_name>/plots/), plus the numbers
-(workspace/models/<model_name>/distribution_check.json):
+Two plots per model, saved as plot data in the run (owner model:<model_name>), plus the numbers
+(model distribution_check/<model_name> in the run):
 
-1. fit_check.png -- EVERY TRAINING POINT over the distribution the fit assumes for it. The fit
+1. forecast_fit_check -- EVERY TRAINING POINT over the distribution the fit assumes for it. The fit
    (utils.ou_fitting.fit_annual_ou) regresses each 12-month log growth a_(t+12) on the one a year earlier,
    a_(t+12) = alpha + beta x a_t + Gaussian residual (sd = the residual sd). So each point's assumed
    distribution is Normal(alpha + beta x a_t, resid_sd): drawn as a shaded band under the dots. Below: the
    standardized residuals as a histogram against the standard normal, and a QQ plot (straight line = Gaussian).
 
-2. horizon_check.png -- THE PROJECTION against history, one time panel per horizon in use (1 year plus every
+2. forecast_horizon_check -- THE PROJECTION against history, one time panel per horizon in use (1 year plus every
    scenario.horizon_years). From every historical month t with h years of data after it, the model's own
    projection (ou_fitting.project_term_structure, started from the growth rate observed at t, a_t) gives a
    median and bands for the change over the next h years; the line is what actually happened. Reported:
@@ -31,7 +31,6 @@ of these three plus a mostly unobserved own share).
 
 from __future__ import annotations
 
-import json
 import math
 from typing import Any, cast
 
@@ -49,7 +48,7 @@ from condobuyuq2026.input_deck import (
     get_report_band,
     get_warning_thresholds,
 )
-from condobuyuq2026.plotting.forecast_plots import plot_fit_check, plot_horizon_check
+from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_monthly_series
 from condobuyuq2026.utils.ou_fitting import project_term_structure
 
@@ -138,19 +137,16 @@ def build_forecast_model_check(name: str, ctx: RunContext) -> dict[str, Any]:
                             f"{numbers['report_coverage']:.0%} (tolerance +/-{tolerance:.0%}; actual/model spread "
                             f"{numbers['spread_ratio']:.2f})")
 
-    plots_dir = ctx.workspace.model_dir(model_name) / "plots"
     title = f"forecast_models.{name} ({model_name})"
-    plots = {
-        "fit_check": plot_fit_check(dates, paired["next"].to_numpy(), predicted.to_numpy(), resid_sd, z_fit, report,
-                                    outer, fit_check, title, plots_dir / "fit_check.png"),
-        "horizon_check": plot_horizon_check(series, horizons, report, outer, title, plots_dir / "horizon_check.png"),
-    }
+    owner = f"model:{model_name}"
+    save_plot(ctx, "forecast_fit_check", owner, dates, paired["next"].to_numpy(), predicted.to_numpy(), resid_sd,
+              z_fit, report, outer, fit_check, title)
+    save_plot(ctx, "forecast_horizon_check", owner, series, horizons, report, outer, title)
     result = {"name": name, "model_name": model_name, "fit_check": fit_check,
               "horizons": {str(h): v for h, v in horizons.items()}, "report_band": list(report),
               "outer_band": list(outer), "warnings": warnings}
-    json_path = ctx.workspace.model_dir(model_name) / "distribution_check.json"
-    json_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    return {**result, "plots": plots, "json_path": json_path}
+    ctx.require_run().save_model(f"distribution_check/{model_name}", result)
+    return {**result, "plots": 2, "model": f"distribution_check/{model_name}"}
 
 
 def build_all_forecast_model_checks(ctx: RunContext) -> dict[str, dict[str, Any]]:

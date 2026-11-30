@@ -50,7 +50,7 @@ from condobuyuq2026.input_deck import (
 )
 from condobuyuq2026.jurisdictions import load_tax_jurisdiction
 from condobuyuq2026.rental_operations import expected_occupied_days_by_month, rented_nights_by_month
-from condobuyuq2026.utils.ou_fitting import load_fit, project_term_structure
+from condobuyuq2026.utils.ou_fitting import project_term_structure
 
 # Heating systems for carrying_costs.utilities.heating_type (2026-11-22). Hardcoded reference data, not
 # deck fields: these are equipment physics, not property-specific inputs. `carrier` is the utility
@@ -324,19 +324,11 @@ def load_market_value_change_magnitude(ctx: RunContext) -> dict[str, Any]:
 
 
 def _load_carrying_cost_prior_fit(name: str, ctx: RunContext) -> dict[str, Any]:
-    """Loads workspace/models/carrying_cost_priors/<category>/<name>/fit.json (see carrying_cost_prior_path
-    for the category, utils.prior_utils's own build_* functions for what writes it) -- a plain
-    resolved-config dict, not an OU fit itself (no new fitting happens when these are built -- see
-    those functions' own docstrings), so this doesn't reuse input_deck._load_checked_fit's OU-key
-    validation."""
-    path = ctx.workspace.model_fit_path(carrying_cost_prior_path(name))
-    if not path.exists() or path.stat().st_size == 0:
-        raise FileNotFoundError(
-            f"{carrying_cost_prior_path(name)}/fit.json doesn't exist or is empty -- run "
-            "utils.prior_utils.build_all_carrying_cost_prior_models (called automatically by "
-            "run/main.py) first."
-        )
-    return load_fit(path)
+    """Loads carrying-cost prior `name` from the current run's model snapshot, under its model name
+    carrying_cost_prior_path(name) (utils.prior_utils's build_* functions save it) -- a plain resolved-config
+    dict, not an OU fit itself (no new fitting happens when these are built -- see those functions' own
+    docstrings), so this doesn't reuse input_deck._load_checked_fit's OU-key validation."""
+    return ctx.require_run().load_model(carrying_cost_prior_path(name))
 
 
 def _period_value(period: dict[str, Any], statistic: str) -> float:

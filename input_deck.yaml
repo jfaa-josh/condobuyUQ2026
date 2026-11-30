@@ -56,7 +56,7 @@
 # fund" tracks that. Its interest, dividends and gains are taxed on the return of the household that
 # holds it (with the condo on the owner's return, with the portfolio on the renter's), every year, and
 # when it's sold at the horizon. ASSUMPTION: the savings both households make anyway are taxed alike in
-# both (no savings input; user, 2026-11-25). Results: workspace/results/<scenario>/delta_w/.
+# both (no savings input; user, 2026-11-25). Results: the run database (stage delta_w + its plot data).
 #
 # THREE FOUNDING PROCESSES (`forecast_models`: general, home_price, market) — all fitted from real
 # historical data (see KIND above) as annualized GROWTH RATES (BLS CPI, a Denver-metro home price
@@ -551,10 +551,10 @@ carrying_costs:
     # shape (a point mass at the floor plus a truncated lognormal above it), not a real lognormal one.
     # Removed -- construction_cost's own fitted drift is trusted as-is, a genuine unmodified lognormal.
     #
-    # DISPLAY: the saved model.png/results plot show this as a MONTHLY stair-step (HOA dues are billed
+    # DISPLAY: the model and results plots show this as a MONTHLY stair-step (HOA dues are billed
     # monthly, not annually), splitting the grown combined total back into a flat recurring payment
     # for 11 months plus a taller January payment carrying the association share -- see
-    # plotting.forecast_plots.plot_hoa_dues_monthly_stairstep.
+    # plotting.forecast_plots.plot_periods_stairstep.
     kind: known_plus_growth
     initial_annual_dues: 8700                  # example -- TODAY's actual annual HOA dues (the
                                                 #   regular monthly-billed portion, annualized),
@@ -649,8 +649,8 @@ carrying_costs:
     # that offset. The offset is NOT an input: the build CALIBRATES it from this section's own numbers
     # (the electric bill's flat and occupancy-driven parts are the gains; the cost per heating degree-day
     # gives the unit's heat loss), separately for occupied days (all electric gains) and vacant days
-    # (flat electric gains only). The calibrated values are saved in the utilities fit.json and shown on
-    # its seasonal_shape.png. Needs electric heating (codes 1-3); see heating_type.
+    # (flat electric gains only). The calibrated values are saved in the utilities model and shown on
+    # its utilities_year1_breakdown plot. Needs electric heating (codes 1-3); see heating_type.
     #
     # Months whose AVERAGE temperature sits near the balance point still have colder days that need
     # heat, so expected HDD per day treats daily average temperatures as spread around the month's
@@ -1037,8 +1037,7 @@ personal_use:
     # lease.
     # HOW IT'S USED: each month's amount, grown by alternate_lodging_growth_latent from closing, is a
     # buy-branch cost in the final buy-vs-rent comparison. It is a PERSONAL cost: NOT tax-deductible
-    # and NOT part of the carrying-cost totals. Shown in
-    # workspace/results/<scenario>/personal_use/alternate_lodging_cost.png.
+    # and NOT part of the carrying-cost totals. Plotted per scenario (monthly_projection, prefix lodging).
     kind: constant
     value:
       jan: 3200                      # example
@@ -1167,8 +1166,7 @@ rent_reference:
     # year 1 (the 12 months starting at closing) you pay exactly the amounts below. At each
     # anniversary of closing every month's amount steps up by the latent's growth so far, then holds
     # for the next 12 months. Your month-to-month pattern is kept; only its level rises. Rent is NOT
-    # tax-deductible (federal or Colorado). Shown in workspace/results/<reference case>/rent_reference/
-    # alt_lease_cost.png.
+    # tax-deductible (federal or Colorado). Plotted per rent case (monthly_projection, prefix lease).
     kind: constant
     value:
       jan: 2200                      # example
@@ -1263,7 +1261,7 @@ capital_markets:
 # Sale price: purchase_price grown by forecast_models.home_price to the horizon, with its full
 # uncertainty band (lognormal). The mortgage payoff is the loan balance left at the horizon; the sale
 # tax (recapture, capital gain, NIIT, state) comes from section 9's engine, worked out at every price
-# across the band (so the bands and the mean are exact). Shown in workspace/results/<scenario>/exit/sale_proceeds.png.
+# across the band (so the bands and the mean are exact). Plotted per scenario (sale_proceeds).
 # SALE TAX RULES (since 2026-11-25): the unit is split by its rental share (rented / (rented + personal)
 # days) into a rental part and a personal part (IRS Pub. 527). A GAIN is taxed as usual when held more than
 # 12 months (depreciation recapture, then long-term); held 12 months or less (a 1-year horizon) the whole
@@ -1294,14 +1292,12 @@ exit:
 # WHAT THIS SECTION DOES: how the run reports its results and how precisely it computes them. Nothing
 # here describes the property or your finances; changing it never changes what is being modeled, only
 # how results are summarized and how finely the closed-form math is evaluated.
-# OUTPUTS EVERY RUN WRITES (besides each stage's own plots): workspace/results/summary.csv and
-# workspace/results/summary.png (every scenario side by side: P(buy beats rent), ΔW's band, W_buy vs W_rent), and
-# workspace/results/run_info.json (the run manifest: when it ran, the code's git commit, the deck's fingerprint,
-# how current each forecast model's data is, every warning raised, and the folders this run wrote).
-# Folders under workspace/results/ that this run did NOT write (scenarios since removed from the sweeps) are
-# listed in a warning and in the manifest, never deleted.
-# NOTE (2026-11-25): automated results-storage management (archiving or pruning old result folders)
-# may be worth adding later; for now old folders are only reported.
+# WHERE RESULTS GO: every run writes everything into ONE database, workspace/condobuy.sqlite: the run itself
+# (this deck as its inputs snapshot, so it can be rerun exactly), a snapshot of every model it used, each
+# scenario's and rent case's results stage by stage, the summary across scenarios (P(buy beats rent), ΔW's
+# band, W_buy vs W_rent), the run manifest (when it ran, the code's git commit, the deck's fingerprint, how
+# current each forecast model's data is, every warning raised), and the DATA for every plot. Plots are drawn
+# on demand from that data (the GUI's visualization page), never during a run. Past runs stay in the database.
 # The model builds that run every time (derived latents, carrying-cost priors) project as far as the
 # LONGEST scenario.horizon_years in the sweep: there is no separate horizon setting here.
 run:
@@ -1376,7 +1372,7 @@ run:
     forecast_band_coverage:
       # WHAT TO ENTER: a tolerance in probability points (0-1, default 0.10 = 10 points).
       # HOW IT'S USED: every run checks each founding forecast model against its own data (plots in
-      # workspace/models/<model>/plots/fit_check.png and horizon_check.png). For the training points and at each horizon
+      # its forecast_fit_check and forecast_horizon_check plots). For the training points and at each horizon
       # in use, it counts how often what actually happened fell inside the model's report band (it should be
       # the band's width, e.g. 80% for 10%-90%). When that differs by more than this, the run warns.
       kind: constant

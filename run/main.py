@@ -6,8 +6,8 @@ script re-run (live API calls, see condobuyuq2026.freshness.refresh_stale_foreca
 --refresh, stale entries just get a one-line warning and the run continues on the saved models.
 
 Stage 0.5: check each founding forecast model against its own data (condobuyuq2026.utils.distribution_checks):
-workspace/models/<model>/plots/fit_check.png (every training point over the fit's assumed distribution) and
-horizon_check.png (the projection vs what actually happened, at 1 year and every horizon in the sweep), with a
+plot data forecast_fit_check (every training point over the fit's assumed distribution) and
+forecast_horizon_check (the projection vs what actually happened, at 1 year and every horizon in the sweep), with a
 warning when coverage strays beyond run.warning_thresholds.forecast_band_coverage.
 
 Stage 1: combine the three fitted forecast_models (general/home_price/market) into each
@@ -34,12 +34,16 @@ Per buy scenario: acquisition costs, occupancy/tax classification, financing, ca
 operations, personal use, taxes, exit (net equity at the sale), and ΔW = W_buy - W_rent against its
 reference case (condobuyuq2026.delta_w: P(buy beats rent), the band, what drives it). Per reference
 case: the lease (rent_reference), the invested portfolio (capital_markets) and its taxes. Each stage's
-plots go to workspace/results/<scenario>/ and workspace/results/rent_ref*/.
+results and plot data go to the run database (cases buy:<scenario> and rent:rent_ref*).
 
 Stage 3 (deck section 13, `run`; see condobuyuq2026.run_outputs): the cross-scenario summary
-(workspace/results/summary.csv + summary.png), a warning listing workspace/results/ folders this run didn't write (never
-deleted), and the run manifest workspace/results/run_info.json (when, git commit, deck fingerprint, run settings,
-forecast data dates, every warning, folders written).
+(stage result run:summary + plot data run_summary) and the run manifest (when, git commit, deck fingerprint,
+run settings, forecast data dates and raw-data hashes, models and plot data saved, every warning) on the run's row.
+
+STORAGE (P2, 2026-11-30): everything a run produces goes into ONE SQLite database, <workspace>/condobuy.sqlite
+(condobuyuq2026.store): the run (its inputs snapshot = the deck, status, manifest), a snapshot of every model it
+used or built, each case's stage results, and the data for every plot -- drawn on demand
+(condobuyuq2026.plotting.registry.render_plot), never during a run. No result folders or image files.
 
 The model builds (stages 1 and 1.5) project as far as the sweep's longest scenario.horizon_years
 (input_deck.get_build_horizon_months). Every reporting/solver setting comes from the deck's `run`
@@ -50,15 +54,17 @@ Run with: uv run python run/main.py            (offline; saved models only)
 """
 
 import argparse
+import dataclasses
+import json
 from datetime import datetime
 
+from condobuyuq2026.context import RunContext
 from condobuyuq2026.freshness import (
     FORECAST_MODEL_BUILD_SCRIPTS,
     is_forecast_model_stale,
     refresh_stale_forecast_models,
 )
-from condobuyuq2026.context import RunContext
-from condobuyuq2026.input_deck import get_build_horizon_months
+from condobuyuq2026.input_deck import get_build_horizon_months, snapshot_forecast_model_fits
 from condobuyuq2026.reporting import (
     print_carrying_cost_prior_build_report,
     print_derived_latent_build_report,
@@ -68,21 +74,70 @@ from condobuyuq2026.reporting import (
     print_run_manifest_report,
     print_run_summary_report,
     print_stale_forecast_models_warning,
-    print_stale_results_warning,
 )
 from condobuyuq2026.results import save_run_summary
-from condobuyuq2026.run_outputs import (
-    collect_warnings,
-    find_stale_results_folders,
-    summary_table,
-    write_run_manifest,
-    written_folders,
-)
+from condobuyuq2026.run_outputs import collect_warnings, finish_run, summary_table
 from condobuyuq2026.runner import run_scenarios
+from condobuyuq2026.store import Store
 from condobuyuq2026.utils.distribution_checks import build_all_forecast_model_checks
 from condobuyuq2026.utils.manual_utils import build_all_derived_latent_models
 from condobuyuq2026.utils.prior_utils import build_all_carrying_cost_prior_models
 from condobuyuq2026.utils.rental_prior_utils import build_manager_comparison, build_rental_operations_prior_models
+
+
+def main(refresh: bool) -> None:
+    started = datetime.now().astimezone()
+    # One explicit context for the whole run: the deck and the workspace (where every produced file goes).
+    ctx = RunContext.from_deck_file()
+    deck = ctx.deck
+
+    if refresh:
+        refresh_stale_forecast_models(ctx)
+    stale_forecasts = [
+        name
+        for name in FORECAST_MODEL_BUILD_SCRIPTS
+        if is_forecast_model_stale(name, deck["forecast_models"][name]["model_name"], ctx.workspace)
+    ]
+    if stale_forecasts and not refresh:
+        print_stale_forecast_models_warning(stale_forecasts)
+
+    with Store(ctx.workspace) as store:
+        # The run: everything it produces goes into the run database; the deck is its inputs snapshot.
+        ctx = dataclasses.replace(ctx, run=store.start_run("scenario_run", inputs_json=json.dumps(deck)))
+        try:
+            snapshot_forecast_model_fits(ctx)  # the founding fits, copied into the run
+
+            # Stage 0.5: check each founding model against its own data (diagnostic plot data + coverage warnings).
+            forecast_checks = build_all_forecast_model_checks(ctx)
+            print_forecast_model_check_report(forecast_checks)
+
+            build_horizon_months = get_build_horizon_months(deck)  # the sweep's longest horizon
+            results = build_all_derived_latent_models(ctx, build_horizon_months)
+            print_derived_latent_build_report(results)
+
+            # Before the carrying-cost priors: utilities reads expected rented nights from these.
+            rental_prior_results = build_rental_operations_prior_models(ctx)
+            print_rental_operations_prior_build_report(rental_prior_results)
+            print_manager_comparison_report(build_manager_comparison(ctx))
+
+            carrying_cost_prior_results = build_all_carrying_cost_prior_models(ctx, build_horizon_months)
+            print_carrying_cost_prior_build_report(carrying_cost_prior_results)
+
+            print()
+            run = run_scenarios(ctx)
+
+            # Stage 3: run-level outputs (deck section 13).
+            table = summary_table(run, ctx)
+            save_run_summary(table, ctx)
+            print_run_summary_report(len(table))
+            warnings = collect_warnings(run, stale_forecasts, rental_prior_results, carrying_cost_prior_results, ctx,
+                                        forecast_checks)
+            manifest = finish_run(run, ctx, started, warnings)
+            print_run_manifest_report(manifest, len(warnings), store.path)
+        except BaseException:
+            ctx.require_run().finish("failed")
+            raise
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run the condobuyUQ2026 pipeline.")
@@ -91,50 +146,4 @@ if __name__ == "__main__":
         action="store_true",
         help="Re-run stale forecast_models' build scripts (live API calls). Off by default.",
     )
-    args = parser.parse_args()
-    started = datetime.now().astimezone()
-
-    # One explicit context for the whole run: the deck and the workspace (where every produced file goes).
-    ctx = RunContext.from_deck_file()
-    deck = ctx.deck
-
-    if args.refresh:
-        refresh_stale_forecast_models(ctx)
-    stale_forecasts = [
-        name
-        for name in FORECAST_MODEL_BUILD_SCRIPTS
-        if is_forecast_model_stale(name, deck["forecast_models"][name]["model_name"], ctx.workspace)
-    ]
-    if stale_forecasts and not args.refresh:
-        print_stale_forecast_models_warning(stale_forecasts)
-
-    # Stage 0.5: check each founding model against its own data (diagnostic plots + coverage warnings).
-    forecast_checks = build_all_forecast_model_checks(ctx)
-    print_forecast_model_check_report(forecast_checks)
-
-    build_horizon_months = get_build_horizon_months(deck)  # the sweep's longest horizon
-    results = build_all_derived_latent_models(ctx, build_horizon_months)
-    print_derived_latent_build_report(results)
-
-    # Before the carrying-cost priors: utilities reads expected rented nights from these.
-    rental_prior_results = build_rental_operations_prior_models(ctx)
-    print_rental_operations_prior_build_report(rental_prior_results)
-    print_manager_comparison_report(build_manager_comparison(ctx))
-
-    carrying_cost_prior_results = build_all_carrying_cost_prior_models(ctx, build_horizon_months)
-    print_carrying_cost_prior_build_report(carrying_cost_prior_results)
-
-    print()
-    run = run_scenarios(ctx)
-
-    # Stage 3: run-level outputs (deck section 13).
-    table = summary_table(run, ctx)
-    summary_paths = save_run_summary(table, ctx)
-    print_run_summary_report(summary_paths, len(table))
-    written = written_folders(run, ctx)
-    stale_folders = find_stale_results_folders(written, ctx)
-    print_stale_results_warning(stale_folders)
-    warnings = collect_warnings(run, stale_forecasts, rental_prior_results, carrying_cost_prior_results,
-                                stale_folders, ctx, forecast_checks)
-    manifest = write_run_manifest(run, ctx, started, warnings, written, stale_folders, summary_paths)
-    print_run_manifest_report(manifest, len(warnings))
+    main(parser.parse_args().refresh)

@@ -8,7 +8,8 @@ unconditionally every run, exactly like utils.manual_utils.build_all_derived_lat
 was -- so it belongs with the "automatic" build stage, not the "manual" one.
 
 Imports FROM carrying_costs.py (INFORMED_CARRYING_COST_PRIORS/carrying_cost_prior_path, the shared
-path scheme) and FROM manual_utils.py (model_fit_path/model_plots_dir, generic filesystem helpers)
+path scheme). Models are saved in the run database (ctx.require_run().save_model) and plots as plot data
+(plotting.registry.save_plot), drawn on demand
 -- never the other way around, so there's no cycle.
 
 TWO CLASSES OF PRIOR, now distinguished explicitly (see carrying_costs.INFORMED_CARRYING_COST_PRIORS):
@@ -35,10 +36,8 @@ TWO CLASSES OF PRIOR, now distinguished explicitly (see carrying_costs.INFORMED_
 
 from __future__ import annotations
 
-import json
 import math
 import statistics
-from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
@@ -76,14 +75,7 @@ from condobuyuq2026.input_deck import (
     get_special_assessment_config,
     get_utilities_prior_config,
 )
-from condobuyuq2026.plotting.forecast_plots import (
-    plot_market_value_calibration,
-    plot_market_value_correction_diagnostic,
-    plot_periods_projection,
-    plot_periods_stairstep,
-    plot_special_assessment_count_by_horizon,
-    plot_utilities_year1_breakdown,
-)
+from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_monthly_series
 from condobuyuq2026.input_deck import get_personal_use_plans
 from condobuyuq2026.rental_operations import expected_occupied_days_by_month, load_history_occupied_days
@@ -620,7 +612,7 @@ def bake_hoa_monthly_periods(
     return periods
 
 
-def build_hoa_dues_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
+def build_hoa_dues_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Any]:
     """Builds carrying_costs.hoa_dues_annual's own KNOWN-VALUE+GROWTH projection.
 
     `initial_annual_dues` and `initial_annual_association_dues` are COMBINED into one starting value
@@ -656,23 +648,20 @@ def build_hoa_dues_prior_model(ctx: RunContext, horizon_months: int = 120) -> di
     periods = bake_hoa_monthly_periods(annual_periods, association_dues_fraction, horizon_months, closing_month)
 
     path_segment = carrying_cost_prior_path("hoa_dues_annual")
-    fit_path = ctx.workspace.model_fit_path(path_segment)
-    with fit_path.open("w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "initial_annual_dues": config["initial_annual_dues"],
-                "initial_annual_association_dues": config["initial_annual_association_dues"],
-                "latent": config["latent"],
-                "association_dues_fraction": association_dues_fraction,
-                "closing_month": closing_month,
-                "periods": periods,
-            },
-            f,
-            indent=2,
-        )
+    ctx.require_run().save_model(
+        path_segment,
+        {
+            "initial_annual_dues": config["initial_annual_dues"],
+            "initial_annual_association_dues": config["initial_annual_association_dues"],
+            "latent": config["latent"],
+            "association_dues_fraction": association_dues_fraction,
+            "closing_month": closing_month,
+            "periods": periods,
+        },
+    )
 
-    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
-    plot_periods_stairstep(
+    save_plot(
+        ctx, "prior_periods_stairstep", f"model:{path_segment}",
         periods,
         ci,
         get_outer_band(deck),
@@ -681,14 +670,13 @@ def build_hoa_dues_prior_model(ctx: RunContext, horizon_months: int = 120) -> di
             "HOA Dues (Monthly) — Uninformed Carrying-Cost Prior\nJanuary payments include the annual association charge "
             f"(month 0 = closing month, {MONTH_KEYS[closing_month - 1].capitalize()})"
         ),
-        save_path=plot_path,
     )
-    return {"fit_path": fit_path, "plot_path": plot_path}
+    return {"model": path_segment, "plots": 1}
 
 
 def _build_guess_plus_growth_model(
     name: str, initial_guess: float, latent: str, ctx: RunContext, horizon_months: int, config_fields: dict[str, Any]
-) -> dict[str, Path]:
+) -> dict[str, Any]:
     """Shared builder for the two GUESS+GROWTH entries (insurance_annual, maintenance_annual): a
     hand-elicited guess at today's value, with NO real truth data behind it, so its own point-in-time
     uncertainty is DERIVED from `latent`'s own fitted process (`extra_log_variance = sig^2 * tau / 2`
@@ -716,33 +704,29 @@ def _build_guess_plus_growth_model(
     periods = bake_monthly_periods(projection, ci, horizon_months)
 
     path_segment = carrying_cost_prior_path(name)
-    fit_path = ctx.workspace.model_fit_path(path_segment)
-    with fit_path.open("w", encoding="utf-8") as f:
-        json.dump(
-            {
-                **config_fields,
-                "latent": latent,
-                "derived_extra_log_variance": extra_log_variance,
-                "periods": periods,
-            },
-            f,
-            indent=2,
-        )
+    ctx.require_run().save_model(
+        path_segment,
+        {
+            **config_fields,
+            "latent": latent,
+            "derived_extra_log_variance": extra_log_variance,
+            "periods": periods,
+        },
+    )
 
-    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
-    plot_periods_projection(
+    save_plot(
+        ctx, "prior_periods_projection", f"model:{path_segment}",
         periods,
         ci,
         get_outer_band(deck),
         horizon_months,
         title=f"{name.replace('_', ' ').title()} — Uninformed Carrying-Cost Prior ({int(ci[0] * 100)}-{int(ci[1] * 100)}% Band)",
-        save_path=plot_path,
         ylabel="USD/year",
     )
-    return {"fit_path": fit_path, "plot_path": plot_path}
+    return {"model": path_segment, "plots": 1}
 
 
-def build_insurance_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
+def build_insurance_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Any]:
     """Builds carrying_costs.insurance_annual's own GUESS+GROWTH projection (REDESIGNED 2026-09-30:
     moved from a known-value shape to this one -- a real current premium isn't actually known truth
     data the way hoa_dues_annual's dues are, it's an ESTIMATE, so it needs the same
@@ -760,7 +744,7 @@ def build_insurance_prior_model(ctx: RunContext, horizon_months: int = 120) -> d
     )
 
 
-def build_maintenance_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
+def build_maintenance_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Any]:
     """Builds carrying_costs.maintenance_annual's own GUESS+GROWTH projection -- see
     _build_guess_plus_growth_model for the shared mechanism (insurance_annual uses the same one)."""
     deck = ctx.deck
@@ -775,7 +759,7 @@ def build_maintenance_prior_model(ctx: RunContext, horizon_months: int = 120) ->
     )
 
 
-def build_special_assessment_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
+def build_special_assessment_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Any]:
     """Builds carrying_costs.special_assessment's FREQUENCY x SIZE model (redesigned 2026-11-22 from
     the old p x lognormal-severity expected-value projection -- see the deck comment).
 
@@ -801,9 +785,7 @@ def build_special_assessment_prior_model(ctx: RunContext, horizon_months: int = 
         size_growth_multiplier = [float(m) for m in projection["median"]]
 
     path_segment = carrying_cost_prior_path("special_assessment")
-    fit_path = ctx.workspace.model_fit_path(path_segment)
-    with fit_path.open("w", encoding="utf-8") as f:
-        json.dump({**config, "size_growth_multiplier": size_growth_multiplier}, f, indent=2)
+    ctx.require_run().save_model(path_segment, {**config, "size_growth_multiplier": size_growth_multiplier})
 
     horizons = range(1, horizon_months // 12 + 1)
     count_table = pd.DataFrame(
@@ -812,15 +794,14 @@ def build_special_assessment_prior_model(ctx: RunContext, horizon_months: int = 
             for years in horizons
         }
     ).T
-    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
-    plot_special_assessment_count_by_horizon(
+    save_plot(
+        ctx, "special_assessment_count", f"model:{path_segment}",
         count_table,
         config["k_max"],
         config["annual_rate"],
         title="Special Assessments — Number Over the Horizon, P(N = k)",
-        save_path=plot_path,
     )
-    return {"fit_path": fit_path, "plot_path": plot_path}
+    return {"model": path_segment, "plots": 1}
 
 
 
@@ -1169,7 +1150,7 @@ def build_utilities_prior_model(ctx: RunContext, horizon_months: int = 120) -> d
     (plotting.forecast_plots.plot_utilities_year1_breakdown: year-1 stacked categories over occupied
     days and HDD, captioned with the calibrated balance points).
 
-    Returns {"fit_path", "plot_path", "seasonal_shape_plot_path", "utilities_report"} -- the report is
+    Returns {"model", "plots" (count of plot data saved), "utilities_report"} -- the report is
     printed by reporting.print_carrying_cost_prior_build_report."""
     deck = ctx.deck
     config = get_utilities_prior_config(deck)
@@ -1246,40 +1227,37 @@ def build_utilities_prior_model(ctx: RunContext, horizon_months: int = 120) -> d
     }
 
     path_segment = carrying_cost_prior_path("utilities")
-    fit_path = ctx.workspace.model_fit_path(path_segment)
-    with fit_path.open("w", encoding="utf-8") as f:
-        json.dump(
-            {
-                **config,
-                "bills_combined": combined_bills,
-                "closing_month": closing_month,
-                "heating": heating,
-                "calibration": calibration,
-                "calibration_occupied_days": calibration_days,
-                "history_readout": {
-                    "what": "HISTORY (learning costs): the occupancy the bills were run up under -- "
-                    + calibration_source,
-                    "by_calendar_month": history_readout,
-                },
-                "daily_costs_by_calendar_month": {
-                    "what": "Closing-date $ per day, before growth: one vacant day / one occupied day (flat + "
-                    "add-ons spread over the month's days, plus heating; occupied adds the per-occupied-day "
-                    "cost). Each scenario multiplies these by its own predicted days "
-                    "(carrying_costs.utilities_scenario_periods) and grows them by `latent`.",
-                    "add_ons_monthly": add_ons_monthly,
-                    "by_month": daily_costs,
-                },
-                "first_plan": first_plan,
-                "year_1_by_calendar_month": year_1.to_dict(orient="index"),
-                "warnings": report["warnings"],
-                "periods_first_plan": periods,
+    ctx.require_run().save_model(
+        path_segment,
+        {
+            **config,
+            "bills_combined": combined_bills,
+            "closing_month": closing_month,
+            "heating": heating,
+            "calibration": calibration,
+            "calibration_occupied_days": calibration_days,
+            "history_readout": {
+                "what": "HISTORY (learning costs): the occupancy the bills were run up under -- "
+                + calibration_source,
+                "by_calendar_month": history_readout,
             },
-            f,
-            indent=2,
-        )
+            "daily_costs_by_calendar_month": {
+                "what": "Closing-date $ per day, before growth: one vacant day / one occupied day (flat + "
+                "add-ons spread over the month's days, plus heating; occupied adds the per-occupied-day "
+                "cost). Each scenario multiplies these by its own predicted days "
+                "(carrying_costs.utilities_scenario_periods) and grows them by `latent`.",
+                "add_ons_monthly": add_ons_monthly,
+                "by_month": daily_costs,
+            },
+            "first_plan": first_plan,
+            "year_1_by_calendar_month": year_1.to_dict(orient="index"),
+            "warnings": report["warnings"],
+            "periods_first_plan": periods,
+        },
+    )
 
-    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
-    plot_periods_projection(
+    save_plot(
+        ctx, "prior_periods_projection", f"model:{path_segment}",
         periods,
         ci,
         get_outer_band(deck),
@@ -1289,13 +1267,12 @@ def build_utilities_prior_model(ctx: RunContext, horizon_months: int = 120) -> d
             f"Month 0 = closing month ({MONTH_KEYS[closing_month - 1].capitalize()}); personal-use plan "
             f"'{first_plan}' (scenarios use their own)"
         ),
-        save_path=plot_path,
         ylabel="USD/month",
         zoom_months=12,
     )
 
-    seasonal_shape_plot_path = ctx.workspace.model_plots_dir(path_segment) / "seasonal_shape.png"
-    plot_utilities_year1_breakdown(
+    save_plot(
+        ctx, "utilities_year1_breakdown", f"model:{path_segment}",
         year_1,
         title=(
             f"Utilities — Year-1 Monthly Cost by Category (before growth), personal-use plan '{first_plan}'\n"
@@ -1303,18 +1280,12 @@ def build_utilities_prior_model(ctx: RunContext, horizon_months: int = 120) -> d
             f"({combined_bills['included_count']} bill entr{'y' if combined_bills['included_count'] == 1 else 'ies'}, "
             "closing-date \\$)"
         ),
-        save_path=seasonal_shape_plot_path,
         driver_title=_utilities_balance_point_note(config, heating, calibration),
     )
-    return {
-        "fit_path": fit_path,
-        "plot_path": plot_path,
-        "seasonal_shape_plot_path": seasonal_shape_plot_path,
-        "utilities_report": report,
-    }
+    return {"model": path_segment, "plots": 2, "utilities_report": report}
 
 
-def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Path]:
+def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Any]:
     """Builds carrying_costs.property_tax.market_value's own CHANGE-MAGNITUDE model (see
     build_market_value_change_magnitude for the actual computation and units -- ALREADY in USD, see
     that function's own docstring) and its sanity-check plot, PLUS (this is the "informed" half) a
@@ -1348,7 +1319,7 @@ def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120
     line's own effect on the model's dynamics is visible directly over time, not just as the
     two-point scatter calibration_fit.png already shows.
 
-    Returns {"fit_path", "plot_path", "calibration_plot_path"/"diagnostic_plot_path" (only if >= 2
+    Returns {"model", "plots" (count of plot data saved: model + calibration + diagnostic when >= 2
     observations exist), "calibration_report" (only if >= 2 observations exist --
     fit_market_value_calibration's own slope/intercept/observations, for
     reporting.print_carrying_cost_prior_build_report)}.
@@ -1357,32 +1328,28 @@ def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120
     change_magnitude = build_market_value_change_magnitude(ctx, horizon_months)
 
     path_segment = carrying_cost_prior_path("market_value")
-    fit_path = ctx.workspace.model_fit_path(path_segment)
-    with fit_path.open("w", encoding="utf-8") as f:
-        json.dump(change_magnitude, f, indent=2)
+    ctx.require_run().save_model(path_segment, change_magnitude)
 
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
-    plot_path = ctx.workspace.model_plots_dir(path_segment) / "model.png"
-    plot_periods_stairstep(
+    save_plot(
+        ctx, "prior_periods_stairstep", f"model:{path_segment}",
         change_magnitude["periods"],
         ci,
         get_outer_band(deck),
         horizon_months=horizon_months,
         title=f"Market Value (Stair-Stepped) — Informed Carrying-Cost Prior ({int(ci[0] * 100)}-{int(ci[1] * 100)}% Band)",
-        save_path=plot_path,
     )
 
-    result: dict[str, Any] = {"fit_path": fit_path, "plot_path": plot_path}
+    result: dict[str, Any] = {"model": path_segment, "plots": 1}
     calibration = change_magnitude["calibration"]
     if len(calibration["observations"]) >= 2:
-        calibration_plot_path = ctx.workspace.model_plots_dir(path_segment) / "calibration_fit.png"
-        plot_market_value_calibration(
+        save_plot(
+            ctx, "market_value_calibration", f"model:{path_segment}",
             calibration,
             title="Market Value — Denver-to-Keystone Calibration",
-            save_path=calibration_plot_path,
         )
-        result["calibration_plot_path"] = calibration_plot_path
+        result["plots"] += 1
         result["calibration_report"] = calibration
 
         history = load_market_value_history(ctx)
@@ -1393,8 +1360,8 @@ def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120
             annotate_observation_timing(record, closing_calendar_date, change_magnitude["reassessment_frequency_years"])
             for record in history
         ]
-        diagnostic_plot_path = ctx.workspace.model_plots_dir(path_segment) / "correction_diagnostic.png"
-        plot_market_value_correction_diagnostic(
+        save_plot(
+            ctx, "market_value_correction", f"model:{path_segment}",
             naive_trajectory,
             change_magnitude["periods"],
             observations_with_timing,
@@ -1402,9 +1369,8 @@ def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120
             get_outer_band(deck),
             horizon_months=horizon_months,
             title="Market Value: Latent (home price) vs. Linearly Calibrated Model",
-            save_path=diagnostic_plot_path,
         )
-        result["diagnostic_plot_path"] = diagnostic_plot_path
+        result["plots"] += 1
     return result
 
 
@@ -1418,7 +1384,7 @@ def build_all_carrying_cost_prior_models(
     its own frequency x size model, see build_special_assessment_prior_model; utilities also
     uninformed, its own seasonal shape), and market_value's INFORMED build
     (see build_market_value_informed_model). See carrying_costs.INFORMED_CARRYING_COST_PRIORS for
-    which is which. Returns {name: {"fit_path": ..., "plot_path": ..., ...}}. horizon_months defaults to the
+    which is which. Returns {name: {"model": ..., "plots": <count>, ...}}. horizon_months defaults to the
     sweep's longest horizon (input_deck.get_build_horizon_months); each build_* below keeps 120 as its own
     default only for one-off calls."""
     deck = ctx.deck

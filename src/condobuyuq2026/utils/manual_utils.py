@@ -23,7 +23,6 @@ module has no dependency on prior_utils.py or carrying_costs.py. Where files go:
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -41,8 +40,8 @@ from condobuyuq2026.input_deck import (
     get_outer_band,
     get_report_quantiles,
 )
-from condobuyuq2026.plotting.forecast_plots import plot_derived_latent_model
-from condobuyuq2026.utils.ou_fitting import project_monthly_rate, save_fit
+from condobuyuq2026.plotting.registry import save_plot
+from condobuyuq2026.utils.ou_fitting import project_monthly_rate
 
 BLS_API_URL = "https://api.bls.gov/publicAPI/v2/timeseries/data/"
 # BLS API v2's per-request limits: a registration key raises them, but doesn't require them —
@@ -237,7 +236,7 @@ def fit_effective_ou(component_fits: dict[str, dict[str, float]], weights: dict[
 
 def build_derived_latent_model(
     name: str, ctx: RunContext, horizon_months: int = 120
-) -> dict[str, Path]:
+) -> dict[str, Any]:
     """Builds one derived_latents entry's model: moment-matches the three fitted forecast_models'
     (general/home_price/market) OWN OU fits into a single effective OU fit (see fit_effective_ou)
     for that entry's weights (input_deck.get_derived_latents), then saves that fit -- a MODEL, in
@@ -246,8 +245,8 @@ def build_derived_latent_model(
     propagation (still to build) can then call project_term_structure/project_monthly_rate on it
     directly, at whatever horizon/quantile they need, exactly like a founding process's fit.
 
-    Saves workspace/models/derived_variables/<name>/fit.json (via ou_fitting.save_fit) and a sanity-check
-    plot to workspace/models/derived_variables/<name>/plots/model.png: each component's own REAL-UNIT
+    Saves the fit as model "derived_variables/<name>" in the run database (same keys and float values the old
+    fit.json held) and the data for a sanity-check plot ("derived_latent_model"): each component's own REAL-UNIT
     monthly-rate curve (ou_fitting.project_monthly_rate, unweighted -- the same curve as that
     component's own monthly_rate.png) at an alpha proportional to its weight for this entry (a
     0-weight component is invisible; a high-weight one is prominent), superimposed with the
@@ -256,7 +255,7 @@ def build_derived_latent_model(
     each other or the combined line (they're different real quantities, only linearly blended for
     comparison) -- that's expected, not a bug.
 
-    Returns {"fit_path": ..., "plot_path": ...}.
+    Returns {"model": <model name>, "plots": [plot types saved]}.
     """
     deck = ctx.deck
     weights = get_derived_latents(deck)[name]
@@ -276,27 +275,26 @@ def build_derived_latent_model(
     combined_projection = project_monthly_rate(effective_fit, horizon_months, ci)
     combined_outer_projection = project_monthly_rate(effective_fit, horizon_months, outer_ci)
 
-    fit_path = ctx.workspace.model_fit_path(f"derived_variables/{name}")
-    save_fit(effective_fit, fit_path)
+    model = f"derived_variables/{name}"
+    ctx.require_run().save_model(model, {key: float(value) for key, value in effective_fit.items()})
 
-    plot_path = ctx.workspace.model_plots_dir(f"derived_variables/{name}") / "model.png"
-    plot_derived_latent_model(
+    save_plot(
+        ctx, "derived_latent_model", f"model:{model}",
         component_projections,
         weights,
         combined_projection,
         combined_outer_projection,
         title=f"{name} — derived latent model ({int(ci[0] * 100)}-{int(ci[1] * 100)}% band)",
-        save_path=plot_path,
         outer_band=outer_ci,
     )
-    return {"fit_path": fit_path, "plot_path": plot_path}
+    return {"model": model, "plots": ["derived_latent_model"]}
 
 
 def build_all_derived_latent_models(
     ctx: RunContext, horizon_months: int | None = None
-) -> dict[str, dict[str, Path]]:
+) -> dict[str, dict[str, Any]]:
     """Calls build_derived_latent_model for every entry in derived_latents. Returns {name:
-    {"fit_path": ..., "plot_path": ...}}. horizon_months defaults to the sweep's longest horizon
+    {"model": ..., "plots": [...]}}. horizon_months defaults to the sweep's longest horizon
     (input_deck.get_build_horizon_months)."""
     deck = ctx.deck
     horizon_months = horizon_months if horizon_months is not None else get_build_horizon_months(deck)

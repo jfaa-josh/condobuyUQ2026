@@ -1,16 +1,14 @@
-"""Run-level outputs (deck section 13, `run`), written once after every scenario has run:
+"""Run-level outputs (deck section 13, `run`), written once after every scenario has run, into the run database
+(store.RunHandle; nothing goes to files any more):
 
-- the SUMMARY across scenarios (summary_table -> workspace/results/summary.csv; results.save_run_summary_plot ->
-  workspace/results/summary.png): every buy scenario side by side, P(buy beats rent) with and without the
-  special-assessment overlay, ΔW's band, expected W_buy / W_rent, who holds the difference fund at the
+- the SUMMARY across scenarios (summary_table -> stage result "summary" of case run:run, plus plot data
+  "run_summary", results.save_run_summary): every buy scenario side by side, P(buy beats rent) with and without
+  the special-assessment overlay, ΔW's band, expected W_buy / W_rent, who holds the difference fund at the
   sale, and the biggest source of ΔW's uncertainty;
-- STALE RESULT FOLDERS (find_stale_results_folders): folders under workspace/results/ this run did NOT write (scenarios
-  since removed from the sweeps). Reported only, never deleted (user, 2026-11-25). Automated results-storage
-  management may come later (see the deck's run header);
-- the RUN MANIFEST (write_run_manifest -> workspace/results/run_info.json): what produced the results now in workspace/results/ --
-  when the run happened, the code's git commit (and whether the working tree had uncommitted changes), the
-  deck's SHA-256 fingerprint, the run settings used, how current each forecast model's data is, every
-  warning and note raised, and the folders written / found stale. The GUI will read it once it's wired.
+- the RUN MANIFEST (finish_run -> the run's row: status + manifest JSON): when the run happened, the code's git
+  commit (and whether the working tree had uncommitted changes), the deck's source and SHA-256 fingerprint (the
+  deck itself is the run's inputs snapshot), the run settings used, how current each forecast model's data is
+  (with each raw file's SHA-256), the models and plot data the run saved, and every warning and note raised.
 """
 
 from __future__ import annotations
@@ -19,7 +17,6 @@ import hashlib
 import json
 import subprocess
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -34,21 +31,15 @@ from condobuyuq2026.input_deck import (
     get_warning_thresholds,
 )
 from condobuyuq2026.paths import REPO_ROOT
-from condobuyuq2026.results import reference_results_dir, scenario_results_dir
+from condobuyuq2026.results import scenario_label
 
-RUN_ROOT_FILES = ("summary.csv", "summary.png", "run_info.json")
 SWEPT_FIELDS = ("alternative", "horizon_years", "residency_state", "purchase_price", "family_loan_repaid_at_sale",
                 "rental_manager", "personal_use_plan")
 
 
-def scenario_folder(scenario: dict[str, Any], ctx: RunContext) -> Path:
-    """workspace/results/<scenario>/ (the parent of scenario_results_dir's carrying_costs/ subfolder)."""
-    return scenario_results_dir(scenario, ctx).parent
-
-
 def summary_table(run: dict[str, Any], ctx: RunContext) -> pd.DataFrame:
-    """One row per buy scenario (runner.run_scenarios' result): the swept values, its results folder and
-    reference case, and the ΔW headline numbers (see the module docstring)."""
+    """One row per buy scenario (runner.run_scenarios' result): its label (results.scenario_label), the swept
+    values, its reference case, and the ΔW headline numbers (see the module docstring)."""
     rows = []
     for scenario in run["scenarios"]:
         dw = scenario["delta_w"]
@@ -56,7 +47,7 @@ def summary_table(run: dict[str, Any], ctx: RunContext) -> pd.DataFrame:
         breakdown = sorted(dw["variance_breakdown"].items(), key=lambda kv: -kv[1])
         overlay = dw["overlay"]
         rows.append({
-            "folder": scenario_folder(scenario, ctx).name,
+            "scenario": scenario_label(scenario),
             **{field: scenario[field] for field in SWEPT_FIELDS},
             "reference_id": scenario["reference_id"],
             "p_buy_beats_rent": dw["p_buy_beats_rent"],
@@ -75,24 +66,8 @@ def summary_table(run: dict[str, Any], ctx: RunContext) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def written_folders(run: dict[str, Any], ctx: RunContext) -> list[Path]:
-    """Every workspace/results/ folder this run wrote: each buy scenario's and each reference case's."""
-    folders = {scenario_folder(s, ctx) for s in run["scenarios"]}
-    folders |= {reference_results_dir(rid, case, ctx) for rid, case in run["reference_cases"].items()}
-    return sorted(folders)
-
-
-def find_stale_results_folders(written: list[Path], ctx: RunContext) -> list[Path]:
-    """Folders directly under workspace/results/ this run did NOT write. Reported, never deleted."""
-    if not ctx.workspace.results_dir.exists():
-        return []
-    keep = {p.resolve() for p in written}
-    return sorted(p for p in ctx.workspace.results_dir.iterdir() if p.is_dir() and p.resolve() not in keep)
-
-
 def collect_warnings(run: dict[str, Any], stale_forecasts: list[str], rental_prior_results: dict[str, Any],
-                     carrying_cost_prior_results: dict[str, Any], stale_folders: list[Path],
-                     ctx: RunContext, forecast_checks: dict[str, Any] | None = None) -> list[dict[str, str]]:
+                     carrying_cost_prior_results: dict[str, Any], ctx: RunContext, forecast_checks: dict[str, Any] | None = None) -> list[dict[str, str]]:
     """Every warning / note the run raised, as {"where", "message"} (the same ones the CLI prints)."""
     warnings: list[dict[str, str]] = []
     if stale_forecasts:
@@ -105,7 +80,7 @@ def collect_warnings(run: dict[str, Any], stale_forecasts: list[str], rental_pri
         warnings.append({"where": "utilities prior", "message": message})
     threshold = get_warning_thresholds(ctx.deck)["special_assessment_tail"]
     for scenario in run["scenarios"]:
-        where = scenario_folder(scenario, ctx).name
+        where = scenario_label(scenario)
         special = scenario["carrying_costs"]["special_assessment"]
         if special["enabled"] and special["folded_tail_probability"] > threshold:
             warnings.append({"where": where, "message": (
@@ -113,10 +88,6 @@ def collect_warnings(run: dict[str, Any], stale_forecasts: list[str], rental_pri
                 f"> {threshold:.1%}: raise carrying_costs.special_assessment.k_max")})
         warnings += [{"where": where, "message": flag} for flag in scenario["taxes"]["flags"]]
         warnings += [{"where": where, "message": flag} for flag in scenario["delta_w"]["flags"]]
-    if stale_folders:
-        warnings.append({"where": "workspace/results/", "message": (
-            f"{len(stale_folders)} folder(s) not written by this run (old scenarios?): "
-            + ", ".join(p.name for p in stale_folders))})
     return warnings
 
 
@@ -143,23 +114,27 @@ def _deck_record(ctx: RunContext) -> dict[str, str | None]:
     return {"path": shown, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
-def write_run_manifest(run: dict[str, Any], ctx: RunContext, started: datetime, warnings: list[dict[str, str]],
-                       written: list[Path], stale_folders: list[Path], outputs: dict[str, Path]) -> Path:
-    """Writes <workspace>/results/run_info.json (see the module docstring) and returns its path."""
+def run_manifest(run: dict[str, Any], ctx: RunContext, started: datetime,
+                 warnings: list[dict[str, str]]) -> dict[str, Any]:
+    """The run manifest (see the module docstring), as a dict."""
     deck = ctx.deck
+    handle = ctx.require_run()
     finished = datetime.now().astimezone()
     status = _git("status", "--porcelain")
     forecast_data = {}
     for name in FORECAST_MODEL_BUILD_SCRIPTS:
         model_name = deck["forecast_models"][name]["model_name"]
         latest, expected = latest_data_month(model_name, ctx.workspace), expected_latest_month(name)
+        raw = ctx.workspace.raw_csv_path(model_name)
         forecast_data[name] = {
             "model_name": model_name,
             "latest_data_month": f"{latest[0]}-{latest[1]:02d}",
             "expected_by_now": f"{expected[0]}-{expected[1]:02d}",
             "stale": latest < expected,
+            "raw_data_sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
         }
-    manifest = {
+    return {
+        "run_id": handle.run_id,
         "run_started": started.isoformat(timespec="seconds"),
         "run_finished": finished.isoformat(timespec="seconds"),
         "duration_seconds": round((finished - started).total_seconds(), 1),
@@ -177,12 +152,15 @@ def write_run_manifest(run: dict[str, Any], ctx: RunContext, started: datetime, 
         "forecast_data": forecast_data,
         "scenario_count": len(run["scenarios"]),
         "reference_case_count": len(run["reference_cases"]),
-        "outputs": {key: ctx.workspace.relative(path) for key, path in outputs.items()},
-        "folders_written": [ctx.workspace.relative(p) for p in written],
-        "stale_folders": [ctx.workspace.relative(p) for p in stale_folders],
+        "models": handle.model_names(),
+        "plot_count": handle.plot_count(),
         "warnings": warnings,
     }
-    path = ctx.workspace.results_dir / "run_info.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    return path
+
+
+def finish_run(run: dict[str, Any], ctx: RunContext, started: datetime,
+               warnings: list[dict[str, str]]) -> dict[str, Any]:
+    """Marks the run completed in the run database, with its manifest (run_manifest). Returns the manifest."""
+    manifest = run_manifest(run, ctx, started, warnings)
+    ctx.require_run().finish("completed", json.dumps(manifest, default=str))
+    return manifest

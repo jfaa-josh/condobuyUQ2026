@@ -29,7 +29,6 @@ preserves each month's mean and variance only.
 
 from __future__ import annotations
 
-import json
 import math
 import statistics
 from typing import Any
@@ -47,6 +46,7 @@ from condobuyuq2026.input_deck import (
     get_rental_operations_sources,
     get_report_quantiles,
 )
+from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_monthly_series
 
 
@@ -327,10 +327,9 @@ def build_rental_operations_prior_models(ctx: RunContext) -> dict[str, dict[str,
     annual sources spread by season), the seasonal patterns, each month's fit (n, mean, std, cv, median,
     sigma_log = year-to-year, level_sigma_log = persistent, hard_zero, pooled_cv_used), year-1 bands,
     and warnings. Occupancy's fit.json also holds YOUR rentable and rented nights by month under the FIRST
-    personal_use plan (scenarios use their own plan's; the fit itself doesn't depend on personal use). Returns {name: {"fit_path",
-    "plot_path", ...summary}} for reporting.print_rental_operations_prior_build_report."""
+    personal_use plan (scenarios use their own plan's; the fit itself doesn't depend on personal use). Returns {name: {"model",
+    "plots", ...summary}} for reporting.print_rental_operations_prior_build_report."""
     # Imported here: rental_operations reads the fit.json this function writes.
-    from condobuyuq2026.plotting.rental_plots import plot_rental_prior
     from condobuyuq2026.rental_operations import rentable_nights_by_month, rented_nights_by_month
 
     deck = ctx.deck
@@ -430,12 +429,11 @@ def build_rental_operations_prior_models(ctx: RunContext) -> dict[str, dict[str,
     note = "Warnings: " + "; ".join(fit["warnings"]) if fit["warnings"] else None
     ci_text = f"{ci[0]:.0%}-{ci[1]:.0%}"
     for name, payload in (("occupancy", occupancy_json), ("adr", adr_json)):
-        fit_path = ctx.workspace.model_fit_path(rental_prior_path(name))
-        with fit_path.open("w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-        plot_path = ctx.workspace.model_plots_dir(rental_prior_path(name)) / "model.png"
+        model = rental_prior_path(name)
+        ctx.require_run().save_model(model, payload)
         if name == "occupancy":
-            plot_rental_prior(
+            save_plot(
+                ctx, "rental_prior", f"model:{model}",
                 title=f"Occupancy prior: fitted per month vs raw sources (band {ci_text}, year 1)",
                 ylabel="Occupancy (share of nights available)",
                 monthly_bands=occupancy_bands,
@@ -443,13 +441,13 @@ def build_rental_operations_prior_models(ctx: RunContext) -> dict[str, dict[str,
                 annual={"sources": occupancy_annual_sources, "fitted": occupancy_annual},
                 annual_ylabel="Annual occupancy",
                 value_format="{:.1%}",
-                save_path=plot_path,
                 nights={**nights_bands, "cap": [rentable[m] for m in MONTH_KEYS]},
                 note=note,
                 outer_band=get_outer_band(deck),
             )
         else:
-            plot_rental_prior(
+            save_plot(
+                ctx, "rental_prior", f"model:{model}",
                 title=f"ADR prior: fitted per month vs raw sources (closing-date $, band {ci_text}, year 1)",
                 ylabel="ADR (USD per rented night)",
                 monthly_bands=adr_bands,
@@ -457,11 +455,10 @@ def build_rental_operations_prior_models(ctx: RunContext) -> dict[str, dict[str,
                 annual={"sources": adr_annual_sources, "fitted": adr_annual},
                 annual_ylabel="Annual ADR (nights-weighted)",
                 value_format="${:,.0f}",
-                save_path=plot_path,
                 note=note,
                 outer_band=get_outer_band(deck),
             )
-        results[name] = {"fit_path": fit_path, "plot_path": plot_path, "annual_band": payload["annual_band"]}
+        results[name] = {"model": model, "plots": 1, "annual_band": payload["annual_band"]}
     results["occupancy"]["annual_rented_nights"] = occupancy_json["annual_rented_nights"]
     results["occupancy"]["warnings"] = fit["warnings"]
     results["occupancy"]["source_count"] = sum(s["include"] for s in all_sources)
@@ -487,18 +484,17 @@ def _source_year1_gross(source: dict[str, Any], fitted: dict[str, Any] | None, f
 
 def build_manager_comparison(ctx: RunContext) -> dict[str, Any]:
     """Compares the rental_operations.managers fee options (user, 2026-11-30: "the 25% manager's projection
-    vs Vail's real year at its 50/50 split"). Needs the rental priors' fit.json (build_rental_operations_prior_
-    models) and the `adr` derived latent. Writes workspace/models/rental_operations_priors/manager_comparison/
-    comparison.json + plots/net_by_manager.png:
+    vs Vail's real year at its 50/50 split"). Needs the rental priors (build_rental_operations_prior_models) and
+    the `adr` derived latent in the run. Saves model "rental_operations_priors/manager_comparison" and its plot
+    data ("manager_comparison"):
       - year-1 gross rent from the FITTED prior (all included sources; rental_operations.compute_rental_
         operations for a 1-year horizon, so the same numbers a scenario's year 1 shows) and each manager's
         net = gross x that manager's keep fraction;
       - each source ON ITS OWN (its own occupancy and ADR, your personal use, closing-date $, no growth) and
         what it nets under every manager; a source tagged `manager:` is highlighted under that manager;
       - break-even: manager B nets more than manager A whenever B's gross >= keep_A / keep_B x A's gross.
-    Returns {"fit_path", "plot_path", "managers": [{name, keep_fraction, net_mean}], "gross_mean"}."""
+    Returns {"model", "plots", "managers": [{name, keep_fraction, net_mean}], "gross_mean"}."""
     from condobuyuq2026.input_deck import get_rental_managers
-    from condobuyuq2026.plotting.rental_plots import plot_manager_comparison
     from condobuyuq2026.rental_operations import compute_rental_operations, rentable_nights_by_month
 
     deck = ctx.deck
@@ -544,10 +540,9 @@ def build_manager_comparison(ctx: RunContext) -> dict[str, Any]:
         "outer_band": list(get_outer_band(deck)),
     }
     name = "rental_operations_priors/manager_comparison"
-    fit_path = ctx.workspace.model_fit_path(name).with_name("comparison.json")
-    fit_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    plot_path = plot_manager_comparison(payload, ctx.workspace.model_plots_dir(name) / "net_by_manager.png")
-    return {"fit_path": fit_path, "plot_path": plot_path, "gross_mean": pooled_gross["mean"],
+    ctx.require_run().save_model(name, payload)
+    save_plot(ctx, "manager_comparison", f"model:{name}", payload)
+    return {"model": name, "plots": 1, "gross_mean": pooled_gross["mean"],
             "managers": [{"name": m["name"], "keep_fraction": m["keep_fraction"], "net_mean": m["net_mean"]}
                          for m in payload["managers"]],
             "break_even": break_even}

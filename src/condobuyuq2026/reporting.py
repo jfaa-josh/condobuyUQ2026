@@ -13,9 +13,9 @@ def print_rental_operations_prior_build_report(results: dict[str, dict[str, Any]
     """Prints the rental_operations prior build (utils.rental_prior_utils.build_rental_operations_prior_models):
     where each prior was saved, its fitted annual median and band, your annual rented nights, and any fit
     warnings."""
-    print("\nSaving rental_operations priors to //models/rental_operations_priors/...")
+    print("\nSaving rental_operations priors to the run (models rental_operations_priors/*)...")
     for name, result in results.items():
-        print(f"{name}: saved fit to {result['fit_path']}, plot to {result['plot_path']}")
+        print(f"{name}: saved model {result['model']} + {result['plots']} plot(s) of data")
     occupancy, adr = results["occupancy"]["annual_band"], results["adr"]["annual_band"]
     nights = results["occupancy"]["annual_rented_nights"]
     print(
@@ -28,30 +28,30 @@ def print_rental_operations_prior_build_report(results: dict[str, dict[str, Any]
         print(f"  WARNING: {warning}")
 
 
-def print_derived_latent_build_report(results: dict[str, dict[str, Path]]) -> None:
+def print_derived_latent_build_report(results: dict[str, dict[str, Any]]) -> None:
     """Prints one line per derived_latents entry build result -- results as returned by
-    utils.manual_utils.build_all_derived_latent_models (name -> {"fit_path", "plot_path"})."""
-    print('\nSaving derived variables to //models/derived_variables/...')
-    for name, _paths in results.items():
-        print(f"{name}: saved fit to /{name} and plot to /{name}/plots")
+    utils.manual_utils.build_all_derived_latent_models (name -> {"model", "plots"})."""
+    print("\nSaving derived variables to the run (models derived_variables/*)...")
+    for name, result in results.items():
+        print(f"{name}: saved model {result['model']} + {len(result['plots'])} plot(s) of data")
 
 
 def print_carrying_cost_prior_build_report(results: dict[str, dict[str, Any]]) -> None:
     """Prints one line per carrying_costs prior build result -- results as returned by
-    utils.prior_utils.build_all_carrying_cost_prior_models (name -> {"fit_path", "plot_path", ...}).
+    utils.prior_utils.build_all_carrying_cost_prior_models (name -> {"model", "plots", ...}).
     For market_value (the one INFORMED entry, see carrying_costs.INFORMED_CARRYING_COST_PRIORS), if
     at least 2 real observations exist, also prints the fitted Denver-to-Keystone calibration line
     (utils.prior_utils.fit_market_value_calibration's own slope/intercept) plus one line per
     observation showing how far the fitted line's own prediction is from what was actually recorded
     -- so it's visible on every run how well the line fits the known data, not just in the saved
     plot."""
-    print("\nSaving carrying-cost priors to //models/carrying_cost_priors/...")
+    print("\nSaving carrying-cost priors to the run (models carrying_cost_priors/*)...")
     for name, paths in results.items():
-        print(f"{name}: saved fit to {paths['fit_path']}, plot to {paths['plot_path']}")
+        print(f"{name}: saved model {paths['model']} + {paths['plots']} plot(s) of data")
         if "calibration_report" in paths:
             calibration = paths["calibration_report"]
             print(
-                f"  market_value calibration saved to {paths['calibration_plot_path']}: "
+                "  market_value calibration (plot data market_value_calibration): "
                 f"slope={calibration['slope']:,.1f}, intercept={calibration['intercept']:,.0f}"
             )
             for observation in calibration["observations"]:
@@ -181,11 +181,6 @@ def print_carrying_costs_report(carrying_costs: dict[str, Any]) -> None:
         )
 
 
-def print_rental_operations_result_plots_report(result_plots: dict[str, Path]) -> None:
-    """One line: where this scenario's rental result plots went (results.save_rental_operations_result_plots)."""
-    print(f"  saved {len(result_plots)} rental result plots to {result_plots['occupancy'].parent} "
-          f"(+ {result_plots['net_rental_income'].name} one level up)")
-
 
 def print_rental_operations_report(rental_operations: dict[str, Any]) -> None:
     """Prints one buy scenario's rental projection (rental_operations.compute_rental_operations): horizon
@@ -224,12 +219,6 @@ def print_personal_use_report(personal_use: dict[str, Any]) -> None:
     )
 
 
-def print_personal_use_result_plots_report(result_plots: dict[str, Path]) -> None:
-    """One line: where this scenario's personal_use plot went (results.save_personal_use_result_plots)."""
-    print(f"  saved {len(result_plots)} personal_use result plot to {result_plots['alternate_lodging_cost'].parent}")
-
-
-
 
 def print_special_assessment_report(special_assessment: dict[str, Any], threshold: float) -> None:
     """Prints one buy scenario's special-assessment model (see carrying_costs.
@@ -259,14 +248,6 @@ def print_special_assessment_report(special_assessment: dict[str, Any], threshol
             f"understating cost there -- raise carrying_costs.special_assessment.k_max"
         )
 
-
-def print_carrying_cost_result_plots_report(result_plots: dict[str, Path]) -> None:
-    """Prints where one scenario's own SCALED carrying-cost plots were saved (see
-    results.save_carrying_cost_result_plots) -- workspace/results/<scenario>/carrying_costs/, one line total
-    rather than one per plot (the folder itself is the useful pointer; the report's own year-1
-    breakdown line already shows the numbers)."""
-    folder = next(iter(result_plots.values())).parent
-    print(f"  saved {len(result_plots)} carrying-cost result plots to {folder}")
 
 
 def print_taxes_report(taxes: dict[str, Any]) -> None:
@@ -325,14 +306,6 @@ def print_exit_report(exit_result: dict[str, Any]) -> None:
     )
 
 
-def print_exit_result_plots_report(result_plots: dict[str, Path]) -> None:
-    """One line: where this scenario's exit plot went (results.save_exit_result_plots)."""
-    print(f"  saved {len(result_plots)} exit result plot to {result_plots['sale_proceeds'].parent}")
-
-
-def print_tax_result_plots_report(result_plots: dict[str, Path]) -> None:
-    """One line: where this scenario's taxes plot went (results.save_tax_result_plots)."""
-    print(f"  saved {len(result_plots)} taxes result plot to {result_plots['tax_effects_by_year'].parent}")
 
 
 def print_renter_taxes_report(taxes: dict[str, Any]) -> None:
@@ -355,10 +328,6 @@ def print_capital_markets_report(capital_markets: dict[str, Any]) -> None:
         f"sale gain ${sale['gain']:,.0f} taxed at {sale['effective_rate']:.1%}"
     )
 
-
-def print_capital_markets_result_plots_report(result_plots: dict[str, Path]) -> None:
-    """One line: where this reference case's capital_markets plot went (results.save_capital_markets_result_plots)."""
-    print(f"  saved {len(result_plots)} capital_markets result plot to {result_plots['portfolio'].parent}")
 
 
 def print_reference_report(reference_id: int, reference_case: dict[str, Any]) -> None:
@@ -394,10 +363,6 @@ def print_rent_reference_report(rent_reference: dict[str, Any]) -> None:
     print(f"  year 1: lease=${year_1['lease_mean']:,.0f} (as entered; first increase at the 1st anniversary of closing)")
 
 
-def print_rent_reference_result_plots_report(result_plots: dict[str, Path]) -> None:
-    """One line: where this reference case's rent_reference plot went (results.save_rent_reference_result_plots)."""
-    print(f"  saved {len(result_plots)} rent_reference result plot to {result_plots['alt_lease_cost'].parent}")
-
 
 def print_reference_cache_hit(reference_id: int) -> None:
     """Prints that reference_id's result is being reused rather than run again -- see
@@ -426,10 +391,6 @@ def print_delta_w_report(delta_w: dict[str, Any], reference_id: int) -> None:
         print(f"  NOTE: {flag}")
 
 
-def print_delta_w_result_plots_report(result_plots: dict[str, Path]) -> None:
-    """One line: where this scenario's ΔW plots went (results.save_delta_w_result_plots)."""
-    print(f"  saved {len(result_plots)} delta W result plots to {result_plots['distribution'].parent}")
-
 
 def print_forecast_model_refresh(name: str, model_name: str, script_path: Path) -> None:
     """Prints that forecast_models.<name>'s data was stale and its build script is being re-run to
@@ -452,30 +413,21 @@ def print_stale_forecast_models_warning(stale: list[str]) -> None:
     )
 
 
-def print_run_summary_report(paths: dict[str, Path], scenario_count: int) -> None:
-    """One developer line: where the cross-scenario summary went (results.save_run_summary)."""
-    print(f"run summary: {scenario_count} scenario(s) -> {paths['summary_csv']} and {paths['summary_png'].name}")
+def print_run_summary_report(scenario_count: int) -> None:
+    """One developer line: the cross-scenario summary was saved (results.save_run_summary)."""
+    print(f"run summary: {scenario_count} scenario(s) -> stage result run:summary + plot data run_summary")
 
 
-def print_stale_results_warning(stale_folders: list[Path]) -> None:
-    """Warns about workspace/results/ folders this run didn't write (run_outputs.find_stale_results_folders). Never
-    deletes them (user, 2026-11-25)."""
-    if stale_folders:
-        print(
-            f"WARNING: {len(stale_folders)} folder(s) in workspace/results/ were not written by this run (scenarios no longer "
-            f"in the sweeps?), left as they are: {', '.join(p.name for p in stale_folders)}"
-        )
-
-
-def print_run_manifest_report(path: Path, warning_count: int) -> None:
-    """One developer line: where the run manifest went (run_outputs.write_run_manifest)."""
-    print(f"run manifest: {path} ({warning_count} warning(s)/note(s) recorded)")
+def print_run_manifest_report(manifest: dict[str, Any], warning_count: int, db_path: Path) -> None:
+    """One developer line: the run finished and where it lives (run_outputs.finish_run)."""
+    print(f"run {manifest['run_id']} completed: {manifest['scenario_count']} scenario(s), {len(manifest['models'])} "
+          f"model(s), {manifest['plot_count']} plot(s) of data, {warning_count} warning(s)/note(s) -> {db_path}")
 
 
 def print_forecast_model_check_report(results: dict[str, dict[str, Any]]) -> None:
     """utils.distribution_checks: one developer line per founding model (where its check plots went, and how often
     actual outcomes fell inside the report band at each horizon), then its coverage warnings."""
-    print("\nChecking forecast models against their own data (workspace/models/<model>/plots/fit_check.png, horizon_check.png)...")
+    print("\nChecking forecast models against their own data (plot data forecast_fit_check, forecast_horizon_check)...")
     for name, r in results.items():
         fit = r["fit_check"]
         horizons = ", ".join(f"{h} yr {v['report_coverage']:.0%} (spread x{v['spread_ratio']:.2f})"
@@ -490,5 +442,11 @@ def print_forecast_model_check_report(results: dict[str, dict[str, Any]]) -> Non
 def print_manager_comparison_report(result: dict[str, Any]) -> None:
     """utils.rental_prior_utils.build_manager_comparison: where it went, and each manager's expected year-1 net."""
     nets = ", ".join(f"{m['name']} ${m['net_mean']:,.0f} (keeps {m['keep_fraction']:.1%})" for m in result["managers"])
-    print(f"manager comparison: saved to {result['fit_path']}, plot to {result['plot_path']}")
+    print(f"manager comparison: saved model {result['model']} + {result['plots']} plot(s) of data")
     print(f"  year 1 expected gross ${result['gross_mean']:,.0f}; net by manager: {nets}")
+
+
+def print_plots_stored(what: str, count: int) -> None:
+    """One developer line: how many plots a stage saved as plot data in the run database (drawn on demand,
+    plotting.registry.render_plot)."""
+    print(f"  stored {count} {what} plot{'s' if count != 1 else ''} (plot data; drawn on demand)")
