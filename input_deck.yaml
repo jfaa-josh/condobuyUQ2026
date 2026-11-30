@@ -1285,3 +1285,11 @@ run:
       # into k_max. When that folded-in chance exceeds this, the run warns you to raise k_max.
       kind: constant
       value: 0.01
+    forecast_band_coverage:
+      # WHAT TO ENTER: a tolerance in probability points (0-1, default 0.10 = 10 points).
+      # HOW IT'S USED: every run checks each founding forecast model against its own data (plots in
+      # models/<model>/plots/fit_check.png and horizon_check.png). For the training points and at each horizon
+      # in use, it counts how often what actually happened fell inside the model's report band (it should be
+      # the band's width, e.g. 80% for 10%-90%). When that differs by more than this, the run warns.
+      kind: constant
+      value: 0.10

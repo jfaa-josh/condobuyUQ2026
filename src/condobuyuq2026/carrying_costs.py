@@ -206,7 +206,8 @@ def project_market_value_schedule(scenario: dict[str, Any], deck: dict[str, Any]
     Returns a DataFrame indexed by year (1..horizon_years) with columns "median"/"lo"/"hi" -- the
     FULL band per year (project_sale_price only covers the sale): this is exactly what's
     meant to flow through into property tax's own assessed_value/tax, per the user's explicit
-    request that these come out as a real distribution, not a point estimate.
+    request that these come out as a real distribution, not a point estimate -- plus "mean"
+    (known + projected x exp(sigma^2 / 2)), for the taxes' expected-value convention.
     """
     deck = deck if deck is not None else load_deck()
     change_magnitude = _load_carrying_cost_prior_fit("market_value")
@@ -215,14 +216,15 @@ def project_market_value_schedule(scenario: dict[str, Any], deck: dict[str, Any]
 
     horizon_years = scenario["horizon_years"]
     years = list(range(1, horizon_years + 1))
-    medians, los, his = [], [], []
+    medians, los, his, means = [], [], [], []
     for year in years:
         period = resolve_period(change_magnitude["periods"], year * 12)
         known, projected, sigma = period["known_value"], period["projected_value"], period["growth_sigma"]
         medians.append(known + projected)
         los.append(known + projected * np.exp(z_lo * sigma))
         his.append(known + projected * np.exp(z_hi * sigma))
-    return pd.DataFrame({"median": medians, "lo": los, "hi": his}, index=pd.Index(years))
+        means.append(known + projected * np.exp(sigma**2 / 2))
+    return pd.DataFrame({"median": medians, "lo": los, "hi": his, "mean": means}, index=pd.Index(years))
 
 
 def property_tax_calendar_year(h_months: int, deck: dict[str, Any] | None = None) -> int:
@@ -283,7 +285,9 @@ def compute_property_tax_schedule(scenario: dict[str, Any], deck: dict[str, Any]
     for market_value's own band.
 
     Returns a DataFrame indexed by year (1..horizon_years) with columns "assessed_value_median",
-    "assessed_value_lo", "assessed_value_hi", "tax_median", "tax_lo", "tax_hi" -- ONLY the combined
+    "assessed_value_lo", "assessed_value_hi", "tax_median", "tax_lo", "tax_hi", "tax_mean" (the tax at the
+    MEAN market value: the expected tax wherever the model is linear in value, as for CO below the $700k local-
+    reduction cap; used by taxes.py's expected-value deductions) -- ONLY the combined
     total (local + school collapsed into one) is ever exposed, per the user's explicit request; the
     component split itself is an internal computation detail.
     """
@@ -298,6 +302,9 @@ def compute_property_tax_schedule(scenario: dict[str, Any], deck: dict[str, Any]
             result = property_tax_for_value(market_value_schedule.loc[year, band], tax_year, deck)
             columns[f"assessed_value_{band}"].append(float(result["assessed_value"]))
             columns[f"tax_{band}"].append(float(result["tax"]))
+        columns.setdefault("tax_mean", []).append(
+            float(property_tax_for_value(market_value_schedule.loc[year, "mean"], tax_year, deck)["tax"])
+        )
     return pd.DataFrame(columns, index=market_value_schedule.index)
 
 
@@ -331,7 +338,17 @@ def _load_carrying_cost_prior_fit(name: str) -> dict[str, Any]:
     return load_fit(path)
 
 
-def _project_carrying_cost_prior(name: str, horizon_years: int, deck: dict[str, Any] | None = None) -> pd.Series:
+def _period_value(period: dict[str, Any], statistic: str) -> float:
+    """A saved period's median (known + projected) or mean (known + projected x exp(sigma^2 / 2)): its lognormal
+    part's median is `projected`."""
+    if statistic == "mean":
+        return period["known_value"] + period["projected_value"] * math.exp(period["growth_sigma"] ** 2 / 2)
+    return period["known_value"] + period["projected_value"]
+
+
+def _project_carrying_cost_prior(
+    name: str, horizon_years: int, deck: dict[str, Any] | None = None, statistic: str = "median"
+) -> pd.Series:
     """Projects insurance_annual/maintenance_annual to a per-year Series (1..horizon_years) -- a pure
     LOOKUP against its saved FULL-MONTHLY-RESOLUTION `periods` (see
     utils.prior_utils.bake_monthly_periods), no re-projection at scenario-run time (standardized
@@ -343,11 +360,11 @@ def _project_carrying_cost_prior(name: str, horizon_years: int, deck: dict[str, 
     holds the value AT h=year*12, its own period's end -- see bake_monthly_periods's own docstring)."""
     config = _load_carrying_cost_prior_fit(name)
     periods_by_year = [resolve_period(config["periods"], year * 12 - 1) for year in range(1, horizon_years + 1)]
-    values = [period["known_value"] + period["projected_value"] for period in periods_by_year]
+    values = [_period_value(period, statistic) for period in periods_by_year]
     return pd.Series(values, index=pd.Index(range(1, horizon_years + 1)), name=name)
 
 
-def _project_hoa_dues_annual(horizon_years: int, deck: dict[str, Any] | None = None) -> pd.Series:
+def _project_hoa_dues_annual(horizon_years: int, deck: dict[str, Any] | None = None, statistic: str = "median") -> pd.Series:
     """Annual HOA total = sum of the 12 MONTHLY periods falling in that year (see
     utils.prior_utils.bake_hoa_monthly_periods -- each month's own payment, including January's
     association-fee spike, already correctly split) -- hoa_dues_annual is a genuine monthly bill, so
@@ -358,7 +375,7 @@ def _project_hoa_dues_annual(horizon_years: int, deck: dict[str, Any] | None = N
     periods = config["periods"]
     totals = [
         sum(
-            period["known_value"] + period["projected_value"]
+            _period_value(period, statistic)
             for period in periods
             if (year - 1) * 12 <= period["start_month"] < year * 12
         )
@@ -498,7 +515,7 @@ def compute_special_assessment(scenario: dict[str, Any], deck: dict[str, Any] | 
     }
 
 
-def _project_utilities_annual(horizon_years: int, deck: dict[str, Any] | None = None) -> pd.Series:
+def _project_utilities_annual(horizon_years: int, deck: dict[str, Any] | None = None, statistic: str = "median") -> pd.Series:
     """Annual utilities cost = sum of the 12 MONTHLY periods falling in that year (see
     utils.prior_utils.bake_calendar_month_periods) -- a pure LOOKUP, no re-projection at scenario-run
     time, same convention as _project_hoa_dues_annual."""
@@ -506,7 +523,7 @@ def _project_utilities_annual(horizon_years: int, deck: dict[str, Any] | None = 
     periods = config["periods"]
     totals = [
         sum(
-            period["known_value"] + period["projected_value"]
+            _period_value(period, statistic)
             for period in periods
             if (year - 1) * 12 <= period["start_month"] < year * 12
         )
@@ -525,7 +542,8 @@ def compute_carrying_costs_schedule(
     Returns a DataFrame indexed by year (1..horizon_years) with columns: property_tax (the MEDIAN
     tax figure only -- see compute_carrying_costs' "property_tax_schedule" for the full band),
     hoa_dues, insurance, maintenance, utilities, total (the sum of the other five, using
-    property_tax's median). No special-assessment column: it's excluded from every total (see
+    property_tax's median) -- all MEDIANS -- and the same six as EXPECTED values with a "_mean" suffix
+    (property_tax_mean, ..., total_mean; taxes.py uses these). No special-assessment column: it's excluded from every total (see
     compute_special_assessment) -- taxes.py sums this frame's columns, so adding one here would
     silently pull it back in."""
     deck = deck if deck is not None else load_deck()
@@ -544,6 +562,15 @@ def compute_carrying_costs_schedule(
         }
     )
     schedule["total"] = schedule.sum(axis=1)
+    # EXPECTED (mean) values too (2026-11-28): taxes.py deducts these, matching its expected-value convention
+    # (gross rent is the mean too). The plain columns above stay the medians the reports and plots show.
+    schedule["property_tax_mean"] = property_tax_schedule["tax_mean"]
+    schedule["hoa_dues_mean"] = _project_hoa_dues_annual(horizon_years, deck, "mean")
+    schedule["insurance_mean"] = _project_carrying_cost_prior("insurance_annual", horizon_years, deck, "mean")
+    schedule["maintenance_mean"] = _project_carrying_cost_prior("maintenance_annual", horizon_years, deck, "mean")
+    schedule["utilities_mean"] = _project_utilities_annual(horizon_years, deck, "mean")
+    schedule["total_mean"] = schedule[[f"{c}_mean" for c in ("property_tax", "hoa_dues", "insurance", "maintenance",
+                                                             "utilities")]].sum(axis=1)
     return schedule
 
 

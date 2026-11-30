@@ -5,6 +5,11 @@ reporting lag. OFF by default: only with --refresh does a stale entry get its ru
 script re-run (live API calls, see condobuyuq2026.freshness.refresh_stale_forecast_models). Without
 --refresh, stale entries just get a one-line warning and the run continues on the saved models.
 
+Stage 0.5: check each founding forecast model against its own data (condobuyuq2026.utils.distribution_checks):
+models/<model>/plots/fit_check.png (every training point over the fit's assumed distribution) and
+horizon_check.png (the projection vs what actually happened, at 1 year and every horizon in the sweep), with a
+warning when coverage strays beyond run.warning_thresholds.forecast_band_coverage.
+
 Stage 1: combine the three fitted forecast_models (general/home_price/market) into each
 derived_latents entry's model, per the deck's weights -- see
 condobuyuq2026.utils.manual_utils.build_all_derived_latent_models for how, and input_deck.yaml's
@@ -56,6 +61,7 @@ from condobuyuq2026.input_deck import get_build_horizon_months, load_deck
 from condobuyuq2026.reporting import (
     print_carrying_cost_prior_build_report,
     print_derived_latent_build_report,
+    print_forecast_model_check_report,
     print_rental_operations_prior_build_report,
     print_run_manifest_report,
     print_run_summary_report,
@@ -71,6 +77,7 @@ from condobuyuq2026.run_outputs import (
     written_folders,
 )
 from condobuyuq2026.runner import run_scenarios
+from condobuyuq2026.utils.distribution_checks import build_all_forecast_model_checks
 from condobuyuq2026.utils.manual_utils import build_all_derived_latent_models
 from condobuyuq2026.utils.prior_utils import build_all_carrying_cost_prior_models
 from condobuyuq2026.utils.rental_prior_utils import build_rental_operations_prior_models
@@ -96,6 +103,10 @@ if __name__ == "__main__":
     if stale_forecasts and not args.refresh:
         print_stale_forecast_models_warning(stale_forecasts)
 
+    # Stage 0.5: check each founding model against its own data (diagnostic plots + coverage warnings).
+    forecast_checks = build_all_forecast_model_checks(deck)
+    print_forecast_model_check_report(forecast_checks)
+
     build_horizon_months = get_build_horizon_months(deck)  # the sweep's longest horizon
     results = build_all_derived_latent_models(deck, build_horizon_months)
     print_derived_latent_build_report(results)
@@ -118,6 +129,6 @@ if __name__ == "__main__":
     stale_folders = find_stale_results_folders(written)
     print_stale_results_warning(stale_folders)
     warnings = collect_warnings(run, stale_forecasts, rental_prior_results, carrying_cost_prior_results,
-                                stale_folders, deck)
+                                stale_folders, deck, forecast_checks)
     manifest = write_run_manifest(run, deck, started, warnings, written, stale_folders, summary_paths)
     print_run_manifest_report(manifest, len(warnings))

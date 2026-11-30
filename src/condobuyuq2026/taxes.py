@@ -51,6 +51,9 @@ evaluates it at other prices too, for net equity's exact bands and mean.
   Engine items: recapture -> unrecaptured_1250; long-term -> ltcg; short-term gain and the ordinary loss
   -> rental_income (ordinary, property-source, net investment income for NIIT).
 
+CARRYING COSTS (property tax and the shared expenses): each year's EXPECTED (mean) amounts, the
+carrying-cost schedule's "_mean" columns (since 2026-11-28; they were medians, 0-3% lower).
+
 gross_rent: each year's EXPECTED (mean) gross rental revenue from scenario["rental_operations"],
 before lodging tax (guest-paid) and fees. Taxes are POINT estimates on these means; propagating revenue
 uncertainty through the nonlinear tax rules is a later (ΔW-stage) concern.
@@ -274,14 +277,17 @@ def compute_owner_tax_schedule(
     carrying_costs_schedule = (
         carrying_costs["annual_schedule"] if carrying_costs else compute_carrying_costs_schedule(scenario, deck)
     )
-    property_tax_by_year = carrying_costs_schedule["property_tax"]
+    # EXPECTED (mean) costs, like gross rent (2026-11-28; the schedule's plain columns are medians).
+    property_tax_by_year = carrying_costs_schedule["property_tax_mean"]
     # Special assessments are deliberately NOT here (2026-11-22): they're excluded from every
     # carrying-cost total and applied later as a tail-risk overlay on ΔW, using PRE-TAX amounts.
     # OPEN QUESTION, to revisit when finalizing that model: the IRS generally ADDS an assessment for
     # improvements (roof, siding) to the property's cost basis (reducing the taxable gain at sale)
     # rather than deducting it as a yearly expense -- see .claude/implementation-plan.md's "Final
     # reporting: special-assessment overlay".
-    shared_expenses_by_year = carrying_costs_schedule[["hoa_dues", "insurance", "maintenance", "utilities"]].sum(axis=1)
+    shared_expenses_by_year = carrying_costs_schedule[
+        ["hoa_dues_mean", "insurance_mean", "maintenance_mean", "utilities_mean"]
+    ].sum(axis=1)
 
     mortgage_interest_by_year = _annual_mortgage_interest(scenario, horizon_years)
     gross_rent_schedule = gross_rent_by_year(scenario, deck)

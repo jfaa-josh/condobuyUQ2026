@@ -838,12 +838,18 @@ def get_solver_settings(deck: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def get_warning_thresholds(deck: dict[str, Any] | None = None) -> dict[str, float]:
-    """run.warning_thresholds, validated: {"special_assessment_tail": probability in (0, 1)}."""
+    """run.warning_thresholds, validated: {"special_assessment_tail": probability in (0, 1),
+    "forecast_band_coverage": tolerance in (0, 1) -- how far (in probability points) a forecast model's actual
+    coverage of its report band may stray from the band's width before the run warns}."""
     deck = deck if deck is not None else load_deck()
-    tail = _constant(deck["run"]["warning_thresholds"]["special_assessment_tail"])
+    thresholds = deck["run"]["warning_thresholds"]
+    tail = _constant(thresholds["special_assessment_tail"])
+    coverage = _constant(thresholds["forecast_band_coverage"])
     if not (_is_number(tail) and 0 < tail < 1):
         raise ValueError(f"run.warning_thresholds.special_assessment_tail must be a probability in (0, 1), got {tail!r}")
-    return {"special_assessment_tail": float(tail)}
+    if not (_is_number(coverage) and 0 < coverage < 1):
+        raise ValueError(f"run.warning_thresholds.forecast_band_coverage must be in (0, 1), got {coverage!r}")
+    return {"special_assessment_tail": float(tail), "forecast_band_coverage": float(coverage)}
 
 
 def get_build_horizon_months(deck: dict[str, Any] | None = None) -> int:

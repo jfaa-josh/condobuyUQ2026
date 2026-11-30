@@ -384,7 +384,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
         delta_w_moment_grouping_months: 12,
         cornish_fisher: { z_range: 6, grid_points: 4801, check_z: 3.5 }
       },
-      warning_thresholds: { special_assessment_tail: 0.01 }
+      warning_thresholds: { special_assessment_tail: 0.01, forecast_band_coverage: 0.10 }
     }
   };
 
@@ -478,7 +478,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     },
     {
       n: 2, id: "forecast_models", title: "Forecast models",
-      intro: "The three founding processes. Each one is fitted from real data as an annualized growth rate on a monthly AR(1) path. These are ground truth: nothing else in the deck feeds back into them.",
+      intro: "The three founding processes. Each one is fitted from real data as an annualized growth rate on a monthly AR(1) path. These are ground truth: nothing else in the deck feeds back into them. Every run also checks each one against its own data: models/<model>/plots/fit_check.png (every training point over the fit's assumed distribution) and horizon_check.png (the projection vs what actually happened, at each horizon in use); the coverage tolerance is in section 13.",
       custom: renderForecastModels
     },
     {
@@ -713,7 +713,9 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
         ]},
         { title: "Warning thresholds", fields: [
           { path: "run.warning_thresholds.special_assessment_tail", label: "Special-assessment tail", kind: "constant", type: "percent", step: 0.5, max: 100,
-            hint: "The special-assessment model folds the chance of more than k_max assessments into k_max (section 6). Above this chance, the run warns you to raise k_max." }
+            hint: "The special-assessment model folds the chance of more than k_max assessments into k_max (section 6). Above this chance, the run warns you to raise k_max." },
+          { path: "run.warning_thresholds.forecast_band_coverage", label: "Forecast-model coverage tolerance", kind: "constant", type: "percent", step: 1, max: 100,
+            hint: "Every run checks each forecast model (section 2) against its own data: how often what actually happened fell inside the model's report band, for the training points and at each horizon in use (plots: models/<model>/plots/fit_check.png and horizon_check.png). It should match the band's width (80% for 10–90%). Off by more than this, the run warns." }
         ]}
       ],
       preview: previewRun
@@ -1691,7 +1693,8 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       ["Moment grouping: whole months ≥ 1", isInt(sv.delta_w_moment_grouping_months) && sv.delta_w_moment_grouping_months >= 1],
       ["Cornish-Fisher grid: whole number ≥ 101", isInt(cf.grid_points) && cf.grid_points >= 101],
       ["Cornish-Fisher: 0 < check range < range", cf.check_z > 0 && cf.check_z < cf.z_range],
-      ["Special-assessment threshold within 0–100%", r.warning_thresholds.special_assessment_tail > 0 && r.warning_thresholds.special_assessment_tail < 1]
+      ["Special-assessment threshold within 0–100%", r.warning_thresholds.special_assessment_tail > 0 && r.warning_thresholds.special_assessment_tail < 1],
+      ["Coverage tolerance within 0–100%", r.warning_thresholds.forecast_band_coverage > 0 && r.warning_thresholds.forecast_band_coverage < 1]
     ];
   }
 

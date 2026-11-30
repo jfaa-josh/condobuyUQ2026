@@ -588,3 +588,126 @@ def plot_special_assessment_cost(outcomes: pd.DataFrame, k_max: int, title: str,
     fig.savefig(save_path)
     plt.close(fig)
     return save_path
+
+
+def _pct_change(log_change: Any) -> Any:
+    """Log change -> percent change (exp(x) - 1) x 100."""
+    return (np.exp(log_change) - 1) * 100
+
+
+def plot_fit_check(
+    dates: Any,
+    actual: np.ndarray,
+    predicted: np.ndarray,
+    resid_sd: float,
+    z: np.ndarray,
+    report: tuple[float, float],
+    outer: tuple[float, float],
+    numbers: dict[str, Any],
+    title: str,
+    save_path: Path,
+) -> Path:
+    """utils.distribution_checks' fit_check.png: every training point (the 12-month change the fit predicts,
+    dated at its end) as a dot over the fit's assumed Normal(predicted, resid_sd) distribution for it (shaded:
+    the report band; dashed: the outer band; line: the predicted median), then the standardized residuals as a
+    histogram against the standard normal and a QQ plot."""
+    save_path = Path(save_path)
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    fig = plt.figure(figsize=(13, 9))
+    grid = fig.add_gridspec(2, 2, height_ratios=[3, 2])
+    ax = fig.add_subplot(grid[0, :])
+    order = np.argsort(np.asarray(dates))
+    x = np.asarray(dates)[order]
+    pred = predicted[order]
+    z_lo, z_hi = norm.ppf(report)
+    o_lo, o_hi = norm.ppf(outer)
+    ax.fill_between(x, _pct_change(pred + z_lo * resid_sd), _pct_change(pred + z_hi * resid_sd), color="C1", alpha=0.25,
+                    step="mid", label=f"Assumed distribution, {format_band(*report)} band")
+    ax.plot(x, _pct_change(pred + o_lo * resid_sd), linestyle="--", color="C1", alpha=0.6, linewidth=1,
+            label=f"{format_band(*outer)} band")
+    ax.plot(x, _pct_change(pred + o_hi * resid_sd), linestyle="--", color="C1", alpha=0.6, linewidth=1)
+    ax.plot(x, _pct_change(pred), color="C1", linewidth=1.2, label="Predicted median (from the change a year earlier)")
+    ax.scatter(x, _pct_change(actual[order]), s=7, color="C0", zorder=3, label="Training points (actual 12-month change)")
+    ax.axhline(0, color="k", linewidth=0.6)
+    ax.set_ylabel("12-month change, %")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize="small", loc="upper left", ncol=2)
+    ax.set_title(f"{title}: training points vs the fit's assumed distribution\n"
+                 f"{numbers['points']} points; inside the {format_band(*report)} band: {numbers['report_coverage']:.0%} "
+                 f"(should be {report[1] - report[0]:.0%}); inside {format_band(*outer)}: {numbers['outer_coverage']:.0%} "
+                 f"(should be {outer[1] - outer[0]:.0%})")
+
+    ax_hist = fig.add_subplot(grid[1, 0])
+    bins = np.linspace(-4.5, 4.5, 37).tolist()
+    ax_hist.hist(np.clip(z, -4.5, 4.5), bins=bins, density=True, color="C0", alpha=0.6, label="Standardized residuals")
+    grid_z = np.linspace(-4.5, 4.5, 300)
+    ax_hist.plot(grid_z, norm.pdf(grid_z), color="C1", linewidth=2, label="Standard normal (assumed)")
+    ax_hist.set_xlabel("Residual / residual sd")
+    ax_hist.set_yticks([])
+    ax_hist.legend(fontsize="small")
+    ax_hist.set_title(f"Shape: skewness {numbers['skewness']:.2f}, excess kurtosis {numbers['excess_kurtosis']:.2f} "
+                      "(normal: 0, 0)", fontsize=10)
+
+    ax_qq = fig.add_subplot(grid[1, 1])
+    zs = np.sort(z)
+    theory = norm.ppf((np.arange(1, zs.size + 1) - 0.5) / zs.size)
+    ax_qq.scatter(theory, zs, s=6, color="C0")
+    lim = max(4.0, float(np.abs(zs).max()) if zs.size else 4.0)
+    ax_qq.plot([-lim, lim], [-lim, lim], color="C1", linewidth=1.5)
+    ax_qq.set_xlabel("Standard normal quantile")
+    ax_qq.set_ylabel("Residual quantile")
+    ax_qq.grid(alpha=0.3)
+    ax_qq.set_title("QQ plot: on the line = Gaussian; bending away at the ends = fatter tails", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(save_path)
+    plt.close(fig)
+    return save_path
+
+
+def plot_horizon_check(
+    series: dict[int, pd.DataFrame],
+    numbers: dict[int, dict[str, Any]],
+    report: tuple[float, float],
+    outer: tuple[float, float],
+    title: str,
+    save_path: Path,
+) -> Path:
+    """utils.distribution_checks' horizon_check.png: one time panel per horizon. x = the start month; shaded =
+    the model's projected distribution of the change over the next h years from that start (report band, outer
+    band dashed, median line); solid line = what actually happened."""
+    save_path = Path(save_path)
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    horizons = sorted(series)
+    fig, axes = plt.subplots(len(horizons), 1, figsize=(13, 3.6 * len(horizons) + 0.8), sharex=True, squeeze=False)
+    z_lo, z_hi = norm.ppf(report)
+    o_lo, o_hi = norm.ppf(outer)
+    for ax, h in zip(axes[:, 0], horizons, strict=True):
+        frame, n = series[h], numbers[h]
+        if frame.empty:
+            ax.text(0.5, 0.5, f"Not enough data for a {h}-year check", ha="center", transform=ax.transAxes)
+            continue
+        x, med, sd = frame.index, frame["log_median"], frame["log_sd"]
+        ax.fill_between(x, _pct_change(med + z_lo * sd), _pct_change(med + z_hi * sd), color="C1", alpha=0.25,
+                        label=f"Model's projection, {format_band(*report)} band")
+        ax.plot(x, _pct_change(med + o_lo * sd), linestyle="--", color="C1", alpha=0.6, linewidth=1,
+                label=f"{format_band(*outer)} band")
+        ax.plot(x, _pct_change(med + o_hi * sd), linestyle="--", color="C1", alpha=0.6, linewidth=1)
+        ax.plot(x, _pct_change(med), color="C1", linewidth=1, label="Projected median")
+        ax.plot(x, _pct_change(frame["realized"]), color="C0", linewidth=1.6, label="What actually happened")
+        ax.axhline(0, color="k", linewidth=0.6)
+        ax.set_ylabel(f"Change over {h} yr, %")
+        ax.grid(alpha=0.3)
+        ax.set_title(
+            f"{h}-year horizon: inside the {format_band(*report)} band {n['report_coverage']:.0%} of the time (should be "
+            f"{report[1] - report[0]:.0%}); inside {format_band(*outer)} {n['outer_coverage']:.0%} (should be "
+            f"{outer[1] - outer[0]:.0%}); actual/model spread {n['spread_ratio']:.2f} (1 = matches); "
+            f"~{n['independent_periods']:g} independent {h}-yr periods",
+            fontsize=9,
+        )
+    axes[0, 0].legend(fontsize="small", loc="upper left", ncol=2)
+    axes[-1, 0].set_xlabel("Start month (the projection starts from the 12-month growth rate observed then)")
+    fig.suptitle(f"{title}: the model's projection vs history at each horizon in use (in-sample; start months overlap)")
+    fig.tight_layout()
+    fig.savefig(save_path)
+    plt.close(fig)
+    return save_path

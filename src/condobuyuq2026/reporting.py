@@ -450,3 +450,18 @@ def print_stale_results_warning(stale_folders: list[Path]) -> None:
 def print_run_manifest_report(path: Path, warning_count: int) -> None:
     """One developer line: where the run manifest went (run_outputs.write_run_manifest)."""
     print(f"run manifest: {path} ({warning_count} warning(s)/note(s) recorded)")
+
+
+def print_forecast_model_check_report(results: dict[str, dict[str, Any]]) -> None:
+    """utils.distribution_checks: one developer line per founding model (where its check plots went, and how often
+    actual outcomes fell inside the report band at each horizon), then its coverage warnings."""
+    print("\nChecking forecast models against their own data (models/<model>/plots/fit_check.png, horizon_check.png)...")
+    for name, r in results.items():
+        fit = r["fit_check"]
+        horizons = ", ".join(f"{h} yr {v['report_coverage']:.0%} (spread x{v['spread_ratio']:.2f})"
+                             for h, v in r["horizons"].items())
+        nominal = r["report_band"][1] - r["report_band"][0]
+        print(f"{name}: inside the {nominal:.0%} band -- training points {fit['report_coverage']:.0%}; projection at "
+              f"{horizons}; residual skew {fit['skewness']:.2f}, excess kurtosis {fit['excess_kurtosis']:.2f}")
+        for warning in r["warnings"]:
+            print(f"  WARNING: {warning}")

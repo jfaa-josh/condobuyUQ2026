@@ -91,11 +91,13 @@ def find_stale_results_folders(written: list[Path]) -> list[Path]:
 
 def collect_warnings(run: dict[str, Any], stale_forecasts: list[str], rental_prior_results: dict[str, Any],
                      carrying_cost_prior_results: dict[str, Any], stale_folders: list[Path],
-                     deck: dict[str, Any]) -> list[dict[str, str]]:
+                     deck: dict[str, Any], forecast_checks: dict[str, Any] | None = None) -> list[dict[str, str]]:
     """Every warning / note the run raised, as {"where", "message"} (the same ones the CLI prints)."""
     warnings: list[dict[str, str]] = []
     if stale_forecasts:
         warnings.append({"where": "forecast_models", "message": f"stale, not refreshed: {', '.join(stale_forecasts)}"})
+    for name, check in (forecast_checks or {}).items():
+        warnings += [{"where": f"forecast_models.{name} (distribution check)", "message": m} for m in check["warnings"]]
     for message in rental_prior_results.get("occupancy", {}).get("warnings", []):
         warnings.append({"where": "rental_operations priors", "message": message})
     for message in carrying_cost_prior_results.get("utilities", {}).get("cap_warnings", []):
