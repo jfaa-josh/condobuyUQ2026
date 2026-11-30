@@ -62,6 +62,7 @@ from condobuyuq2026.reporting import (
     print_carrying_cost_prior_build_report,
     print_derived_latent_build_report,
     print_forecast_model_check_report,
+    print_manager_comparison_report,
     print_rental_operations_prior_build_report,
     print_run_manifest_report,
     print_run_summary_report,
@@ -80,7 +81,7 @@ from condobuyuq2026.runner import run_scenarios
 from condobuyuq2026.utils.distribution_checks import build_all_forecast_model_checks
 from condobuyuq2026.utils.manual_utils import build_all_derived_latent_models
 from condobuyuq2026.utils.prior_utils import build_all_carrying_cost_prior_models
-from condobuyuq2026.utils.rental_prior_utils import build_rental_operations_prior_models
+from condobuyuq2026.utils.rental_prior_utils import build_manager_comparison, build_rental_operations_prior_models
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run the condobuyUQ2026 pipeline.")
@@ -114,6 +115,7 @@ if __name__ == "__main__":
     # Before the carrying-cost priors: utilities reads expected rented nights from these.
     rental_prior_results = build_rental_operations_prior_models()
     print_rental_operations_prior_build_report(rental_prior_results)
+    print_manager_comparison_report(build_manager_comparison(deck))
 
     carrying_cost_prior_results = build_all_carrying_cost_prior_models(deck, build_horizon_months)
     print_carrying_cost_prior_build_report(carrying_cost_prior_results)

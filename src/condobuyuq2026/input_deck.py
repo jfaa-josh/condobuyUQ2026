@@ -80,15 +80,15 @@ def _expect_kind(entry: dict[str, Any], expected: str, where: str) -> None:
 
 def get_scenarios(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Expands `scenario`'s sweeps -- alternatives x horizon_years x residency_state x
-    purchase_price x family_loan_repaid_at_sale (bool), see the deck's "SWEEPS ARE DELIBERATELY
-    MINIMAL" note -- into the full
+    purchase_price x family_loan_repaid_at_sale (bool) x rental_manager (a name from
+    rental_operations.managers), see the deck's "SWEEPS ARE DELIBERATELY MINIMAL" note -- into the full
     cartesian product of scenarios to run. Each returned dict also carries scenario's fixed
     (`kind: constant`) fields (reference, property_state, closing_month, closing_year) alongside
     that combination's swept values, e.g.:
 
         {"reference": "rent", "alternative": "buy", "horizon_years": 1, "residency_state": "FL",
          "property_state": "CO", "purchase_price": 375000, "family_loan_repaid_at_sale": True,
-         "closing_month": 10, "closing_year": 2026}
+         "rental_manager": "company_b", "closing_month": 10, "closing_year": 2026}
 
     closing_month/closing_year are TIMESTEP 0 for month-indexed models (see
     carrying_costs.project_market_value_schedule) -- not swept, a single fixed reference point for
@@ -108,6 +108,15 @@ def get_scenarios(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     loan_repaid_values = _sweep(scenario["family_loan_repaid_at_sale"])
     if not loan_repaid_values or any(not isinstance(v, bool) for v in loan_repaid_values):
         raise ValueError(f"scenario.family_loan_repaid_at_sale must list true and/or false, got {loan_repaid_values!r}")
+    manager_values = _sweep(scenario["rental_manager"])
+    manager_names = [m["name"] for m in get_rental_managers(deck)]
+    if not manager_values or any(v not in manager_names for v in manager_values):
+        raise ValueError(
+            f"scenario.rental_manager must list names from rental_operations.managers ({', '.join(manager_names)}), "
+            f"got {manager_values!r}"
+        )
+    if len(set(manager_values)) != len(manager_values):
+        raise ValueError(f"scenario.rental_manager lists a name twice: {manager_values!r}")
 
     scenarios = []
     for alternative in _sweep(scenario["alternatives"]):
@@ -115,19 +124,21 @@ def get_scenarios(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
             for residency_state in _sweep(scenario["residency_state"]):
                 for purchase_price in _sweep(scenario["purchase_price"]):
                     for family_loan_repaid_at_sale in loan_repaid_values:
-                        scenarios.append(
-                            {
-                                "reference": reference,
-                                "alternative": alternative,
-                                "horizon_years": horizon_years,
-                                "residency_state": residency_state,
-                                "property_state": property_state,
-                                "purchase_price": purchase_price,
-                                "family_loan_repaid_at_sale": family_loan_repaid_at_sale,
-                                "closing_month": closing_month,
-                                "closing_year": closing_year,
-                            }
-                        )
+                        for rental_manager in manager_values:
+                            scenarios.append(
+                                {
+                                    "reference": reference,
+                                    "alternative": alternative,
+                                    "horizon_years": horizon_years,
+                                    "residency_state": residency_state,
+                                    "property_state": property_state,
+                                    "purchase_price": purchase_price,
+                                    "family_loan_repaid_at_sale": family_loan_repaid_at_sale,
+                                    "rental_manager": rental_manager,
+                                    "closing_month": closing_month,
+                                    "closing_year": closing_year,
+                                }
+                            )
     return scenarios
 
 
@@ -207,34 +218,63 @@ def _fraction(value: Any, where: str, *, upper: float = 1.0, upper_inclusive: bo
 
 def get_rental_operations_inputs(deck: dict[str, Any] | None = None) -> dict[str, Any]:
     """Unwraps and validates `rental_operations`'s `kind: constant` fields (everything except
-    `sources`, see get_rental_operations_sources). Returns:
-      managed_by: self | company (read by classification.get_loan_occupancy_class);
+    `sources` and `managers`, see get_rental_operations_sources / get_rental_managers). Returns:
       occupancy_adr_correlation: in [-1, 1];
-      adr_growth_latent: name of the derived latent that grows ADR;
-      channel_commission_fraction, mgmt_fee_fraction: in [0, 1). Net rental income =
-        gross x (1 - channel_commission_fraction) x (1 - mgmt_fee_fraction)."""
+      adr_growth_latent: name of the derived latent that grows ADR."""
     deck = deck if deck is not None else load_deck()
     rental_operations = deck["rental_operations"]
     where = "rental_operations"
-    managed_by = _constant(rental_operations["managed_by"])
-    if managed_by not in ("self", "company"):
-        raise ValueError(f"{where}.managed_by: must be self or company, got {managed_by!r}")
     correlation = _constant(rental_operations["occupancy_adr_correlation"])
     if not _is_number(correlation) or not -1 <= correlation <= 1:
         raise ValueError(f"{where}.occupancy_adr_correlation: must be a number in [-1, 1], got {correlation!r}")
     return {
-        "managed_by": managed_by,
         "occupancy_adr_correlation": float(correlation),
         "adr_growth_latent": str(_constant(rental_operations["adr_growth_latent"])),
-        "channel_commission_fraction": _fraction(
-            _constant(rental_operations["channel_commission_fraction"]),
-            f"{where}.channel_commission_fraction",
-            upper_inclusive=False,
-        ),
-        "mgmt_fee_fraction": _fraction(
-            _constant(rental_operations["mgmt_fee_fraction"]), f"{where}.mgmt_fee_fraction", upper_inclusive=False
-        ),
     }
+
+
+MANAGED_BY_OPTIONS = ("self", "company")
+_MANAGER_NAME_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789_")
+
+
+def get_rental_managers(deck: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Validates `rental_operations.managers` (the named fee options; scenario.rental_manager sweeps over
+    their names). Returns a list of {"name", "managed_by" (self | company, read by
+    classification.get_loan_occupancy_class), "channel_commission_fraction", "mgmt_fee_fraction" (both in
+    [0, 1)), "keep_fraction" = (1 - channel_commission_fraction) x (1 - mgmt_fee_fraction), the share of
+    gross rent you keep}. Names: lowercase letters, digits and _ (they go into results folder names)."""
+    deck = deck if deck is not None else load_deck()
+    raw_managers = deck["rental_operations"].get("managers")
+    if not isinstance(raw_managers, list) or not raw_managers:
+        raise ValueError("rental_operations.managers: must be a non-empty list (see its deck comment)")
+    managers, seen = [], set()
+    for index, raw in enumerate(raw_managers):
+        where = f"rental_operations.managers[{index}]"
+        name = raw.get("name") if isinstance(raw, dict) else None
+        if not isinstance(name, str) or not name or not set(name) <= _MANAGER_NAME_CHARS:
+            raise ValueError(f"{where}.name: lowercase letters, digits and _ only (used in folder names), got {name!r}")
+        if name in seen:
+            raise ValueError(f"{where}.name: {name!r} is listed twice")
+        seen.add(name)
+        where = f"rental_operations.managers[{index}] ({name})"
+        managed_by = raw.get("managed_by")
+        if managed_by not in MANAGED_BY_OPTIONS:
+            raise ValueError(f"{where}.managed_by: must be one of {MANAGED_BY_OPTIONS}, got {managed_by!r}")
+        commission = _fraction(raw.get("channel_commission_fraction"), f"{where}.channel_commission_fraction",
+                               upper_inclusive=False)
+        fee = _fraction(raw.get("mgmt_fee_fraction"), f"{where}.mgmt_fee_fraction", upper_inclusive=False)
+        managers.append({"name": name, "managed_by": managed_by, "channel_commission_fraction": commission,
+                         "mgmt_fee_fraction": fee, "keep_fraction": (1 - commission) * (1 - fee)})
+    return managers
+
+
+def get_rental_manager(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The rental_operations.managers entry scenario["rental_manager"] names (see get_rental_managers)."""
+    by_name = {m["name"]: m for m in get_rental_managers(deck)}
+    name = scenario["rental_manager"]
+    if name not in by_name:
+        raise ValueError(f"scenario rental_manager {name!r} isn't in rental_operations.managers ({', '.join(by_name)})")
+    return by_name[name]
 
 
 def _rental_observation(raw: Any, where: str) -> dict[str, float | None]:
@@ -258,7 +298,9 @@ def get_rental_operations_sources(deck: dict[str, Any] | None = None) -> list[di
     each field means). Returns EVERY source, included or not (the fit plots show excluded ones too),
     each as {"label", "include", "kind", "year", "resolution", "occupancy"/"adr" (annual only),
     "months" (monthly only: {month: {"occupancy", "adr" (None if no bookings)}}),
-    "owner_nights_by_month" (history only, None if not given)}. Raises if no source is included."""
+    "owner_nights_by_month" (history only, None if not given), "manager" (optional: the
+    rental_operations.managers name whose performance/fees the source reflects, None if not given; used only
+    by the manager comparison plot)}. Raises if no source is included."""
     deck = deck if deck is not None else load_deck()
     raw_sources = deck["rental_operations"]["sources"]
     if not isinstance(raw_sources, list) or not raw_sources:
@@ -302,6 +344,13 @@ def get_rental_operations_sources(deck: dict[str, Any] | None = None) -> list[di
                     raise ValueError(f"{where}.owner_nights_by_month.{month}: must be 0..{DAYS_IN_MONTH[month]}, got {nights!r}")
             owner_nights = {month: float(owner_nights[month]) for month in MONTH_KEYS}
         source["owner_nights_by_month"] = owner_nights
+        manager = raw.get("manager")
+        if manager is not None:
+            names = [m["name"] for m in get_rental_managers(deck)]
+            if manager not in names:
+                raise ValueError(f"{where}.manager: must be one of rental_operations.managers ({', '.join(names)}), "
+                                 f"got {manager!r}")
+        source["manager"] = manager
         sources.append(source)
 
     if not any(source["include"] for source in sources):
@@ -544,6 +593,7 @@ MONTH_KEYS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oc
 # effect on annual figures, not worth modeling.
 DAYS_IN_MONTH = dict(zip(MONTH_KEYS, (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), strict=True))
 UTILITY_COMPONENTS = ("electric", "gas", "water", "sewer", "trash", "internet")
+UTILITY_BILL_KINDS = ("history", "estimate")
 UTILITIES_CALIBRATION_OCCUPANCY_FROM_DECK = "deck"
 UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY = "history"
 
@@ -563,7 +613,9 @@ def get_utilities_prior_config(deck: dict[str, Any] | None = None) -> dict[str, 
     carrying_costs.resolve_heating_type, next to the HEATING_TYPES table it indexes (that table
     can't live here: carrying_costs imports this module, not the other way around).
 
-    Returns {"initial_annual_average_monthly_cost", "calibration_occupied_days_by_month" ("deck",
+    Returns {"bills" (every entry, included or not: {"label", "include", "kind" (history | estimate),
+    "year", "average_monthly_cost"} in that year's dollars -- combined into one closing-date average by
+    utils.prior_utils.combine_utility_bills), "calibration_occupied_days_by_month" ("deck",
     "history" or a {month: days} dict), "components" ({name: {"weight", "occupancy_fraction"}}, every name in
     UTILITY_COMPONENTS, missing ones filled with zeros), "heating_type", "heating_share",
     "occupied_setpoint_f", "vacant_setpoint_f", "daily_temperature_std_f", "additional_flat_monthly" (list of {"label",
@@ -573,9 +625,29 @@ def get_utilities_prior_config(deck: dict[str, Any] | None = None) -> dict[str, 
     entry = deck["carrying_costs"]["utilities"]
     _expect_kind(entry, "three_category", where)
 
-    average = entry["initial_annual_average_monthly_cost"]
-    if not _is_number(average) or not average > 0:
-        raise ValueError(f"{where}.initial_annual_average_monthly_cost must be a number > 0, got {average!r}")
+    raw_bills = entry.get("bills")
+    if not isinstance(raw_bills, list) or not raw_bills:
+        raise ValueError(f"{where}.bills must be a non-empty list (see its deck comment)")
+    bills = []
+    for index, raw in enumerate(raw_bills):
+        label = raw.get("label") or f"bill {index + 1}"
+        at = f"{where}.bills[{index}] ({label})"
+        include = raw.get("include", True)
+        if not isinstance(include, bool):
+            raise ValueError(f"{at}.include: must be true or false, got {include!r}")
+        kind = raw.get("kind")
+        if kind not in UTILITY_BILL_KINDS:
+            raise ValueError(f"{at}.kind: must be one of {UTILITY_BILL_KINDS}, got {kind!r}")
+        year = raw.get("year")
+        if not isinstance(year, int) or isinstance(year, bool):
+            raise ValueError(f"{at}.year: must be a whole year (e.g. 2025), got {year!r}")
+        cost = raw.get("average_monthly_cost")
+        if not _is_number(cost) or not cost > 0:
+            raise ValueError(f"{at}.average_monthly_cost must be a number > 0, got {cost!r}")
+        bills.append({"label": label, "include": include, "kind": kind, "year": year,
+                      "average_monthly_cost": float(cost)})
+    if not any(b["include"] for b in bills):
+        raise ValueError(f"{where}.bills: at least one entry must have include: true")
 
     calibration = entry["calibration_occupied_days_by_month"]
     if calibration not in (UTILITIES_CALIBRATION_OCCUPANCY_FROM_DECK, UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY):
@@ -640,7 +712,7 @@ def get_utilities_prior_config(deck: dict[str, Any] | None = None) -> dict[str, 
         raise ValueError(f"{where}.growth.latent must be one of {sorted(known_latents)}, got {latent!r}")
 
     return {
-        "initial_annual_average_monthly_cost": float(average),
+        "bills": bills,
         "calibration_occupied_days_by_month": calibration,
         "components": components,
         "heating_type": heating_type,

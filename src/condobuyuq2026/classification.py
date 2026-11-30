@@ -5,7 +5,7 @@ sets directly (see input_deck.yaml's "derived variables" schema-reference note):
   -- drives financing.mortgage_rate's applicable rate (see financing.py). Residency decides primary
   vs not (a CO resident living in the CO property IS a primary residence; FL residency can NEVER
   be, however many days spent there -- see financing section's own deck comment); if not primary,
-  rental_operations.managed_by decides second_home (self-managed) vs investment (run through a
+  the scenario's rental manager's managed_by (rental_operations.managers) decides second_home (self-managed) vs investment (run through a
   property manager).
 - tax_use_class (personal_use | mixed_use | rental): what the IRS cares about -- day-count based
   (IRC S280A "vacation home" rules, thresholds read from data/tax_jurisdictions/federal.yaml's
@@ -23,7 +23,7 @@ from typing import Any
 
 from condobuyuq2026.input_deck import (
     get_annual_personal_days,
-    get_rental_operations_inputs,
+    get_rental_manager,
     load_deck,
 )
 from condobuyuq2026.jurisdictions import load_federal_layer
@@ -40,11 +40,12 @@ def get_annual_rented_days(deck: dict[str, Any] | None = None) -> float:
 
 def get_loan_occupancy_class(scenario: dict[str, Any], deck: dict[str, Any] | None = None) -> str:
     """Resolves loan_occupancy_class for one scenario (see module docstring). scenario must carry
-    "residency_state"/"property_state" (see input_deck.get_scenarios)."""
+    "residency_state"/"property_state"/"rental_manager" (see input_deck.get_scenarios); managed_by comes from
+    that manager's rental_operations.managers entry."""
     deck = deck if deck is not None else load_deck()
     if scenario["residency_state"] == scenario["property_state"]:
         return "primary_residence"
-    managed_by = get_rental_operations_inputs(deck)["managed_by"]
+    managed_by = get_rental_manager(scenario, deck)["managed_by"]
     return "investment" if managed_by == "company" else "second_home"
 
 

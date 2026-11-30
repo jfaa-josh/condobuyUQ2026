@@ -36,15 +36,16 @@ from condobuyuq2026.plotting.forecast_plots import (
 
 
 def scenario_results_dir(scenario: dict[str, Any]) -> Path:
-    """results/buy_h<horizon_years>y_p<purchase_price>_<residency_state>[_loan_kept]/carrying_costs/ -- a
-    readable folder name from the scenario's own SWEPT fields (the only ones that can distinguish
+    """results/buy_h<horizon_years>y_p<purchase_price>_<residency_state>[_loan_kept]_<rental_manager>/carrying_costs/
+    -- a readable folder name from the scenario's own SWEPT fields (the only ones that can distinguish
     two scenarios -- everything else is a fixed deck constant). "_loan_kept" is added only when
-    family_loan_repaid_at_sale is false, so the default (repaid) keeps the existing folder names. Not a
+    family_loan_repaid_at_sale is false; the rental manager's name always ends it (2026-11-30). Not a
     stable id across deck edits that change the sweep values themselves, but stable across repeated
     runs of the same deck."""
     label = f"buy_h{scenario['horizon_years']}y_p{scenario['purchase_price']}_{scenario['residency_state']}"
     if not scenario.get("family_loan_repaid_at_sale", True):
         label += "_loan_kept"
+    label += f"_{scenario['rental_manager']}"
     path = RESULTS_DIR / label / "carrying_costs"
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -531,8 +532,9 @@ def _plot_net_rental_income(
     ax.set_ylabel("USD/year")
     ax.set_title(
         "Net Rental Income = Gross Rental Revenue − Channel Commissions − Management Fee\n"
-        f"(bar height = expected gross; net = gross × (1 − {fees['channel_commission_fraction']:.3g}) × "
-        f"(1 − {fees['mgmt_fee_fraction']:.3g}) = {fees['keep_fraction']:.1%} of gross)"
+        f"(manager {fees['manager']}; bar height = expected gross; net = gross × "
+        f"(1 − {fees['channel_commission_fraction']:.3g}) × (1 − {fees['mgmt_fee_fraction']:.3g}) = "
+        f"{fees['keep_fraction']:.1%} of gross)"
     )
     ax.grid(alpha=0.3, axis="y")
     ax.legend(fontsize="small", loc="upper left")
@@ -1024,7 +1026,7 @@ def save_run_summary(table: pd.DataFrame) -> dict[str, Path]:
     paths = {"summary_csv": RESULTS_DIR / "summary.csv", "summary_png": RESULTS_DIR / "summary.png"}
     table.to_csv(paths["summary_csv"], index=False, float_format="%.6g")
 
-    facet_fields = [f for f in ("alternative", "residency_state", "family_loan_repaid_at_sale")
+    facet_fields = [f for f in ("alternative", "residency_state", "family_loan_repaid_at_sale", "rental_manager")
                     if table[f].nunique() > 1]
     facets = list(table.groupby(facet_fields)) if facet_fields else [((), table)]
     fig, axes = plt.subplots(1, len(facets), figsize=(6.5 * len(facets) + 1, 5.5), sharey=True, squeeze=False)

@@ -30,6 +30,7 @@ from condobuyuq2026.input_deck import (
     get_growth_fit,
     get_outer_band,
     get_personal_use_days_by_month,
+    get_rental_manager,
     get_rental_operations_inputs,
     get_report_quantiles,
     load_deck,
@@ -190,10 +191,12 @@ def compute_rental_operations(scenario: dict[str, Any], deck: dict[str, Any] | N
       "annual": DataFrame indexed by scenario year with nights_mean, gross_mean, gross_sd, gross_* bands,
         channel_commissions_mean, mgmt_fee_mean, net_mean and net_* bands;
       "horizon": {"gross_mean", "gross_sd", "net_mean", gross_*/net_* bands};
-      "fees": {"channel_commission_fraction", "mgmt_fee_fraction", "keep_fraction"};
+      "fees": {"manager", "channel_commission_fraction", "mgmt_fee_fraction", "keep_fraction"} (the scenario's
+        rental_manager, see input_deck.get_rental_manager; scenario needs "horizon_years" and "rental_manager");
       "ci", "outer_ci"; "terms" (the log-space structure, for the ΔW stage -- see the comment at the return)."""
     deck = deck if deck is not None else load_deck()
     inputs = get_rental_operations_inputs(deck)
+    manager = get_rental_manager(scenario, deck)
     priors = load_rental_priors()
     rentable = rentable_nights_by_month(deck)
     closing_month = get_closing_date(deck)["closing_month"]
@@ -268,7 +271,7 @@ def compute_rental_operations(scenario: dict[str, Any], deck: dict[str, Any] | N
     )
     mu_safe = np.where(active, mu, 0.0)
 
-    keep = (1 - inputs["channel_commission_fraction"]) * (1 - inputs["mgmt_fee_fraction"])
+    keep = manager["keep_fraction"]
 
     def summarize(index: np.ndarray) -> dict[str, float]:
         mean, variance = _sum_moments(mu_safe, cov, index[active[index]])
@@ -287,12 +290,12 @@ def compute_rental_operations(scenario: dict[str, Any], deck: dict[str, Any] | N
         index = np.flatnonzero(years == year)
         summary = summarize(index)
         gross_mean = summary["gross_mean"]
-        commissions = gross_mean * inputs["channel_commission_fraction"]
+        commissions = gross_mean * manager["channel_commission_fraction"]
         summary.update({
             "year": year,
             "nights_mean": float(monthly.loc[index, "nights_mean"].sum()),
             "channel_commissions_mean": commissions,
-            "mgmt_fee_mean": (gross_mean - commissions) * inputs["mgmt_fee_fraction"],
+            "mgmt_fee_mean": (gross_mean - commissions) * manager["mgmt_fee_fraction"],
         })
         annual_rows.append(summary)
     annual = pd.DataFrame(annual_rows).set_index("year")
@@ -302,8 +305,9 @@ def compute_rental_operations(scenario: dict[str, Any], deck: dict[str, Any] | N
         "annual": annual,
         "horizon": summarize(np.arange(horizon_months)),
         "fees": {
-            "channel_commission_fraction": inputs["channel_commission_fraction"],
-            "mgmt_fee_fraction": inputs["mgmt_fee_fraction"],
+            "manager": manager["name"],
+            "channel_commission_fraction": manager["channel_commission_fraction"],
+            "mgmt_fee_fraction": manager["mgmt_fee_fraction"],
             "keep_fraction": keep,
         },
         "ci": ci,

@@ -50,10 +50,13 @@ from condobuyuq2026.utils.manual_utils import model_fit_path, model_plots_dir
 from condobuyuq2026.raw_data import load_monthly_series
 
 
-def cpi_restatement_factors(years: set[int], deck: dict[str, Any]) -> tuple[dict[int, float], list[str]]:
+def cpi_restatement_factors(
+    years: set[int], deck: dict[str, Any], what: str = "ADR", where: str = "rental_operations.sources"
+) -> tuple[dict[int, float], list[str]]:
     """{year: CPI(closing month) / mean CPI over that year's available months} from the `general`
     forecast model's raw data. If the closing month isn't in the data yet, the latest available month
-    is used instead (one warning). Raises if a year has no CPI data at all."""
+    is used instead (one warning). Raises if a year has no CPI data at all. `what`/`where` only name the
+    quantity and deck field in those messages (also used for utilities bills)."""
     series = load_monthly_series(get_forecast_model_name("general", deck)).dropna()
     closing = get_closing_date(deck)
     closing_stamp = f"{closing['closing_year']}-{closing['closing_month']:02d}-01"
@@ -64,14 +67,14 @@ def cpi_restatement_factors(years: set[int], deck: dict[str, Any]) -> tuple[dict
         latest = series.index[-1]
         reference = float(series.iloc[-1])
         warnings.append(
-            f"CPI for the closing month ({closing_stamp[:7]}) isn't in the general CPI data yet -- ADR restated "
+            f"CPI for the closing month ({closing_stamp[:7]}) isn't in the general CPI data yet -- {what} restated "
             f"to {latest:%Y-%m} dollars instead"
         )
     factors = {}
     for year in sorted(years):
         in_year = series[series.index.year == year]
         if in_year.empty:
-            raise ValueError(f"rental_operations.sources: no general CPI data for year {year}, can't restate its ADR")
+            raise ValueError(f"{where}: no general CPI data for year {year}, can't restate its {what}")
         factors[year] = reference / float(in_year.mean())
     return factors, warnings
 
@@ -458,3 +461,84 @@ def build_rental_operations_prior_models(deck: dict[str, Any] | None = None) -> 
     results["occupancy"]["warnings"] = fit["warnings"]
     results["occupancy"]["source_count"] = sum(s["include"] for s in all_sources)
     return results
+
+
+def _source_year1_gross(source: dict[str, Any], fitted: dict[str, Any] | None, factor: float,
+                        rentable: dict[str, float]) -> float:
+    """One source's own year-1 gross rent under YOUR personal use: sum over months of its occupancy x the
+    nights you leave available x its ADR (closing-date dollars, no growth). Included sources use their
+    fitted observation (annual ones spread by season); an excluded annual source uses its flat annual
+    occupancy and ADR (no seasonal spread)."""
+    if fitted is not None:
+        months = fitted["months"]
+    elif source["resolution"] == "monthly":
+        months = {m: {"occupancy": v["occupancy"], "adr": v["adr"] * factor if v["adr"] is not None else None}
+                  for m, v in source["months"].items()}
+    else:
+        adr = source["adr"] * factor if source["adr"] is not None else None
+        months = {m: {"occupancy": source["occupancy"], "adr": adr} for m in MONTH_KEYS}
+    return sum(v["occupancy"] * rentable[m] * v["adr"] for m, v in months.items() if v["adr"] is not None)
+
+
+def build_manager_comparison(deck: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Compares the rental_operations.managers fee options (user, 2026-11-30: "the 25% manager's projection
+    vs Vail's real year at its 50/50 split"). Needs the rental priors' fit.json (build_rental_operations_prior_
+    models) and the `adr` derived latent. Writes models/rental_operations_priors/manager_comparison/
+    comparison.json + plots/net_by_manager.png:
+      - year-1 gross rent from the FITTED prior (all included sources; rental_operations.compute_rental_
+        operations for a 1-year horizon, so the same numbers a scenario's year 1 shows) and each manager's
+        net = gross x that manager's keep fraction;
+      - each source ON ITS OWN (its own occupancy and ADR, your personal use, closing-date $, no growth) and
+        what it nets under every manager; a source tagged `manager:` is highlighted under that manager;
+      - break-even: manager B nets more than manager A whenever B's gross >= keep_A / keep_B x A's gross.
+    Returns {"fit_path", "plot_path", "managers": [{name, keep_fraction, net_mean}], "gross_mean"}."""
+    from condobuyuq2026.input_deck import get_rental_managers
+    from condobuyuq2026.plotting.rental_plots import plot_manager_comparison
+    from condobuyuq2026.rental_operations import compute_rental_operations, rentable_nights_by_month
+
+    deck = deck if deck is not None else _load_deck()
+    managers = get_rental_managers(deck)
+    sources = get_rental_operations_sources(deck)
+    factors, _ = cpi_restatement_factors({s["year"] for s in sources}, deck)
+    fitted = {o["label"]: o for o in fit_rental_priors(deck)["observations"]}
+    rentable = rentable_nights_by_month(deck)
+
+    year_1 = compute_rental_operations({"horizon_years": 1, "rental_manager": managers[0]["name"]}, deck)["annual"].loc[1]
+    bands = ("median", "lo", "hi", "lo_outer", "hi_outer")
+    pooled_gross = {"mean": float(year_1["gross_mean"]), **{b: float(year_1[f"gross_{b}"]) for b in bands}}
+    source_rows = []
+    for index, source in enumerate(sources):
+        gross = _source_year1_gross(source, fitted.get(source["label"]) if source["include"] else None,
+                                    factors[source["year"]], rentable)
+        source_rows.append({
+            "label": source["label"], "index": index, "include": source["include"], "kind": source["kind"],
+            "year": source["year"], "manager": source["manager"], "gross": gross,
+            "net_by_manager": {m["name"]: gross * m["keep_fraction"] for m in managers},
+        })
+    break_even = [
+        {"manager": b["name"], "versus": a["name"],
+         "gross_ratio_needed": a["keep_fraction"] / b["keep_fraction"]}
+        for a in managers for b in managers if a is not b and b["keep_fraction"] > a["keep_fraction"]
+    ]
+    payload: dict[str, Any] = {
+        "what": ("Year-1 rental income under each rental_operations.managers fee option. Fitted: the prior from "
+                 "all included sources (same as a scenario's year 1, incl. a year of ADR growth). Sources: each "
+                 "one on its own, under your personal use, closing-date dollars, no growth."),
+        "caveat": ("The model uses ONE occupancy/ADR prior for every manager: only fees and the loan class change "
+                   "with the manager. A source tagged with a manager shows what THAT manager's own numbers imply."),
+        "managers": [{**m, "net_mean": pooled_gross["mean"] * m["keep_fraction"],
+                      "net_bands": {b: pooled_gross[b] * m["keep_fraction"] for b in bands}} for m in managers],
+        "fitted_gross_year1": pooled_gross,
+        "sources": source_rows,
+        "break_even": break_even,
+        "ci": [get_report_quantiles(deck)[0], get_report_quantiles(deck)[-1]],
+        "outer_band": list(get_outer_band(deck)),
+    }
+    name = "rental_operations_priors/manager_comparison"
+    fit_path = model_fit_path(name).with_name("comparison.json")
+    fit_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    plot_path = plot_manager_comparison(payload, model_plots_dir(name) / "net_by_manager.png")
+    return {"fit_path": fit_path, "plot_path": plot_path, "gross_mean": pooled_gross["mean"],
+            "managers": [{"name": m["name"], "keep_fraction": m["keep_fraction"], "net_mean": m["net_mean"]}
+                         for m in payload["managers"]],
+            "break_even": break_even}

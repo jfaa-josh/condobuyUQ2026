@@ -79,7 +79,7 @@ from condobuyuq2026.input_deck import (
     get_acquisition_inputs,
     get_closing_date,
     get_exit_inputs,
-    get_rental_operations_inputs,
+    get_rental_manager,
     get_taxes_inputs,
     load_deck,
 )
@@ -264,7 +264,6 @@ def compute_owner_tax_schedule(
     jurisdiction = get_scenario_tax_jurisdiction(scenario, deck)
     federal = jurisdiction.federal
     rules = tax_rules_applied(scenario, deck)
-    rental_operations_inputs = get_rental_operations_inputs(deck)
     closing_year = get_closing_date(deck)["closing_year"]
 
     horizon_years = scenario["horizon_years"]
@@ -291,9 +290,7 @@ def compute_owner_tax_schedule(
 
     mortgage_interest_by_year = _annual_mortgage_interest(scenario, horizon_years)
     gross_rent_schedule = gross_rent_by_year(scenario, deck)
-    total_fee_fraction = 1 - (1 - rental_operations_inputs["channel_commission_fraction"]) * (
-        1 - rental_operations_inputs["mgmt_fee_fraction"]
-    )
+    total_fee_fraction = 1 - get_rental_manager(scenario, deck)["keep_fraction"]
 
     depr_taken, suspended_passive, carry_280a, carry_280a_depr = 0.0, 0.0, 0.0, 0.0
     rows = []

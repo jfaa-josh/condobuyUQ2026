@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import json
 import math
+import statistics
 from pathlib import Path
 from typing import Any, cast
 
@@ -66,6 +67,7 @@ from condobuyuq2026.input_deck import (
     get_insurance_config,
     get_maintenance_config,
     get_market_value_config,
+    get_rental_operations_sources,
     get_report_quantiles,
     get_special_assessment_config,
     get_utilities_prior_config,
@@ -82,6 +84,7 @@ from condobuyuq2026.plotting.forecast_plots import (
 )
 from condobuyuq2026.raw_data import load_monthly_series
 from condobuyuq2026.rental_operations import expected_occupied_days_by_month, load_history_occupied_days
+from condobuyuq2026.utils.rental_prior_utils import cpi_restatement_factors
 from condobuyuq2026.utils.manual_utils import model_fit_path, model_plots_dir
 from condobuyuq2026.utils.ou_fitting import project_term_structure
 
@@ -1013,7 +1016,7 @@ def calibrate_utilities(
 ) -> dict[str, Any]:
     """CALIBRATION half of the three-category utilities model: sizes the three pools so that, under
     calibration_occupied_days (the occupancy the observed bill was measured under), one year adds up
-    to exactly A = 12 x initial_annual_average_monthly_cost. Kept SEPARATE from apply_utilities so a
+    to exactly A = 12 x config["average_monthly_cost"] (the combined bill, combine_utility_bills). Kept SEPARATE from apply_utilities so a
     different occupancy profile can be applied to the same calibration (e.g. the previous owner's real
     occupancy for calibration, this deck's for application).
 
@@ -1033,7 +1036,7 @@ def calibrate_utilities(
     "cost_per_occupied_day", "cost_per_heating_degree_day", "internal_gains_usd_per_day" ({"occupied",
     "vacant"}), the four calibrate_gains_offset keys, "hdd_per_day" ({month: {"occupied", "vacant"}},
     what apply_utilities uses), "pools_by_component"}."""
-    annual = 12 * config["initial_annual_average_monthly_cost"]
+    annual = 12 * config["average_monthly_cost"]
     pools_by_component = {}
     for name, component in config["components"].items():
         amount = component["weight"] * annual
@@ -1150,6 +1153,42 @@ def _utilities_balance_point_note(config: dict[str, Any], heating: dict[str, Any
     )
 
 
+def combine_utility_bills(bills: list[dict[str, Any]], deck: dict[str, Any]) -> dict[str, Any]:
+    """carrying_costs.utilities.bills -> ONE average monthly bill in closing-date dollars (user, 2026-11-30:
+    "correct each year for inflation before compiling them"): each included entry's average_monthly_cost is
+    restated from its own `year` with the general CPI (the same restatement rental ADR uses,
+    rental_prior_utils.cpi_restatement_factors), then the plain average is taken. History bills and
+    estimates count alike. The spread across entries is REPORTED only (it isn't added as uncertainty:
+    utilities' uncertainty comes from its growth latent). Returns {"average_monthly_cost", "entries" (every
+    bill + "cpi_factor" and "restated", included or not), "included_count", "spread_sd" (None for one entry),
+    "warnings"}."""
+    factors, warnings = cpi_restatement_factors(
+        {b["year"] for b in bills}, deck, what="utility bills", where="carrying_costs.utilities.bills"
+    )
+    entries = [{**b, "cpi_factor": factors[b["year"]], "restated": b["average_monthly_cost"] * factors[b["year"]]}
+               for b in bills]
+    included = [e["restated"] for e in entries if e["include"]]
+    return {
+        "average_monthly_cost": sum(included) / len(included),
+        "entries": entries,
+        "included_count": len(included),
+        "spread_sd": statistics.stdev(included) if len(included) > 1 else None,
+        "dollars": "closing-date dollars (each entry restated from its own year with the general CPI)",
+        "warnings": warnings,
+    }
+
+
+def _bill_year_mismatch_warning(bills: list[dict[str, Any]], history: dict[str, Any], deck: dict[str, Any]) -> list[str]:
+    """With calibration_occupied_days_by_month: history, the bill is assumed to have been measured under the
+    history sources' occupancy: warn if the included HISTORY bills' years differ from those sources' years."""
+    bill_years = sorted({b["year"] for b in bills if b["include"] and b["kind"] == "history"})
+    source_years = sorted({s["year"] for s in get_rental_operations_sources(deck) if s["label"] in history["sources"]})
+    if not bill_years or bill_years == source_years:
+        return []
+    return [f"bills from {bill_years} are calibrated against the occupancy of rental history from {source_years} "
+            "(calibration_occupied_days_by_month: history) -- the years should match"]
+
+
 def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_months: int = 120) -> dict[str, Any]:
     """Builds carrying_costs.utilities' THREE-CATEGORY model (redesigned 2026-11-22, replacing the
     temperature-sine seasonal shape and its hand-picked 0.3 summer floor -- see the deck comment for the
@@ -1180,6 +1219,9 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
     printed by reporting.print_carrying_cost_prior_build_report."""
     deck = deck if deck is not None else _load_deck()
     config = get_utilities_prior_config(deck)
+    combined_bills = combine_utility_bills(config["bills"], deck)
+    config["average_monthly_cost"] = combined_bills["average_monthly_cost"]
+    bill_warnings = list(combined_bills["warnings"])
     latent_fit = get_growth_fit(config["latent"], deck)
     closing_month = get_closing_date(deck)["closing_month"]
 
@@ -1201,6 +1243,7 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
             )
         calibration_days, calibration_warnings = cap_occupied_days(history["days"])
         calibration_source = f"previous owner's history ({', '.join(history['sources'])})"
+        bill_warnings += _bill_year_mismatch_warning(config["bills"], history, deck)
     else:
         calibration_days, calibration_warnings = cap_occupied_days(calibration_choice)
         calibration_source = "calibration_occupied_days_by_month map"
@@ -1229,8 +1272,10 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
         "calibration_occupied_days": calibration_days,
         "year_1_total_excluding_add_ons": year_1_excluding_add_ons,
         "year_1_add_ons_total": float(year_1["add_ons"].sum()),
-        "cap_warnings": [f"deck occupancy {w}" for w in deck_warnings]
-        + [f"calibration occupancy {w}" for w in calibration_warnings],
+        "bills": combined_bills,
+        "warnings": [f"deck occupancy {w}" for w in deck_warnings]
+        + [f"calibration occupancy {w}" for w in calibration_warnings]
+        + [f"bills: {w}" for w in bill_warnings],
     }
 
     path_segment = carrying_cost_prior_path("utilities")
@@ -1239,12 +1284,13 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
         json.dump(
             {
                 **config,
+                "bills_combined": combined_bills,
                 "closing_month": closing_month,
                 "heating": heating,
                 "calibration": calibration,
                 "calibration_occupied_days": calibration_days,
                 "year_1_by_calendar_month": year_1.to_dict(orient="index"),
-                "cap_warnings": report["cap_warnings"],
+                "warnings": report["warnings"],
                 "periods": periods,
             },
             f,
@@ -1271,7 +1317,9 @@ def build_utilities_prior_model(deck: dict[str, Any] | None = None, horizon_mont
         year_1,
         title=(
             f"Utilities — Year-1 Monthly Cost by Category (before growth)\n"
-            f"Heating: {heating['name']}; observed average \\${config['initial_annual_average_monthly_cost']:,.0f}/month"
+            f"Heating: {heating['name']}; observed average \\${config['average_monthly_cost']:,.0f}/month "
+            f"({combined_bills['included_count']} bill entr{'y' if combined_bills['included_count'] == 1 else 'ies'}, "
+            "closing-date \\$)"
         ),
         save_path=seasonal_shape_plot_path,
         driver_title=_utilities_balance_point_note(config, heating, calibration),

@@ -132,3 +132,88 @@ def plot_rental_prior(
     fig.savefig(save_path)
     plt.close(fig)
     return save_path
+
+
+def plot_manager_comparison(payload: dict[str, Any], save_path: Path) -> Path:
+    """utils.rental_prior_utils.build_manager_comparison's net_by_manager.png. Left: year-1 GROSS rent --
+    the fitted prior (bar: expected, whiskers: report band solid / outer band dashed) and each source on its
+    own (dots). Right: year-1 NET rent you keep under each manager's fees -- the fitted prior's expected net
+    (bar + whiskers) and each source's own net (dots; big filled dot = the source tagged with THAT manager,
+    i.e. that manager's own numbers at its own fees; small hollow = the same source at another manager's
+    fees; gray x = excluded source). Break-even ratios in the caption."""
+    managers = payload["managers"]
+    sources = payload["sources"]
+    gross = payload["fitted_gross_year1"]
+    fig, (ax_g, ax_n) = plt.subplots(1, 2, figsize=(14, 6.5), gridspec_kw={"width_ratios": [1, max(2, len(managers))]})
+
+    def bar(ax, x, mean, band, color):
+        ax.bar(x, mean, width=0.55, color=color, alpha=0.35, edgecolor=color)
+        ax.errorbar(x, band["median"], yerr=[[band["median"] - band["lo"]], [band["hi"] - band["median"]]],
+                    fmt="none", ecolor="k", capsize=6, linewidth=1.5)
+        outer = ax.errorbar(x, band["median"], yerr=[[band["median"] - band["lo_outer"]],
+                                                     [band["hi_outer"] - band["median"]]],
+                            fmt="none", ecolor="k", capsize=3, linewidth=1, alpha=0.5)
+        outer[-1][0].set_linestyle("--")
+
+    def dots(ax, x, values, highlight):
+        n = len(values)
+        for k, (row, value) in enumerate(values):
+            dx = (k - (n - 1) / 2) * 0.09
+            if not row["include"]:
+                ax.scatter(x + dx, value, marker="x", color="0.6", s=40, zorder=3)
+            elif highlight(row):
+                ax.scatter(x + dx, value, color=_source_color(row["index"]), s=110, edgecolor="k", zorder=4)
+            else:
+                ax.scatter(x + dx, value, facecolor="white", edgecolor=_source_color(row["index"]), s=40,
+                           linewidth=1.5, zorder=3)
+
+    bar(ax_g, 0, gross["mean"], gross, "C1")
+    dots(ax_g, 0, [(row, row["gross"]) for row in sources], lambda row: True)
+    ax_g.set_xticks([0], [f"All sources (fitted prior)\nexpected ${gross['mean']:,.0f}"])
+    ax_g.set_xlim(-0.8, 0.8)
+    ax_g.set_ylabel("USD, year 1")
+    ax_g.set_title("Gross rent (before any fees)", fontsize=11)
+    ax_g.grid(alpha=0.3, axis="y")
+
+    for i, m in enumerate(managers):
+        bar(ax_n, i, m["net_mean"], m["net_bands"], "C1")
+        dots(ax_n, i, [(row, row["net_by_manager"][m["name"]]) for row in sources],
+             lambda row, name=m["name"]: row["manager"] == name)
+    ax_n.set_xticks(range(len(managers)), [
+        f"{m['name']}: expected ${m['net_mean']:,.0f}\nkeeps {m['keep_fraction']:.1%} of gross\n"
+        f"(comm. {m['channel_commission_fraction']:.1%}, fee {m['mgmt_fee_fraction']:.0%}; {m['managed_by']})"
+        for m in managers])
+    ax_n.set_xlim(-0.8, len(managers) - 0.2)
+    ax_n.set_title("Net rent you keep, by manager", fontsize=11)
+    ax_n.grid(alpha=0.3, axis="y")
+    top = max(ax_g.get_ylim()[1], ax_n.get_ylim()[1]) * 1.05
+    ax_g.set_ylim(0, top)
+    ax_n.set_ylim(0, top)
+
+    handles: list[Any] = [plt.Line2D([], [], marker="o", linestyle="", color=_source_color(row["index"]) if row["include"] else "0.6",
+                          markersize=8, label=f"{row['label']}" + (f" [{row['manager']}]" if row["manager"] else "")
+                          + ("" if row["include"] else " (excluded)"))
+               for row in sources]
+    handles += [
+        plt.Line2D([], [], marker="o", linestyle="", markerfacecolor="0.5", markeredgecolor="k", markersize=10,
+                   label="Big dot: the source's OWN manager at its own fees"),
+        plt.Line2D([], [], marker="o", linestyle="", markerfacecolor="white", markeredgecolor="0.4", markersize=7,
+                   label="Hollow: the same source at another manager's fees"),
+        plt.Rectangle((0, 0), 1, 1, color="C1", alpha=0.35, label="Bar: fitted prior, expected"),
+        plt.Line2D([], [], color="k", linewidth=1.5, label=f"Fitted prior: {format_band(*payload['ci'])} band"),
+        plt.Line2D([], [], color="k", linewidth=1, linestyle="--", alpha=0.5,
+                   label=f"{format_band(*payload['outer_band'])} band"),
+    ]
+    ax_n.legend(handles=handles, fontsize=8, loc="upper left")
+    lines = [f"{b['manager']} nets more than {b['versus']} if it brings in at least {b['gross_ratio_needed']:.0%} of "
+             f"{b['versus']}'s gross" for b in payload["break_even"]]
+    caption = ("Bars: the fitted prior from ALL included sources (the model uses this one prior for every manager; "
+               "only fees change). Dots: each source on its own, with your personal use, closing-date $.")
+    fig.text(0.01, 0.01, caption + ("\nBreak-even: " + "; ".join(lines) if lines else ""), fontsize=8.5,
+             va="bottom", ha="left")
+    fig.suptitle("Rental managers compared, year 1")
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(save_path)
+    plt.close(fig)
+    return save_path

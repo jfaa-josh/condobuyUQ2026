@@ -244,6 +244,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       property_state: "CO",
       purchase_price: [375000, 400000],
       family_loan_repaid_at_sale: [true],
+      rental_manager: ["vail_properties", "company_b"],
       closing_month: 10,
       closing_year: 2026
     },
@@ -295,7 +296,9 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       },
       insurance_annual: { initial_guess_premium: 1200, growth: { latent: "insurance" } },
       utilities: {
-        initial_annual_average_monthly_cost: 119,
+        bills: [
+          { label: "previous owner's bills", include: true, kind: "history", year: 2025, average_monthly_cost: 119 }
+        ],
         calibration_occupied_days_by_month: "history",
         components: {
           electric: { weight: 0.8, occupancy_fraction: 0.6 },
@@ -317,7 +320,10 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       maintenance_annual: { initial_guess_mean: 2000, growth: { latent: "maintenance" } }
     },
     rental_operations: {
-      managed_by: "company",
+      managers: [
+        { name: "vail_properties", managed_by: "company", channel_commission_fraction: 0.048, mgmt_fee_fraction: 0.50 },
+        { name: "company_b", managed_by: "company", channel_commission_fraction: 0.0, mgmt_fee_fraction: 0.25 }
+      ],
       sources: [
         {
           label: "2025 owner statement (Vail Properties)", include: true, kind: "history", year: 2025, resolution: "monthly",
@@ -327,7 +333,8 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
             jul: { occupancy: 0.375, adr: 211.95 }, aug: { occupancy: 0.320, adr: 169.32 }, sep: { occupancy: 0.233, adr: 173.43 },
             oct: { occupancy: 0.233, adr: 166.36 }, nov: { occupancy: 0.190, adr: 176.50 }, dec: { occupancy: 0.355, adr: 265.10 }
           },
-          owner_nights_by_month: { jan: 0, feb: 0, mar: 5, apr: 0, may: 4, jun: 1, jul: 7, aug: 6, sep: 0, oct: 1, nov: 9, dec: 0 }
+          owner_nights_by_month: { jan: 0, feb: 0, mar: 5, apr: 0, may: 4, jun: 1, jul: 7, aug: 6, sep: 0, oct: 1, nov: 9, dec: 0 },
+          manager: "vail_properties"
         },
         {
           label: "Property manager projection (EXAMPLE)", include: true, kind: "estimate", year: 2026, resolution: "monthly",
@@ -337,17 +344,15 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
             jul: { occupancy: 0.45, adr: 220 }, aug: { occupancy: 0.40, adr: 200 }, sep: { occupancy: 0.30, adr: 180 },
             oct: { occupancy: 0.20, adr: 165 }, nov: { occupancy: 0.20, adr: 175 }, dec: { occupancy: 0.45, adr: 300 }
           },
-          owner_nights_by_month: null
+          owner_nights_by_month: null, manager: "company_b"
         },
         {
           label: "Regional 1b/1ba estimate (EXAMPLE)", include: true, kind: "estimate", year: 2026, resolution: "annual",
-          occupancy: 0.35, adr: 230, owner_nights_by_month: null
+          occupancy: 0.35, adr: 230, owner_nights_by_month: null, manager: null
         }
       ],
       occupancy_adr_correlation: 0.0,
-      adr_growth_latent: "adr",
-      channel_commission_fraction: 0.0,
-      mgmt_fee_fraction: 0.25
+      adr_growth_latent: "adr"
     },
     personal_use: {
       personal_use_days_by_month: { jan: 7, feb: 0, mar: 0, apr: 0, may: 0, jun: 3, jul: 7, aug: 0, sep: 0, oct: 0, nov: 0, dec: 7 },
@@ -457,7 +462,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
   const SECTIONS = [
     {
       n: 1, id: "scenario", title: "Scenario",
-      intro: "Every sweep in the deck lives here. The full run is alternatives × horizon_years × residency_state × purchase_price × family_loan_repaid_at_sale, so the count grows quickly as you add values.",
+      intro: "Every sweep in the deck lives here. The full run is alternatives × horizon_years × residency_state × purchase_price × family_loan_repaid_at_sale × rental_manager, so the count grows quickly as you add values.",
       groups: [
         { title: "Sweeps", fields: [
           { path: "scenario.alternatives", label: "Alternatives", kind: "sweep", type: "sweep-cat", options: ["buy"], hint: "Compared against the reference below." },
@@ -465,7 +470,9 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
           { path: "scenario.horizon_years", label: "Horizon", kind: "sweep", type: "sweep-num", unit: "yr", min: 1, max: 30, step: 1, hint: "Years held. Both branches always sell or liquidate at the horizon, and both are taxed." },
           { path: "scenario.purchase_price", label: "Purchase price", kind: "sweep", type: "sweep-num", money: true, min: 1, step: 5000, wide: true, hint: "This is the real input. acquisition.purchase_price is only a stub that points here." },
           { path: "scenario.family_loan_repaid_at_sale", label: "Family loan repaid at the sale", kind: "sweep", type: "sweep-cat", options: [true, false], labels: { true: "repaid", false: "not repaid" },
-            hint: "Whether acquisition.family_loan comes out of the sale proceeds (section 12). Buy branch only: checking both doubles the buy scenarios, not the rent cases." }
+            hint: "Whether acquisition.family_loan comes out of the sale proceeds (section 12). Buy branch only: checking both doubles the buy scenarios, not the rent cases." },
+          { path: "scenario.rental_manager", label: "Rental manager", kind: "sweep", type: "custom", render: renderManagerSweep, wide: true,
+            hint: "Who runs the rental: the fee options from section 7. Each one ticked is its own set of buy scenarios (not rent cases). Only the fees and the loan class change with the manager; occupancy and ADR come from all included sources either way." }
         ]},
         { title: "Fixed", fields: [
           { path: "scenario.reference", label: "Reference", kind: "constant", type: "fixed", hint: "The baseline being compared against. Fixed to rent." },
@@ -510,7 +517,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     },
     {
       n: 5, id: "financing", title: "Financing",
-      intro: "One mortgage rate per loan occupancy class. The class is derived: primary residence only when residency state equals property state. Otherwise it's second home or investment, depending on rental_operations.managed_by (section 7).",
+      intro: "One mortgage rate per loan occupancy class. The class is derived: primary residence only when residency state equals property state. Otherwise it's second home or investment, depending on the scenario's rental manager (section 7: managed_by self → second home, company → investment).",
       groups: [
         { title: "Mortgage rate by loan occupancy class", fields: [
           { path: "financing.mortgage_rate.primary_residence", label: "Primary residence", kind: "constant", type: "percent", step: 0.125, max: 20 },
@@ -558,7 +565,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
           { path: "carrying_costs.maintenance_annual.growth.latent", label: "Maintenance growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS }
         ]},
         { title: "Utilities · the previous owner's bill, split into flat / occupancy-driven / heating", fields: [
-          { path: "carrying_costs.utilities.initial_annual_average_monthly_cost", label: "Previous owner's average bill", kind: "constant", type: "money", step: 1, unit: "/mo", hint: "Annual total ÷ 12. The model reproduces exactly this under the calibration occupancy." },
+          { path: "carrying_costs.utilities.bills", label: "Bills and estimates", kind: "constant", type: "custom", render: renderBills, wide: true, hint: "Whatever you know: a year of real bills per entry, or an estimate if you have no bills (or both). Each is restated from its own year to closing-date dollars with CPI, then the included ones are averaged; the model reproduces exactly that average under the calibration occupancy." },
           { path: "carrying_costs.utilities.calibration_occupied_days_by_month", label: "Occupancy the bill was measured under", kind: "constant", type: "custom", render: renderCalibration, wide: true },
           { path: "carrying_costs.utilities.components", label: "Components", kind: "constant", type: "custom", render: renderComponents, wide: true, hint: "Share of bill: each utility's part of the average bill (0 if the HOA pays it). Occupancy-driven: the part of its non-heating cost that scales with occupied days; the rest is flat." },
           { path: "carrying_costs.utilities.heating_type", label: "Heating type", kind: "constant", type: "select", numeric: true, options: [[0, "0 · HOA/common heat"], [1, "1 · electric resistance (COP 1.0)"], [2, "2 · cold-climate heat pump (COP 2.0)"], [3, "3 · heat pump + resistance backup (COP 1.5)"], [4, "4 · gas furnace/boiler (not yet supported)"]] },
@@ -577,10 +584,9 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       n: 7, id: "rental_operations", title: "Rental operations",
       intro: "Short-term-rental revenue. You enter your raw data as sources; the model fits each calendar month's occupancy and nightly rate (ADR) from them. Predictions apply that occupancy to the nights you leave available (section 8). Enter every number before lodging tax: guests pay it on top and the manager remits it, so it never reduces your income.",
       groups: [
-        { title: "Management", fields: [
-          { path: "rental_operations.managed_by", label: "Managed by", kind: "constant", type: "select", options: [["company", "company · property manager"], ["self", "self"]], hint: "Also sets the loan occupancy class in section 5: company → investment, self → second home." },
-          { path: "rental_operations.mgmt_fee_fraction", label: "Management fee", kind: "constant", type: "percent", step: 1, max: 99, hint: "Share of revenue after commissions that the manager keeps. Covers cleaning and platform costs. (Vail Properties' 2025 statement: 50%.)" },
-          { path: "rental_operations.channel_commission_fraction", label: "Channel commissions", kind: "constant", type: "percent", step: 0.1, max: 99, hint: "Airbnb/VRBO/agent fees passed through to you, taken off gross first. 0 if the manager's fee covers them. (Vail Properties' 2025 statement: ~4.8%.)" }
+        { title: "Managers · the fee options section 1 sweeps over", fields: [
+          { path: "rental_operations.managers", label: "Managers", kind: "constant", type: "custom", render: renderManagers, wide: true,
+            hint: "Commissions: Airbnb/VRBO/agent fees passed through to you, taken off gross first (0 if the fee covers them). Fee: the manager's share of what's left, covering cleaning and platform costs. managed_by sets the loan class in section 5 (company → investment, self → second home). Names go into the results folder names. The run's models/rental_operations_priors/manager_comparison/ plot shows what each source nets under each manager." }
         ]},
         { title: "Model settings", fields: [
           { path: "rental_operations.adr_growth_latent", label: "ADR growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS, hint: "ADR's level comes from the sources; this only grows it over the horizon." },
@@ -957,14 +963,14 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
 
   function previewScenario(box) {
     const s = deck.scenario;
-    const n = s.alternatives.length * s.horizon_years.length * s.residency_state.length * s.purchase_price.length * s.family_loan_repaid_at_sale.length;
+    const n = s.alternatives.length * s.horizon_years.length * s.residency_state.length * s.purchase_price.length * s.family_loan_repaid_at_sale.length * s.rental_manager.length;
     const stats = el("div", "stat-row");
     [[n, "scenarios in the run"], [s.horizon_years.length + " × " + s.purchase_price.length + " × " + s.residency_state.length, "horizons × prices × states"], [MONTHS[s.closing_month - 1] + " " + s.closing_year, "timestep 0"]]
       .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, String(v)), el("small", null, l)); stats.append(d); });
     const ids = el("div", "ids");
-    s.alternatives.forEach((a) => s.horizon_years.forEach((h) => s.purchase_price.forEach((p) => s.residency_state.forEach((r) => s.family_loan_repaid_at_sale.forEach((lr) => {
-      ids.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + r + (lr ? "" : "_loan_kept")));
-    })))));
+    s.alternatives.forEach((a) => s.horizon_years.forEach((h) => s.purchase_price.forEach((p) => s.residency_state.forEach((r) => s.family_loan_repaid_at_sale.forEach((lr) => s.rental_manager.forEach((mg) => {
+      ids.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + r + (lr ? "" : "_loan_kept") + "_" + mg));
+    }))))));
     box.append(stats, el("p", "hint", "Scenario IDs (same naming as the results/ folders):"), ids);
   }
 
@@ -994,7 +1000,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     const pills = el("div", "ids");
     s.residency_state.forEach((r) => {
       pills.append(el("span", "pill " + (r === s.property_state ? "ok" : "warn"),
-        r + " resident → " + (r === s.property_state ? "primary_residence" : "second_home or investment (§7 managed_by)")));
+        r + " resident → " + loanClassesFor(r).join(" / ") + (r === s.property_state ? "" : " (§7 managers' managed_by)")));
     });
     const rows = s.purchase_price.map((p) => {
       const loan = acqFor(p).loan; const tr = el("tr");
@@ -1108,8 +1114,12 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     const paintNote = () => {
       const c = u.calibration_occupied_days_by_month;
       const hist = deck.rental_operations.sources.filter((x) => x.include && x.kind === "history" && x.owner_nights_by_month);
+      const billYears = [...new Set(deck.carrying_costs.utilities.bills.filter((b) => b.include && b.kind === "history").map((b) => b.year))].sort();
+      const histYears = [...new Set(hist.map((x) => x.year))].sort();
+      const mismatch = billYears.length && billYears.join() !== histYears.join();
       note.textContent = c === "history"
-        ? (hist.length ? "Uses: " + hist.map((x) => x.label).join("; ") + "." : "No included history source has owner nights yet. The run will stop with an error until one does.")
+        ? (hist.length ? "Uses: " + hist.map((x) => x.label).join("; ") + "." + (mismatch ? " Warning: history bills are from " + billYears.join(", ") + " but this occupancy is from " + histYears.join(", ") + "; the years should match." : "")
+          : "No included history source has owner nights yet. The run will stop with an error until one does.")
         : c === "deck" ? "Your own predicted rented nights plus your personal use." : "Occupied days (rented + owner) in each calendar month.";
     };
     s.addEventListener("change", () => {
@@ -1155,6 +1165,130 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     add.addEventListener("click", () => { list.push({ label: "new_cost", amount_usd: 0 }); paint(); onChange(); });
     paint();
     wrap.append(box, add);
+  }
+
+  // Section 6: utilities bills and estimates (carrying_costs.utilities.bills).
+  function renderBills(wrap, onChange, err) {
+    const list = deck.carrying_costs.utilities.bills;
+    const box = el("div", "stack-sm");
+    const paint = () => {
+      box.textContent = "";
+      const rows = list.map((b, idx) => {
+        const tr = el("tr");
+        const name = el("input"); name.type = "text"; name.value = b.label; name.setAttribute("aria-label", "Bill entry label");
+        name.addEventListener("input", () => { b.label = name.value; onChange(); });
+        const inc = el("input"); inc.type = "checkbox"; inc.checked = b.include; inc.setAttribute("aria-label", "Include " + b.label);
+        inc.addEventListener("change", () => { b.include = inc.checked; onChange(); });
+        const kind = el("select"); kind.setAttribute("aria-label", "Kind");
+        [["history", "history"], ["estimate", "estimate"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; kind.append(o); });
+        kind.value = b.kind; kind.addEventListener("change", () => { b.kind = kind.value; onChange(); });
+        const amt = el("div", "affix");
+        amt.append(el("span", null, "$"), numInput(b.average_monthly_cost, { min: 0.01, step: 1, label: "Average monthly cost" }, (v) => { b.average_monthly_cost = v; onChange(); }, err), el("span", null, "/mo"));
+        tr.append(td(name, "cell-in"), td(inc), td(kind, "cell-in"),
+          td(numInput(b.year, { min: 1990, max: 2100, step: 1, label: "Year" }, (v) => { b.year = Math.round(v); onChange(); }, err), "num cell-in"),
+          td(amt, "num cell-in"),
+          td(removeButton("Remove " + b.label, () => {
+            if (list.length === 1) { err.textContent = "Keep at least one entry (an estimate if you have no bills)."; return; }
+            list.splice(idx, 1); paint(); onChange();
+          })));
+        return tr;
+      });
+      box.append(table([["Label"], ["Include"], ["Kind"], ["Year", 1], ["Average bill (that year's $)", 1], [""]], rows));
+    };
+    const add = el("button", "btn ghost", "Add bills or estimate"); add.type = "button";
+    add.addEventListener("click", () => {
+      list.push({ label: "New entry", include: true, kind: "estimate", year: deck.scenario.closing_year, average_monthly_cost: 120 });
+      paint(); onChange();
+    });
+    paint();
+    wrap.append(box, add);
+  }
+
+  // Section 7: the named fee options (rental_operations.managers). Renaming one renames it in the section 1 sweep and
+  // in the source tags; removing one removes it from both.
+  const MANAGER_NAME = /^[a-z0-9_]+$/;
+  const managerKeep = (m) => (1 - m.channel_commission_fraction) * (1 - m.mgmt_fee_fraction);
+  function renderManagers(wrap, onChange, err) {
+    const ro = deck.rental_operations, list = ro.managers;
+    const box = el("div", "stack-sm");
+    const paint = () => {
+      box.textContent = "";
+      const rows = list.map((m, idx) => {
+        const tr = el("tr");
+        const keep = el("span", "mono");
+        const paintKeep = () => { keep.textContent = pct(managerKeep(m), 1); };
+        const name = el("input"); name.type = "text"; name.value = m.name; name.spellcheck = false; name.setAttribute("aria-label", "Manager name");
+        name.addEventListener("input", () => {
+          const v = name.value.trim();
+          if (!MANAGER_NAME.test(v)) { err.textContent = "Names: lowercase letters, digits and _ only (they go into folder names)."; return; }
+          if (list.some((x) => x !== m && x.name === v)) { err.textContent = "'" + v + "' is already a manager."; return; }
+          err.textContent = "";
+          const old = m.name;
+          m.name = v;
+          deck.scenario.rental_manager = deck.scenario.rental_manager.map((n) => n === old ? v : n);
+          ro.sources.forEach((src) => { if (src.manager === old) src.manager = v; });
+          onChange();
+        });
+        const by = el("select"); by.setAttribute("aria-label", "Managed by");
+        [["company", "company"], ["self", "self"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; by.append(o); });
+        by.value = m.managed_by; by.addEventListener("change", () => { m.managed_by = by.value; onChange(); });
+        const comm = el("div", "affix");
+        comm.append(numInput(m.channel_commission_fraction, { min: 0, max: 99, step: 0.1, pct: true, label: m.name + " channel commissions %" }, (v) => { m.channel_commission_fraction = v; paintKeep(); onChange(); }, err), el("span", null, "%"));
+        const fee = el("div", "affix");
+        fee.append(numInput(m.mgmt_fee_fraction, { min: 0, max: 99, step: 1, pct: true, label: m.name + " management fee %" }, (v) => { m.mgmt_fee_fraction = v; paintKeep(); onChange(); }, err), el("span", null, "%"));
+        paintKeep();
+        tr.append(td(name, "cell-in"), td(by, "cell-in"), td(comm, "num cell-in"), td(fee, "num cell-in"), td(keep, "num"),
+          td(removeButton("Remove manager " + m.name, () => {
+            if (list.length === 1) { err.textContent = "Keep at least one manager."; return; }
+            list.splice(idx, 1);
+            const left = deck.scenario.rental_manager.filter((n) => n !== m.name);
+            deck.scenario.rental_manager = left.length ? left : [list[0].name];
+            ro.sources.forEach((src) => { if (src.manager === m.name) src.manager = null; });
+            paint(); onChange();
+          })));
+        return tr;
+      });
+      box.append(table([["Name"], ["Managed by"], ["Channel commissions", 1], ["Management fee", 1], ["You keep", 1], [""]], rows));
+    };
+    const add = el("button", "btn ghost", "Add manager"); add.type = "button";
+    add.addEventListener("click", () => {
+      let k = list.length + 1; while (list.some((x) => x.name === "manager_" + k)) k++;
+      list.push({ name: "manager_" + k, managed_by: "company", channel_commission_fraction: 0.0, mgmt_fee_fraction: 0.25 });
+      paint(); onChange();
+    });
+    paint();
+    wrap.append(box, add, el("p", "hint", "A new manager isn't in the run until you tick it under section 1's Rental manager sweep."));
+  }
+
+  // Section 1: the rental_manager sweep's chips, one per section 7 manager (repainted when managers change).
+  function renderManagerSweep(wrap, onChange, err) {
+    const box = el("div", "chips"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Rental managers in the run");
+    const paint = () => {
+      box.textContent = "";
+      const sc = deck.scenario;
+      deck.rental_operations.managers.forEach((m) => {
+        const c = el("label", "chip");
+        const i = el("input"); i.type = "checkbox"; i.checked = sc.rental_manager.includes(m.name);
+        i.addEventListener("change", () => {
+          const names = deck.rental_operations.managers.map((x) => x.name);
+          const next = names.filter((n) => n === m.name ? i.checked : sc.rental_manager.includes(n));
+          if (!next.length) { i.checked = true; err.textContent = "A sweep needs at least one value."; return; }
+          err.textContent = ""; sc.rental_manager = next; onChange();
+        });
+        c.append(i, el("span", null, m.name + " · keeps " + pct(managerKeep(m), 1)));
+        box.append(c);
+      });
+    };
+    paint(); repaints.push(paint);
+    wrap.append(box);
+  }
+
+  // Loan classes a residency state can reach with the swept managers (same rule as classification.get_loan_occupancy_class).
+  function loanClassesFor(res) {
+    const s = deck.scenario;
+    if (res === s.property_state) return ["primary_residence"];
+    const by = (n) => (deck.rental_operations.managers.find((m) => m.name === n) || {}).managed_by;
+    return [...new Set(s.rental_manager.map((n) => by(n) === "self" ? "second_home" : "investment"))];
   }
 
   // ---------------------------------------------------------------------------
@@ -1211,7 +1345,11 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       }
       src.resolution = res.value; repaint(); onChange();
     });
-    row.append(mk("Kind", kind, "history = this unit's actual results; estimate = a projection or market figure."), mk("Year the numbers are from", year, "ADR is restated to closing-date dollars with CPI."), mk("Resolution", res));
+    const mgr = el("select"); mgr.setAttribute("aria-label", "Manager this source reflects");
+    [["", "— none"]].concat(deck.rental_operations.managers.map((m) => [m.name, m.name])).forEach(([v, t]) => { const o = el("option", null, t); o.value = v; mgr.append(o); });
+    mgr.value = src.manager || ""; mgr.addEventListener("change", () => { src.manager = mgr.value || null; onChange(); });
+    row.append(mk("Kind", kind, "history = this unit's actual results; estimate = a projection or market figure."), mk("Year the numbers are from", year, "ADR is restated to closing-date dollars with CPI."), mk("Resolution", res),
+      mk("Manager (optional)", mgr, "Whose statement or projection this is. Only marks it on the manager comparison plot."));
     card.append(head, row);
 
     if (src.resolution === "annual") {
@@ -1260,7 +1398,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     [["Add annual source", "annual"], ["Add monthly source", "monthly"]].forEach(([t, r]) => {
       const b = el("button", "btn ghost", t); b.type = "button";
       b.addEventListener("click", () => {
-        const base = { label: "New source", include: true, kind: "estimate", year: deck.scenario.closing_year, resolution: r, owner_nights_by_month: null };
+        const base = { label: "New source", include: true, kind: "estimate", year: deck.scenario.closing_year, resolution: r, owner_nights_by_month: null, manager: null };
         deck.rental_operations.sources.push(r === "annual" ? Object.assign(base, { occupancy: 0.3, adr: 200 })
           : Object.assign(base, { months: Object.fromEntries(MONTH_KEYS.map((m) => [m, { occupancy: 0.3, adr: 200 }])) }));
         paint(); onChange();
@@ -1396,8 +1534,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
   function previewExit(box) {
     const s = deck.scenario, sc = deck.exit.selling_costs, f = deck.financing, fam = deck.acquisition.family_loan;
     const rows = [];
-    s.residency_state.forEach((res) => {
-      const cls = res === s.property_state ? "primary_residence" : deck.rental_operations.managed_by === "company" ? "investment" : "second_home";
+    s.residency_state.forEach((res) => loanClassesFor(res).forEach((cls) => {
       const rate = f.mortgage_rate[cls] + f.non_warrantable_premium;
       s.purchase_price.forEach((p) => s.horizon_years.forEach((h) => s.family_loan_repaid_at_sale.forEach((lr) => {
         const loan = acqFor(p).loan, selling = sc.fixed_fees + sc.percent_of_price * p;
@@ -1408,7 +1545,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
           td(usd.format(p - selling - bal - famOut), "num"));
         rows.push(tr);
       })));
-    });
+    }));
     const stats = el("div", "stat-row");
     [[usd.format(sc.fixed_fees) + " + " + ratePct(sc.percent_of_price), "selling costs"], [usd.format(fam), "family loan"],
      [s.family_loan_repaid_at_sale.map((v) => v ? "repaid" : "not repaid").join(" & "), "family loan at the sale (section 1)"]]
@@ -1600,10 +1737,12 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     const tax = propertyTaxFor(pt.market_value.initial_price, deck.scenario.closing_year);
     const hoa = c.hoa_dues_annual.initial_annual_dues + c.hoa_dues_annual.initial_annual_association_dues;
     const addOns = u.additional_flat_monthly.reduce((a, x) => a + (x.amount_usd || 0), 0) * 12;
-    const util = u.initial_annual_average_monthly_cost * 12 + addOns;
+    const bills = u.bills.filter((b) => b.include);
+    const billAvg = bills.length ? mean(bills.map((b) => b.average_monthly_cost)) : 0;
+    const util = billAvg * 12 + addOns;
     const items = [["Property tax", tax, "assessor's value × state rates (section 9) × mill levies"], ["HOA dues", hoa, "dues + association charge"],
       ["Insurance", c.insurance_annual.initial_guess_premium, "guess"], ["Maintenance", c.maintenance_annual.initial_guess_mean, "guess"],
-      ["Utilities", util, "previous owner's average × 12" + (addOns ? " + new costs" : "")]];
+      ["Utilities", util, "average of " + bills.length + " bill entr" + (bills.length === 1 ? "y" : "ies") + " × 12" + (addOns ? " + new costs" : "") + " (the run restates each by CPI first)"]];
     const total = items.reduce((a, [, v]) => a + v, 0);
     const rows = items.map(([l, v, n]) => { const tr = el("tr"); tr.append(td(l), td(usd.format(v), "num"), td(usd.format(v / 12), "num"), td(n, "dim")); return tr; });
     const tot = el("tr"); tot.append(td("Total (excl. special assessments)"), td(usd.format(total), "num"), td(usd.format(total / 12), "num"), td("", "dim")); rows.push(tot);
@@ -1616,7 +1755,8 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     const checks = el("div", "ids");
     const wsum = Object.values(u.components).reduce((a, x) => a + x.weight, 0);
     const psum = sa.size_scenarios.reduce((a, s) => a + s.probability, 0);
-    checks.append(el("span", "pill " + (Math.abs(wsum - 1) < 1e-6 ? "ok" : "bad"), "utility shares " + pct(wsum, 1)),
+    checks.append(el("span", "pill " + (bills.length ? "ok" : "bad"), bills.length ? bills.length + " utility bill entr" + (bills.length === 1 ? "y" : "ies") + " included" : "no utility bill entry included"),
+      el("span", "pill " + (Math.abs(wsum - 1) < 1e-6 ? "ok" : "bad"), "utility shares " + pct(wsum, 1)),
       el("span", "pill " + (Math.abs(psum - 1) < 1e-6 ? "ok" : "bad"), "assessment probabilities " + pct(psum, 1)),
       el("span", "pill " + (u.vacant_setpoint_f <= u.occupied_setpoint_f ? "ok" : "bad"), "setpoints " + u.vacant_setpoint_f + "°F ≤ " + u.occupied_setpoint_f + "°F"),
       el("span", "pill " + (u.heating_type === 4 ? "bad" : "ok"), u.heating_type === 4 ? "gas heat not yet supported" : "heating type " + u.heating_type));
@@ -1639,21 +1779,32 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
         td(adr != null ? usd.format(adr) : "—", "num"), td(String(avail), "num dim"), td(nights.toFixed(1), "num"), td(usd.format(gross), "num"));
       return tr;
     });
-    const keep = (1 - ro.channel_commission_fraction) * (1 - ro.mgmt_fee_fraction);
     const tot = el("tr");
     tot.append(td("Year"), td(""), td(pct(availTot ? nightsTot / availTot : 0, 1), "num"), td(""), td(nightsTot ? usd.format(grossTot / nightsTot) : "—", "num"), td(String(availTot), "num dim"), td(nightsTot.toFixed(0), "num"), td(usd.format(grossTot), "num"));
     rows.push(tot);
     const stats = el("div", "stat-row");
     [[inc.length + " / " + ro.sources.length, "sources included"], [Math.round(nightsTot) + " nights", "rented in year 1"],
-     [usd.format(grossTot), "gross, year 1"], [usd.format(grossTot * keep), "net after fees (" + pct(keep, 1) + " kept)"]]
+     [usd.format(grossTot), "gross, year 1"]]
       .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, v), el("small", null, l)); stats.append(d); });
+    // Net under each manager's fees (the same gross for all: the model has one occupancy/ADR fit).
+    const swept = deck.scenario.rental_manager;
+    const mgrRows = ro.managers.map((m) => {
+      const tr = el("tr"), k = managerKeep(m);
+      tr.append(td(m.name), td(m.managed_by, "dim"), td(pct(k, 1), "num"), td(usd.format(grossTot * k), "num"), td(swept.includes(m.name) ? "yes" : "no", swept.includes(m.name) ? "" : "dim"));
+      return tr;
+    });
+    const sorted = ro.managers.slice().sort((a, b) => managerKeep(a) - managerKeep(b));
+    const breakEven = sorted.slice(1).map((b, k) => b.name + " beats " + sorted[k].name + " if it brings in ≥ " + pct(managerKeep(sorted[k]) / managerKeep(b), 0) + " of " + sorted[k].name + "'s gross");
     const perSource = ro.sources.map((s) => {
       const a = sourceAnnual(s); const tr = el("tr");
-      tr.append(td(s.label), td(s.include ? "yes" : "no", s.include ? "" : "dim"), td(s.kind), td(String(s.year), "num"), td(s.resolution),
+      tr.append(td(s.label + (s.manager ? " [" + s.manager + "]" : "")), td(s.include ? "yes" : "no", s.include ? "" : "dim"), td(s.kind), td(String(s.year), "num"), td(s.resolution),
         td(pct(a.occupancy, 1), "num"), td(a.adr != null ? usd.format(a.adr) : "—", "num"));
       return tr;
     });
     box.append(stats,
+      el("p", "hint", "Net rent you keep, year 1, by manager:"),
+      table([["Manager"], ["Managed by"], ["You keep", 1], ["Net, year 1", 1], ["In the run"]], mgrRows),
+      el("p", "hint", (breakEven.length ? "Break-even: " + breakEven.join("; ") + ". " : "") + "Each source on its own under each manager's fees: models/rental_operations_priors/manager_comparison/ (written by the run)."),
       el("p", "hint", "Each source's year:"),
       table([["Source"], ["Included"], ["Kind"], ["Year", 1], ["Resolution"], ["Occupancy", 1], ["ADR", 1]], perSource),
       el("p", "hint", "Fitted by calendar month (plain mean and spread across the included sources, zeros included; ADR from booked months only), applied to the nights you leave available:"),
@@ -1751,7 +1902,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     // Scenario folders the run writes (same names as results.scenario_results_dir / reference_results_dir).
     const folders = el("div", "ids");
     s.alternatives.forEach((a) => s.horizon_years.forEach((h) => s.residency_state.forEach((res) => s.purchase_price.forEach((p) =>
-      s.family_loan_repaid_at_sale.forEach((lr) => folders.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + res + (lr ? "" : "_loan_kept"))))))));
+      s.family_loan_repaid_at_sale.forEach((lr) => s.rental_manager.forEach((mg) => folders.append(el("span", "pill neutral mono", a + "_h" + h + "y_p" + p + "_" + res + (lr ? "" : "_loan_kept") + "_" + mg))))))));
     const maxH = Math.max(...s.horizon_years);
     // ΔW shape cost relative to the default grouping, for the longest horizon: ~ (pieces)^4, pieces ∝ months / grouping.
     const pieces = (g) => 2 * 8 * Math.ceil(maxH * 12 / g) + 2;

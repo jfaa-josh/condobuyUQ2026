@@ -37,7 +37,8 @@ from condobuyuq2026.paths import REPO_ROOT, RESULTS_DIR
 from condobuyuq2026.results import reference_results_dir, scenario_results_dir
 
 RUN_ROOT_FILES = ("summary.csv", "summary.png", "run_info.json")
-SWEPT_FIELDS = ("alternative", "horizon_years", "residency_state", "purchase_price", "family_loan_repaid_at_sale")
+SWEPT_FIELDS = ("alternative", "horizon_years", "residency_state", "purchase_price", "family_loan_repaid_at_sale",
+                "rental_manager")
 
 
 def scenario_folder(scenario: dict[str, Any]) -> Path:
@@ -100,7 +101,7 @@ def collect_warnings(run: dict[str, Any], stale_forecasts: list[str], rental_pri
         warnings += [{"where": f"forecast_models.{name} (distribution check)", "message": m} for m in check["warnings"]]
     for message in rental_prior_results.get("occupancy", {}).get("warnings", []):
         warnings.append({"where": "rental_operations priors", "message": message})
-    for message in carrying_cost_prior_results.get("utilities", {}).get("cap_warnings", []):
+    for message in carrying_cost_prior_results.get("utilities", {}).get("utilities_report", {}).get("warnings", []):
         warnings.append({"where": "utilities prior", "message": message})
     threshold = get_warning_thresholds(deck)["special_assessment_tail"]
     for scenario in run["scenarios"]:

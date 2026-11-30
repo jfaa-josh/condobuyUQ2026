@@ -85,6 +85,10 @@ def print_utilities_build_report(report: dict[str, Any]) -> None:
             f"type {heating['heating_type']} = {heating['name']}, carrier {heating['carrier']}, {cop}, "
             f"heating_share {heating['heating_share']:g} -> effective heating share of bill: {shares}"
         )
+    bills = report["bills"]
+    entries = ", ".join(f"{e['label']} ({e['year']}, {e['kind']}) ${e['average_monthly_cost']:,.0f} -> ${e['restated']:,.0f}"
+                        for e in bills["entries"] if e["include"])
+    print(f"  utilities bill: ${bills['average_monthly_cost']:,.2f}/month in closing-date $ = average of {entries}")
     print(f"  utilities heating: {heating_line}")
     print(
         f"  utilities calibration ({report['calibration_source']}, {sum(report['calibration_occupied_days'].values()):.0f} "
@@ -97,7 +101,7 @@ def print_utilities_build_report(report: dict[str, Any]) -> None:
         f"  utilities year 1 (before growth): ${report['year_1_total_excluding_add_ons']:,.0f} excluding add-ons, "
         f"+ ${report['year_1_add_ons_total']:,.0f} add-ons (new costs on top of the previous owner's bill)"
     )
-    for warning in report["cap_warnings"]:
+    for warning in report["warnings"]:
         print(f"  WARNING: utilities {warning}")
 
 
@@ -176,8 +180,8 @@ def print_rental_operations_report(rental_operations: dict[str, Any]) -> None:
     print(
         f"rental_operations: gross=${horizon['gross_mean']:,.0f} mean over the horizon (median ${horizon['gross_median']:,.0f}, "
         f"{band} ${horizon['gross_lo']:,.0f}-${horizon['gross_hi']:,.0f}); net=${horizon['net_mean']:,.0f} "
-        f"after channel commissions {fees['channel_commission_fraction']:.1%} and management fee "
-        f"{fees['mgmt_fee_fraction']:.1%}"
+        f"after manager {fees['manager']}'s channel commissions {fees['channel_commission_fraction']:.1%} and "
+        f"management fee {fees['mgmt_fee_fraction']:.1%}"
     )
     print(
         f"  year 1: {year_1['nights_mean']:.0f} nights rented (expected), gross=${year_1['gross_mean']:,.0f} "
@@ -465,3 +469,10 @@ def print_forecast_model_check_report(results: dict[str, dict[str, Any]]) -> Non
               f"{horizons}; residual skew {fit['skewness']:.2f}, excess kurtosis {fit['excess_kurtosis']:.2f}")
         for warning in r["warnings"]:
             print(f"  WARNING: {warning}")
+
+
+def print_manager_comparison_report(result: dict[str, Any]) -> None:
+    """utils.rental_prior_utils.build_manager_comparison: where it went, and each manager's expected year-1 net."""
+    nets = ", ".join(f"{m['name']} ${m['net_mean']:,.0f} (keeps {m['keep_fraction']:.1%})" for m in result["managers"])
+    print(f"manager comparison: saved to {result['fit_path']}, plot to {result['plot_path']}")
+    print(f"  year 1 expected gross ${result['gross_mean']:,.0f}; net by manager: {nets}")

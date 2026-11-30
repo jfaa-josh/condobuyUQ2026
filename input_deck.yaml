@@ -32,8 +32,8 @@
 # dist family -- see carrying_costs.special_assessment's own frequency_severity shape.)
 #
 # SWEEPS ARE DELIBERATELY MINIMAL: only `scenario.alternatives`, `scenario.horizon_years`,
-# `scenario.residency_state`, `scenario.purchase_price` and `scenario.family_loan_repaid_at_sale`
-# are swept. Everything else is a single manually-set value per run.
+# `scenario.residency_state`, `scenario.purchase_price`, `scenario.family_loan_repaid_at_sale` and
+# `scenario.rental_manager` are swept. Everything else is a single manually-set value per run.
 #
 # "SEE scenario.X" STUB PATTERN: `purchase_price` is actually swept in `scenario` (kept
 # together with the other sweeps for visibility), but conceptually belongs to `acquisition`.
@@ -95,7 +95,7 @@
 # 1. scenario
 # -----------------------------------------------------------------------------
 # Every sweep in this deck lives here: alternatives x horizon_years x residency_state x
-# purchase_price is the full run — watch the combined count as you add values to any of these.
+# purchase_price x family_loan_repaid_at_sale x rental_manager is the full run — watch the combined count as you add values to any of these.
 scenario:
   reference:
     # Baseline being compared against. OPTIONS: rent (fixed).
@@ -142,6 +142,14 @@ scenario:
     # listing both values doubles the buy scenarios but not the rent cases.
     kind: sweep
     values: [true]                   # example; [true, false] runs both
+
+  rental_manager:
+    # Who runs the rental: names from rental_operations.managers (section 7). Each listed name is its
+    # own set of scenarios (doubling the buy scenarios for two names, not the rent cases), so the
+    # summary compares them side by side. Only the fees and the loan class change with the manager;
+    # occupancy and ADR come from all included rental_operations.sources either way.
+    kind: sweep
+    values: [vail_properties, company_b]
 
   closing_month:
     # Month (1-12) the purchase closes. Together with closing_year below, this is TIMESTEP 0 for
@@ -344,9 +352,10 @@ acquisition:
 # loan_occupancy_class (OPTIONS: primary_residence | second_home | investment) is DERIVED, not set
 # here (see classification.get_loan_occupancy_class): primary_residence iff scenario.residency_
 # state == scenario.property_state (a CO resident living in the CO property; FL residency can
-# NEVER be primary, however many days you spend there); otherwise second_home if rental_operations.
-# managed_by is "self" (you occupy it part of the year, no rental program/property manager
-# controlling who stays there), or investment if managed_by is "company" (an STR run through a
+# NEVER be primary, however many days you spend there); otherwise second_home if the scenario's
+# rental manager (scenario.rental_manager -> rental_operations.managers) has managed_by "self" (you
+# occupy it part of the year, no rental program/property manager controlling who stays there), or
+# investment if managed_by is "company" (an STR run through a
 # property manager is almost always this). "Second home" is really a LENDER term -- the tax code's
 # own classification is tax_use_class below, decided by day counts, not by who manages the
 # property or where you live.
@@ -354,7 +363,7 @@ financing:
   mortgage_rate:
     # One rate per loan_occupancy_class -- confirm with an actual lender; a half-year STR schedule
     # may push a self-managed property into "investment" territory regardless of intent (see
-    # rental_operations.managed_by).
+    # rental_operations.managers' managed_by).
     primary_residence:
       kind: constant
       value: 0.0625
@@ -646,9 +655,28 @@ carrying_costs:
     # mean of rental_operations' fitted occupancy prior, capped at the nights you leave available)
     # + personal_use.personal_use_days_by_month.
     kind: three_category
-    initial_annual_average_monthly_cost: 119  # example -- the PREVIOUS OWNER's actual average monthly
-                                               #   bill (annual total / 12), not any single month's
-    calibration_occupied_days_by_month: history  # The occupancy the bill above was measured under.
+    bills:
+      # A LIST of whatever you know about the bill: one entry per year of real bills, or an estimate
+      # if you have no bills at all (or both). Every entry has:
+      #   label:   any name.
+      #   include: true | false (false keeps it in the deck but out of the average).
+      #   kind:    history (real bills for THIS unit) | estimate (anything else: a manager's or
+      #            neighbor's figure, a guess).
+      #   year:    the year the bills/estimate are from.
+      #   average_monthly_cost: that year's average monthly bill (annual total / 12), in that year's
+      #            dollars.
+      # HOW THEY COMBINE: each entry is restated from its own year's dollars to closing-date dollars
+      # with the `general` CPI (forecast_models.general -- the same restatement rental ADR gets), then
+      # the included entries are averaged. That ONE average is the observed bill the three categories
+      # are calibrated to. The spread between entries is shown in the utilities fit.json, not added as
+      # uncertainty. With calibration_occupied_days_by_month: history, history bills should come from
+      # the same years as the rental history sources (the run warns if they don't).
+      - label: previous owner's bills
+        include: true
+        kind: history
+        year: 2025                     # example
+        average_monthly_cost: 119      # example
+    calibration_occupied_days_by_month: history  # The occupancy the bills above were measured under.
                                                #   OPTIONS:
                                                #   `history` = the PREVIOUS owner's real occupancy: rented
                                                #     + owner nights per month, averaged over the included
@@ -737,7 +765,7 @@ carrying_costs:
 # -----------------------------------------------------------------------------
 # WHAT THIS SECTION DOES: predicts the unit's short-term-rental revenue. Monthly gross revenue =
 # nights rented x average nightly rate (ADR) x ADR growth over the horizon. Net rental income =
-# gross minus the two fees at the bottom of this section.
+# gross minus the scenario's manager's two fees (`managers`, swept by scenario.rental_manager).
 #
 # WHAT YOU ENTER: `sources` -- every piece of rental data you have (owner statements, property-
 # manager projections, market figures), each as ADR + occupancy, either for a whole year or month
@@ -775,13 +803,35 @@ carrying_costs:
 # see taxes.average_guest_stay_nights). Thresholds come from data/tax_jurisdictions/federal.yaml.
 # Independent of loan_occupancy_class.
 rental_operations:
-  managed_by:
-    # Who runs the day-to-day rental (categorical). OPTIONS: self | company. Drives financing's
-    # loan_occupancy_class when the property ISN'T your primary residence (see that section's
-    # header comment) -- an STR run through a property manager ("company") is almost always an
-    # investment loan; self-managed, occasional rental is a second-home loan.
-    kind: constant
-    value: company                   # example
+  managers:
+    # A LIST of the ways the rental could be run -- one entry per property manager you're
+    # considering (or `self` if you'd run it yourself). scenario.rental_manager picks which ones the
+    # run compares (each listed name is its own scenario). Every entry has:
+    #   name:       lowercase letters, digits and _ only (it goes into the results folder name).
+    #   managed_by: self | company. Drives financing's loan_occupancy_class when the property ISN'T
+    #               your primary residence (see that section's header comment) -- an STR run through
+    #               a property manager ("company") is almost always an investment loan; self-managed,
+    #               occasional rental is a second-home loan.
+    #   channel_commission_fraction: booking-channel commissions (Airbnb/VRBO/travel-agent fees) as a
+    #               fraction of GROSS rental revenue, if the manager passes them through to you. Taken
+    #               off FIRST. 0 if the manager's fee already includes them.
+    #   mgmt_fee_fraction: the manager's fee as a fraction of revenue AFTER channel commissions. Covers
+    #               cleaning and platform costs too (no separate line items). E.g. 0.25 = the manager
+    #               keeps 25%; a 50/50 owner split is 0.50.
+    # You keep: net rental income = gross x (1 - channel_commission_fraction) x (1 - mgmt_fee_fraction).
+    # WHAT CHANGES WITH THE MANAGER: only the fees and the loan class. Occupancy and ADR come from ALL
+    # the included `sources` below, whichever manager runs it (the model has no way to know one
+    # manager would book more nights than another). To see what each source implies under each
+    # manager's fees, see models/rental_operations_priors/manager_comparison/ (and tag a source with
+    # its `manager` below).
+    - name: vail_properties
+      managed_by: company
+      channel_commission_fraction: 0.048   # from the 2025 owner statement ("Comms-Fees" ~4.8% of gross)
+      mgmt_fee_fraction: 0.50              # from the 2025 owner statement (50/50 owner split)
+    - name: company_b
+      managed_by: company
+      channel_commission_fraction: 0.0     # example -- this manager's fee covers channel commissions
+      mgmt_fee_fraction: 0.25              # example -- quote from a full-service manager
 
   sources:
     # A LIST: add one entry per piece of rental data you have; there is no limit and no fixed set of
@@ -801,6 +851,10 @@ rental_operations:
     #   owner_nights_by_month: OPTIONAL, history only -- the owner's own nights that year, by month.
     #               Not used for revenue (your own use comes from section 8); used to work out how
     #               many nights the unit was occupied when that year's utility bills were measured.
+    #   manager:    OPTIONAL -- the `managers` name this source reflects (whose statement or whose
+    #               projection it is). Not used by the fit; it only marks the source on the manager
+    #               comparison plot, e.g. "Vail's real year at Vail's fees vs company_b's projection at
+    #               company_b's fees".
     #
     # occupancy = nights rented / nights AVAILABLE to rent (nights in the period minus the owner's
     #   own nights), a fraction from 0 to 1. E.g. 86 nights rented, 33 owner nights in a 365-night
@@ -819,6 +873,7 @@ rental_operations:
       kind: history
       year: 2025
       resolution: monthly
+      manager: vail_properties
       months:
         jan: {occupancy: 0.258, adr: 359.53}   #  8 / 31
         feb: {occupancy: 0.643, adr: 269.22}   # 18 / 28
@@ -841,6 +896,7 @@ rental_operations:
       kind: estimate
       year: 2026
       resolution: monthly
+      manager: company_b               # example -- assumes the projection came from this manager
       months:
         jan: {occupancy: 0.45, adr: 340}
         feb: {occupancy: 0.55, adr: 330}
@@ -883,21 +939,6 @@ rental_operations:
     kind: constant
     value: adr
 
-  channel_commission_fraction:
-    # Booking-channel commissions (Airbnb/VRBO/travel-agent fees) as a fraction of GROSS rental
-    # revenue, if your manager passes them through to you. Taken off FIRST. Set 0 if your manager's
-    # fee already includes them. (For reference, Vail Properties' 2025 statement shows "Comms-Fees"
-    # of ~0.048 of gross.)
-    kind: constant
-    value: 0.0                       # example -- a manager whose fee covers channel commissions
-
-  mgmt_fee_fraction:
-    # Property-management fee as a fraction of revenue AFTER channel commissions:
-    #   net rental income = gross x (1 - channel_commission_fraction) x (1 - mgmt_fee_fraction).
-    # Covers cleaning and platform costs too (no separate line items). E.g. 0.25 = the manager keeps
-    # 25%. (For reference, Vail Properties' 2025 statement shows a 50/50 owner split: 0.50.)
-    kind: constant
-    value: 0.25                      # example -- quote from a full-service manager
 
 # -----------------------------------------------------------------------------
 # 8. personal_use
@@ -1049,7 +1090,7 @@ taxes:
   owner_materially_participates:
     # Whether YOU materially participate in running the rental (e.g. more than 500 hours/year, or at
     # least 100 hours and more than anyone else, managers and cleaners included). With a full-service
-    # property manager (rental_operations.managed_by: company) this is essentially always false. Only
+    # property manager (a rental_operations.managers entry with managed_by: company) this is essentially always false. Only
     # matters in the `rental` tax use class with average stays <= 7 nights: true lets a rental loss
     # offset your other income now; false suspends it until the sale.
     kind: constant
