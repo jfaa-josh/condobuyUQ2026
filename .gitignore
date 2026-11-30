@@ -61,9 +61,19 @@ secrets.*
 credentials.*
 
 # =======================
-# Local data (scraped/external only — data/manual/ IS tracked, see that folder)
+# POLICY (user, 2026-11-30): track code, functionality and settings only. Anything the code PRODUCES
+# or the user SAVES is ignored: API-scraped data, fitted models (json + plots), results, run outputs,
+# saved user sessions and the inputs store.
 # =======================
-data/raw/
+# API-scraped raw data (data/manual/ and data/tax_jurisdictions/ are tracked reference data)
+/data/raw/
+# Fitted models: every fit.json, distribution check and plot (the folder itself stays via .gitkeep)
+/src/condobuyuq2026/models/*
+!/src/condobuyuq2026/models/.gitkeep
+# Scenario results and run outputs
+/results/
+# Future local workspace (architecture plan P1): sessions, inputs store, runs, model cache, data
+/workspace/
 
 # ======================
 # Jupyter & IPython
