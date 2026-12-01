@@ -24,14 +24,15 @@ at /docs.
   GET    /api/jobs                                this server's jobs, newest first (no logs)
   GET    /api/jobs/{job_id}                       a background job: status, run_id when done, its log so far
   GET    /api/stages                              every pipeline stage (for the GUI's developer re-run)
+  GET    /api/jurisdictions                       the tax-law data files as one tree (the GUI's tax previews)
   GET    /api/plot-types                          every plot type the code can draw (plotting.registry.PLOT_TYPES)
   GET    /api/plots?plot_type=&run_id=            the plot data available (what the visualization page lists)
   GET    /api/plots/{plot_id}.png                 a plot, drawn on demand from its saved data (then cached)
-  GET    /                                        the GUI (gui/input_deck.html)
+  GET    /                                        the GUI (gui/index.html; its modules and styles under /gui/)
 
 Runs execute one at a time in a background thread (a run prints its developer log, which the job captures); request
-handlers never print. Cross-origin requests are allowed only from the server's own origin and from a GUI file
-opened locally (origin "null").
+handlers never print. The GUI is served by this server, so it is same-origin: no cross-origin access is allowed
+(no CORS middleware).
 """
 
 from __future__ import annotations
@@ -50,12 +51,13 @@ from typing import Any
 
 import yaml
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import DECK_PATH
+from condobuyuq2026.jurisdictions import jurisdiction_data_tree
 from condobuyuq2026.paths import REPO_ROOT
 from condobuyuq2026.pipeline.run import execute_run, rerun_stage
 from condobuyuq2026.pipeline.stages import BUILD_STAGES, case_stages, ordered
@@ -77,12 +79,10 @@ from condobuyuq2026.sessions import (
 from condobuyuq2026.store import Store
 from condobuyuq2026.workspace import Workspace
 
-GUI_PATH = REPO_ROOT / "gui" / "input_deck.html"
+GUI_DIR = REPO_ROOT / "gui"
 WORKSPACE = Workspace.default()
 
 app = FastAPI(title="condobuyUQ2026", description="Local API for the condobuyUQ2026 GUI.")
-app.add_middleware(CORSMiddleware, allow_origins=["null", "http://127.0.0.1:8000", "http://localhost:8000"],
-                   allow_methods=["*"], allow_headers=["*"])
 
 
 def _json(data: Any) -> Response:
@@ -352,6 +352,11 @@ def jobs_get(job_id: str) -> Response:
     return _json(job.view())
 
 
+@app.get("/api/jurisdictions")
+def jurisdictions() -> Response:
+    return _json(jurisdiction_data_tree())
+
+
 @app.get("/api/plot-types")
 def plot_types() -> Response:
     return _json({"plot_types": [{"name": name, "description": spec.description, "owner_kind": spec.owner_kind}
@@ -373,6 +378,18 @@ def plots_png(plot_id: int) -> FileResponse:
     return FileResponse(cached, media_type="image/png")
 
 
+class _NoCacheStatic(StaticFiles):
+    """The GUI's files, always revalidated (an edited module is never served stale from the browser cache)."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/gui", _NoCacheStatic(directory=GUI_DIR), name="gui")
+
+
 @app.get("/")
 def gui() -> FileResponse:
-    return FileResponse(GUI_PATH, media_type="text/html")
+    return FileResponse(GUI_DIR / "index.html", media_type="text/html", headers={"Cache-Control": "no-cache"})

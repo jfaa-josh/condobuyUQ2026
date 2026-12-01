@@ -68,6 +68,24 @@ def _load_as[LayerT: JurisdictionLayer](key: str, level: str, cls: type[LayerT])
     return layer
 
 
+def jurisdiction_data_tree() -> dict[str, Any]:
+    """Every data file as raw data, nested like the folders: {"federal": {...}, "states": {CODE: {..., "counties":
+    {key: {..., "municipalities": {key: {...}}}}}}}; each entry adds "file" (its path under data/). What the GUI's
+    tax previews read (GET /api/jurisdictions), so the page holds no copy of the tax law."""
+    def read(path: Any) -> dict[str, Any]:
+        with path.open(encoding="utf-8") as handle:
+            data = yaml.safe_load(handle)
+        return {**data, "file": path.relative_to(TAX_JURISDICTIONS_DIR).as_posix()}
+    states: dict[str, Any] = {}
+    for state, counties in available_jurisdictions().items():
+        states[state] = {**read(TAX_JURISDICTIONS_DIR / state / LAYER_FILES["state"]), "counties": {
+            county: {**read(TAX_JURISDICTIONS_DIR / state / county / LAYER_FILES["county"]), "municipalities": {
+                muni: read(TAX_JURISDICTIONS_DIR / state / county / muni / LAYER_FILES["municipality"])
+                for muni in munis}}
+            for county, munis in counties.items()}}
+    return {"federal": read(TAX_JURISDICTIONS_DIR / LAYER_FILES["federal"]), "states": states}
+
+
 def available_jurisdictions() -> dict[str, dict[str, list[str]]]:
     """The selectable tree on disk: {state: {county: [municipality, ...]}}."""
     tree: dict[str, dict[str, list[str]]] = {}

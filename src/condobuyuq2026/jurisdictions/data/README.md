@@ -65,8 +65,8 @@ Each file's `model:` key names the Python class that gives it behavior (`jurisdi
 - **A new state:** `model: state` with `income_tax.brackets_by_year`. If it can be a property state,
   it also needs a `property_tax` block and, if its mechanic differs from Colorado's, a new
   `PropertyTaxModel` subclass in `jurisdictions/property_tax.py`.
-- **The GUI** (`gui/input_deck.html`) mirrors this tree for its combo boxes (`TAX_JURISDICTIONS`).
-  Add the new entry there too until the GUI is wired to the backend.
+- **The GUI** reads this tree from the server (`GET /api/jurisdictions`; adapted in
+  `gui/js/inputs/tax.js`), so a new file shows up in its combo boxes and previews with no GUI change.
 
 ## Conventions
 
