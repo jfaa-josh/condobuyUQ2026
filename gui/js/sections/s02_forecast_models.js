@@ -15,9 +15,9 @@ export function section02() {
 
 export function renderForecastModels(panel) {
   const MODELS = [
-    { key: "general", label: "General inflation", src: "BLS CPI-U, all items, NSA", script: "run/manual/build_general_price_model.py", fits: ["bls_cpi_all_nsa_1984_1_2026_8"] },
-    { key: "home_price", label: "Home price", src: "S&P/Case-Shiller Denver-Metro HPI, NSA (FRED)", script: "run/manual/build_co_home_price_model.py", fits: ["fred_denver_homes_1987_1_2026_8"] },
-    { key: "market", label: "Market", src: "S&P 500 price return, ^GSPC (Yahoo Finance)", script: "run/manual/build_market_model.py", fits: ["yfinance_spx_1984_1_2026_9"] }
+    { key: "general", label: "General inflation", src: "BLS CPI-U, all items, NSA", script: "run/manual/build_general_price_model.py" },
+    { key: "home_price", label: "Home price", src: "S&P/Case-Shiller Denver-Metro HPI, NSA (FRED)", script: "run/manual/build_co_home_price_model.py" },
+    { key: "market", label: "Market", src: "S&P 500 price return, ^GSPC (Yahoo Finance)", script: "run/manual/build_market_model.py" }
   ];
   const grid = el("div", "models");
   MODELS.forEach((m) => {
@@ -27,13 +27,19 @@ export function renderForecastModels(panel) {
     const lab = el("label", "lbl", m.label); lab.htmlFor = id;
     top.append(lab, el("span", "kind fitted", "fitted"));
     const s = el("select"); s.id = id;
-    m.fits.forEach((f) => { const o = el("option", null, f); o.value = f; s.append(o); });
-    s.value = deck.forecast_models[m.key];
+    const current = deck.forecast_models[m.key];
+    const fits = FORECAST_FITS.includes(current) || !current ? FORECAST_FITS : [current, ...FORECAST_FITS];
+    fits.forEach((f) => { const o = el("option", null, f + (FORECAST_FITS.includes(f) ? "" : " (not in the workspace)")); o.value = f; s.append(o); });
+    s.value = current;
     s.addEventListener("change", () => { deck.forecast_models[m.key] = s.value; changed(); });
     card.append(top, el("code", "f-key", "forecast_models." + m.key + ".model_name"), s,
       el("p", "hint", m.src), el("p", "hint", "Built by " + m.script));
     grid.append(card);
   });
   panel.append(grid);
-  panel.append(el("p", "hint", "The picker lists fits saved under workspace/models/. Until the GUI is wired in, it only shows the fits the deck uses now."));
+  panel.append(el("p", "hint", "The picker lists fits saved under workspace/models/."));
 }
+
+// The fits in the workspace (GET /api/forecast-fits), loaded at boot by app.js.
+export let FORECAST_FITS = [];
+export function setForecastFits(names) { FORECAST_FITS = names; }

@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     {name = "Josh Fody", email = "josh@jfadvancedanalytics.com"}
 ]
-requires-python = "~=3.14.7" # means "3.13.x"; keep in sync with .python-version
+requires-python = "~=3.14.7" # means "3.14.x" (>= 3.14.7); keep in sync with .python-version
 # Runtime packages: add with `uv add <package>`
 dependencies = [
     "fastapi>=0.165.0",

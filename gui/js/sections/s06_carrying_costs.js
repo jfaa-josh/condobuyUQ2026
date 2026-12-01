@@ -5,7 +5,7 @@
 import { el, row, table, td } from "../core/dom.js";
 import { DAYS, MONTH_KEYS, mean, pct, usd } from "../core/format.js";
 import { deck } from "../core/state.js";
-import { LATENT_OPTIONS } from "../inputs/approx.js";
+import { latentOptions } from "../inputs/approx.js";
 import { monthGrid, numInput, removeButton, sumPill } from "../inputs/fields.js";
 import { propertyTaxFor } from "../inputs/tax.js";
 import { repaints } from "../pages/inputs.js";
@@ -13,13 +13,13 @@ import { repaints } from "../pages/inputs.js";
 export function section06() {
   return {
     n: 6, id: "carrying_costs", title: "Carrying costs",
-    intro: "The ongoing costs of owning the condo. Each one starts from today's value and grows with a derived latent's fitted process. Property tax follows Colorado's own reassessment cycle. Special assessments are modeled separately and left out of every total.",
+    intro: "The ongoing costs of owning the condo. Each one starts from today's value and grows with a latent's fitted process. Property tax follows Colorado's own reassessment cycle. Special assessments are modeled separately and left out of every total.",
     groups: [
       { title: "Property tax · market value (the assessor's value, not the sale price)", fields: [
         { path: "carrying_costs.property_tax.market_value.initial_price", label: "Assessor's value at closing", kind: "constant", type: "money", step: 100, hint: "The value in effect on the closing date. Known, never estimated." },
         { path: "carrying_costs.property_tax.market_value.first_reassessment_year", label: "First reassessment", kind: "constant", type: "number", unit: "yr", min: 1, max: 10, step: 1, hint: "1 = the January right after the closing year. Point to the next cycle, not the one already in effect." },
         { path: "carrying_costs.property_tax.market_value.reassessment_frequency_years", label: "Reassessment every", kind: "constant", type: "number", unit: "yr", min: 1, max: 10, step: 1, hint: "Colorado reassesses every 2 years." },
-        { path: "carrying_costs.property_tax.market_value.latent", label: "Trend driver", kind: "constant", type: "select", options: LATENT_OPTIONS, hint: "Projects later reassessments. Calibrated to this property with the validation file below." },
+        { path: "carrying_costs.property_tax.market_value.latent", label: "Trend driver", kind: "constant", type: "select", options: latentOptions(), hint: "Projects later reassessments. Calibrated to this property with the validation file below." },
         { path: "carrying_costs.property_tax.market_value.validation_data_source", label: "Past reassessments file", kind: "constant", type: "text", wide: true, hint: "Filename under workspace/inputs/files/ with this property's past assessed values (format: see the deck comment)." }
       ]},
       { title: "Property tax · this parcel's mill levies · assessment rates come from the state layer (section 9)", fields: [
@@ -29,20 +29,20 @@ export function section06() {
       { title: "HOA dues · today's actual bills, grown together", fields: [
         { path: "carrying_costs.hoa_dues_annual.initial_annual_dues", label: "Annual dues", kind: "constant", type: "money", step: 50, hint: "The regular monthly-billed dues, annualized." },
         { path: "carrying_costs.hoa_dues_annual.initial_annual_association_dues", label: "Annual association charge", kind: "constant", type: "money", step: 25, hint: "Once-a-year charge, billed in January. 0 if the HOA has none." },
-        { path: "carrying_costs.hoa_dues_annual.growth.latent", label: "Growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS }
+        { path: "carrying_costs.hoa_dues_annual.growth.latent", label: "Growth driver", kind: "constant", type: "select", options: latentOptions() }
       ]},
       { title: "Special assessments · how many × how big (excluded from totals)", fields: [
         { path: "carrying_costs.special_assessment.annual_rate", label: "Expected per year (λ)", kind: "constant", type: "number", step: 0.01, max: 2, unit: "/yr", hint: "0.05 ≈ one every 20 years. 0 turns them off. Source it from the HOA reserve study." },
-        { path: "carrying_costs.special_assessment.k_max", label: "Most counted (k_max)", kind: "constant", type: "number", min: 1, max: 20, step: 1, hint: "More than this is counted as k_max. The run warns if that folded-in chance tops 1%." },
+        { path: "carrying_costs.special_assessment.k_max", label: "Most counted (k_max)", kind: "constant", type: "number", min: 1, max: 20, step: 1, hint: "More than this is counted as k_max. The run warns if that folded-in chance tops section 13's threshold (default 1%)." },
         { path: "carrying_costs.special_assessment.timing", label: "Payment timing", kind: "constant", type: "select", options: [["uniform", "uniform · any month equally likely"], ["worst_case_year1", "worst_case_year1 · all at closing"]] },
-        { path: "carrying_costs.special_assessment.growth.latent", label: "Size growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS.concat(["none"]), hint: "none keeps sizes in today's dollars." },
+        { path: "carrying_costs.special_assessment.growth.latent", label: "Size growth driver", kind: "constant", type: "select", options: latentOptions().concat(["none"]), hint: "none keeps sizes in today's dollars." },
         { path: "carrying_costs.special_assessment.size_scenarios", label: "Size scenarios (one assessment)", kind: "constant", type: "custom", render: renderSizeScenarios, wide: true, hint: "Today's dollars. Probabilities are given that an assessment happens, so they must add up to 100%." }
       ]},
       { title: "Insurance and maintenance · best guesses, uncertainty derived from the driver", fields: [
         { path: "carrying_costs.insurance_annual.initial_guess_premium", label: "Annual insurance premium", kind: "constant", type: "money", step: 50, hint: "Best guess at an STR-rated policy's premium." },
-        { path: "carrying_costs.insurance_annual.growth.latent", label: "Insurance growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS },
+        { path: "carrying_costs.insurance_annual.growth.latent", label: "Insurance growth driver", kind: "constant", type: "select", options: latentOptions() },
         { path: "carrying_costs.maintenance_annual.initial_guess_mean", label: "Annual maintenance", kind: "constant", type: "money", step: 100, hint: "A plain dollar guess (~1% of price is a common rule of thumb)." },
-        { path: "carrying_costs.maintenance_annual.growth.latent", label: "Maintenance growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS }
+        { path: "carrying_costs.maintenance_annual.growth.latent", label: "Maintenance growth driver", kind: "constant", type: "select", options: latentOptions() }
       ]},
       { title: "Utilities · the previous owner's bill, split into flat / occupancy-driven / heating", fields: [
         { path: "carrying_costs.utilities.bills", label: "Bills and estimates", kind: "constant", type: "custom", render: renderBills, wide: true, hint: "Whatever you know: a year of real bills per entry, or an estimate if you have no bills (or both). Each is restated from its own year to closing-date dollars with CPI, then the included ones are averaged; the model reproduces exactly that average under the calibration occupancy." },
@@ -52,10 +52,10 @@ export function section06() {
         { path: "carrying_costs.utilities.heating_share", label: "Heating share of the fuel's bill", kind: "constant", type: "percent", step: 1, max: 99, hint: "Stated as if electric resistance for types 1–3. 55% is an estimate for a resistance-heated condo at ~9,000 ft." },
         { path: "carrying_costs.utilities.occupied_setpoint_f", label: "Thermostat, occupied", kind: "constant", type: "number", unit: "°F", min: 32, max: 90, step: 1 },
         { path: "carrying_costs.utilities.vacant_setpoint_f", label: "Thermostat, vacant", kind: "constant", type: "number", unit: "°F", min: 32, max: 90, step: 1, hint: "Freeze protection. Must not exceed the occupied setting." },
-        { path: "carrying_costs.utilities.daily_temperature_std_f", label: "Day-to-day temperature spread", kind: "constant", type: "number", unit: "°F", min: 0.5, max: 30, step: 0.5, hint: "Estimate. Only shapes the shoulder months; NOAA normals will replace it." },
+        { path: "carrying_costs.utilities.daily_temperature_std_f", label: "Day-to-day temperature spread", kind: "constant", type: "number", unit: "°F", min: 0.5, max: 30, step: 0.5, hint: "Estimate. Only shapes the shoulder months; NOAA normals could replace it." },
         { path: "carrying_costs.utilities.additional_flat_monthly", label: "New monthly costs on top", kind: "constant", type: "custom", render: renderAddOns, wide: true, hint: "Costs the previous owner didn't pay (e.g. guest internet). Added above the calibrated bill." },
         { path: "carrying_costs.utilities.seasonal_data_source", label: "Monthly temperatures file", kind: "constant", type: "text", hint: "Filename under workspace/inputs/files/." },
-        { path: "carrying_costs.utilities.growth.latent", label: "Growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS }
+        { path: "carrying_costs.utilities.growth.latent", label: "Growth driver", kind: "constant", type: "select", options: latentOptions() }
       ]}
     ],
     preview: previewCarrying

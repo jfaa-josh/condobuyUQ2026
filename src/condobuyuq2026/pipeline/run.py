@@ -1,6 +1,8 @@
 """Running the pipeline (stages from pipeline.stages, in dependency order).
 
-execute_run(ctx)  a complete run (freshness check, a new run in the database, run_pipeline) -- main.py and the API.
+preflight(ctx)    everything that would stop a run, found before it starts (the inputs, the workspace files).
+execute_run(ctx)  a complete run (preflight, freshness check, a new run in the database, run_pipeline) -- main.py
+                  and the API.
 run_pipeline(ctx)  a full run: every build stage, the scenario set, every rent case and buy scenario stage by stage
                    (each result kept on the case and saved in the run database, with its plot data), then the
                    run-level outputs. ctx must have a run attached (store.Store.start_run).
@@ -22,6 +24,15 @@ from condobuyuq2026.freshness import (
     is_forecast_model_stale,
     refresh_stale_forecast_models,
 )
+from condobuyuq2026.input_deck import (
+    DERIVED_LATENT_COMPONENTS,
+    get_forecast_model_name,
+    get_market_value_config,
+    get_utilities_prior_config,
+    validate_deck,
+)
+from condobuyuq2026.models.market_value import load_market_value_history
+from condobuyuq2026.models.utilities import load_temperature_seasonal_data
 from condobuyuq2026.pipeline.outputs import collect_warnings, finish_run, summary_table
 from condobuyuq2026.pipeline.stages import BUILD_STAGES, Case, CaseStage, case_stages, find_stage, ordered
 from condobuyuq2026.reporting import (
@@ -110,12 +121,63 @@ def run_pipeline(ctx: RunContext, stale_forecasts: list[str], started: datetime)
     return manifest
 
 
+class PreflightError(ValueError):
+    """A run that can't start: `problems` lists every reason ([{"path", "message"}], as preflight returns)."""
+
+    def __init__(self, problems: list[dict[str, str]]) -> None:
+        self.problems = problems
+        lines = "".join(f"\n  - {p['message']}" for p in problems)
+        super().__init__(f"the run can't start:{lines}")
+
+
+def preflight(ctx: RunContext) -> list[dict[str, str]]:
+    """Everything that would stop a run, found BEFORE it starts, as [{"path", "message"}] (empty = ready): every
+    input validation error (input_deck.validate_deck), then -- for valid inputs -- the workspace files a run needs:
+    each founding forecast model's fit (workspace/models/<model_name>/fit.json) and raw data
+    (workspace/data/raw/<model_name>.csv), both written by its run/manual build script, and the input files the
+    inputs name (read the way the run reads them, so a missing or malformed file shows up here). Paths are the
+    fields responsible, so the GUI shows each problem next to its field."""
+    problems = validate_deck(ctx.deck)
+    if problems:
+        return problems
+    deck, workspace = ctx.deck, ctx.workspace
+    for name in DERIVED_LATENT_COMPONENTS:
+        model_name = get_forecast_model_name(name, deck)
+        where = f"forecast_models.{name}"
+        script = FORECAST_MODEL_BUILD_SCRIPTS[name].name
+        fit = workspace.model_dir(model_name) / "fit.json"
+        if not fit.exists() or fit.stat().st_size == 0:
+            problems.append({"path": where, "message": f"{where}: no fitted model {model_name!r} in the workspace "
+                             f"({workspace.relative(fit)}); run run/manual/{script} to build it"})
+        raw = workspace.raw_csv_path(model_name)
+        if not raw.exists():
+            problems.append({"path": where, "message": f"{where}: no raw data for {model_name!r} in the workspace "
+                             f"({workspace.relative(raw)}); run run/manual/{script} to fetch it"})
+    file_checks: list[tuple[str, Any]] = [
+        ("carrying_costs.utilities.seasonal_data_source",
+         lambda: load_temperature_seasonal_data(get_utilities_prior_config(deck)["seasonal_data_source"], ctx)),
+    ]
+    if get_market_value_config(deck)["validation_data_source"]:
+        file_checks.append(("carrying_costs.property_tax.market_value.validation_data_source",
+                            lambda: load_market_value_history(ctx)))
+    for where, load in file_checks:
+        try:
+            load()
+        except Exception as error:  # noqa: BLE001 -- every file problem becomes a message
+            problems.append({"path": where, "message": f"{where}: {error}"})
+    return problems
+
+
 def execute_run(ctx: RunContext, refresh: bool = False) -> dict[str, Any]:
-    """A complete run from a context WITHOUT a run attached (RunContext.from_deck_file / from_session): the
-    forecast-data freshness check (warning only; refresh=True re-runs stale run/manual scripts -- live API calls),
-    a new "scenario_run" in the run database (inputs snapshot = the deck; session recorded if any), run_pipeline,
-    and "failed" status on any exception. Returns the manifest. Used by run/main.py and the API server."""
+    """A complete run from a context WITHOUT a run attached (RunContext.from_deck_file / from_session): preflight
+    (raises PreflightError listing every problem, before anything is written), the forecast-data freshness check
+    (warning only; refresh=True re-runs stale run/manual scripts -- live API calls), a new "scenario_run" in the
+    run database (inputs snapshot = the deck; session recorded if any), run_pipeline, and "failed" status on any
+    exception. Returns the manifest. Used by run/main.py and the API server."""
     started = datetime.now().astimezone()
+    problems = preflight(ctx)
+    if problems:
+        raise PreflightError(problems)
     if refresh:
         refresh_stale_forecast_models(ctx)
     stale_forecasts = [

@@ -1,71 +1,120 @@
-"""Loads, validates, and normalizes input_deck.yaml into Python objects for the rest of the
-package to consume.
+"""The deck: loading input_deck.yaml and VALIDATING every input -- the single source of truth for what a valid
+set of inputs is (a run, the GUI's server check and saved sessions all use it).
 
-Only barely started — the deck's structure is still being iterated on with the user (see
-.claude/implementation-plan.md). So far this loads the raw YAML, can unwrap a `kind: constant`
-entry to its plain value (see get_report_quantiles), can resolve a fitted forecast_models entry
-(general, home_price, market -- none of these have a `kind`, since they're fitted rather than
-hand-elicited, so they just name a model) to the fit it names, with some basic sanity checks (see
-get_fitted_forecast_model), and can resolve `derived_latents.*.weights` for every entry, checked
-for a^2+b^2+c^2 <= 1 (see get_derived_latents). Once the deck stabilizes, this module should be its
-single validation "catch-all": everything else in this package should be able to assume a deck
-that's come through here is well-formed, without re-checking it itself. That means:
+THE DECK SHAPE. Sections mirror input_deck.yaml (scenario, forecast_models, derived_latents, acquisition, ...).
+A scalar input is a WRAPPED leaf, `{kind: constant, value: ...}` or, for the scenario sweeps, `{kind: sweep,
+values: [...]}`; compound inputs (market_value, hoa_dues_annual, insurance_annual, maintenance_annual,
+special_assessment, utilities) carry a block-level `kind` naming their shape, checked by `_expect_kind`. Saved
+sessions store the same inputs without the wrappers (sessions.to_deck / from_deck convert exactly).
 
-- Parsing the YAML into typed Python objects, one shape per `kind` (constant, sweep, prior,
-  process), rather than leaving callers to work with raw dicts.
-- Resolving every `latent:` / `growth.latent:` reference against `forecast_models` and
-  `derived_latents`, and erroring clearly on anything that doesn't resolve.
-- Checking bounded-fraction/count constraints (e.g. occupancy's day-count against the actual
-  number of days in that calendar month and year, net of personal_use_days_by_month).
-- Checking every field marked `# REQUIRED` in the deck's comments actually has a value, and
-  every categorical field holds one of its documented OPTIONS.
-- Catching conflicting settings between variables, not just invalid values within one — this is
-  the reason this module exists as a single catch-all rather than validating each field in
-  isolation wherever it's used.
+GETTERS. One `get_*` function per section or block unwraps, validates and returns plain values (each docstring
+lists what it returns). Getters raise ValueError with a message that STARTS with the field's dotted path (e.g.
+"personal_use.plans[0].personal_use_days_by_month.feb: ..."), which is how the GUI puts each error next to its
+field. Stages call the getters they need; nothing else reads the raw deck's wrapped values.
 
-As functionality gets added here, expand this docstring into real module documentation instead
-of a list of intentions.
+VALIDATE ONCE, UP FRONT. `validate_deck(deck)` runs every getter and returns every error (not just the first);
+pipeline.run.preflight runs it before a run starts, and sessions.validate runs it for the GUI. Cross-field rules
+live here too (e.g. sweep names must exist in rental_operations.managers / personal_use.plans, every `latent`
+must name a founding process or a derived latent, taxes.jurisdiction.state must equal scenario.property_state).
+
+Model fits are loaded by models.fits (not here): this module never touches the workspace.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
 
+from condobuyuq2026.jurisdictions import available_jurisdictions, property_tax_states
 from condobuyuq2026.paths import REPO_ROOT
-
-if TYPE_CHECKING:
-    pass
 
 DECK_PATH = REPO_ROOT / "input_deck.yaml"
 DERIVED_LATENT_COMPONENTS = ("market", "home_price", "general")
+SCENARIO_ALTERNATIVES = ("buy",)
+SCENARIO_REFERENCES = ("rent",)
 
 
 def load_deck(path: Path = DECK_PATH) -> dict[str, Any]:
-    """Loads input_deck.yaml as a plain nested dict -- no validation or type normalization yet
-    (see module docstring)."""
+    """Loads a deck file (input_deck.yaml by default) as a plain nested dict; validate it with validate_deck."""
     with Path(path).open("r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
 def _constant(entry: dict[str, Any]) -> Any:
-    """Unwraps a `kind: constant` deck entry to its plain value. Other kinds (sweep, prior,
-    process) aren't handled yet -- raises clearly rather than silently returning something wrong."""
-    if entry["kind"] != "constant":
-        raise NotImplementedError(f"input_deck.py only understands kind: constant so far, got {entry['kind']!r}")
+    """Unwraps a `{kind: constant, value}` deck leaf to its plain value."""
+    if not isinstance(entry, dict) or entry.get("kind") != "constant":
+        raise ValueError(f"expected a {{kind: constant, value}} entry, got {entry!r}")
     return entry["value"]
 
 
 def _sweep(entry: dict[str, Any]) -> list[Any]:
-    """Unwraps a `kind: sweep` deck entry to its list of values -- the sweep-side counterpart to
-    _constant."""
-    if entry["kind"] != "sweep":
-        raise NotImplementedError(f"_sweep only understands kind: sweep, got {entry['kind']!r}")
-    return entry["values"]
+    """Unwraps a `{kind: sweep, values}` deck leaf to its list of values."""
+    if not isinstance(entry, dict) or entry.get("kind") != "sweep":
+        raise ValueError(f"expected a {{kind: sweep, values}} entry, got {entry!r}")
+    values = entry["values"]
+    if not isinstance(values, list):
+        raise ValueError(f"a sweep's values must be a list, got {values!r}")
+    return values
+
+
+def _is_number(value: Any) -> bool:
+    """A real number (bool excluded -- YAML true/false aren't numbers here)."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _number(value: Any, where: str, *, minimum: float | None = None, above: float | None = None,
+            below: float | None = None) -> float:
+    """Validates a number (>= minimum, > above, < below when given) and returns it as a float."""
+    if not _is_number(value):
+        raise ValueError(f"{where}: expected a number, got {value!r}")
+    if minimum is not None and value < minimum:
+        raise ValueError(f"{where}: must be >= {minimum:g}, got {value!r}")
+    if above is not None and value <= above:
+        raise ValueError(f"{where}: must be > {above:g}, got {value!r}")
+    if below is not None and value >= below:
+        raise ValueError(f"{where}: must be < {below:g}, got {value!r}")
+    return float(value)
+
+
+def _whole(value: Any, where: str, *, minimum: int = 0, maximum: int | None = None) -> int:
+    """Validates a whole number in [minimum, maximum] and returns it."""
+    if not (isinstance(value, int) and not isinstance(value, bool)) or value < minimum or (maximum is not None and value > maximum):
+        bound = f"{minimum}..{maximum}" if maximum is not None else f">= {minimum}"
+        raise ValueError(f"{where}: must be a whole number {bound}, got {value!r}")
+    return value
+
+
+def _distinct(values: list[Any], where: str) -> None:
+    """A sweep may not list a value twice (each combination is one scenario, keyed by its values)."""
+    seen: list[Any] = []
+    for value in values:
+        if value in seen:
+            raise ValueError(f"{where}: lists {value!r} twice")
+        seen.append(value)
+
+
+def _file_name(value: Any, where: str) -> str:
+    """An input file's name (the file itself is checked when a run starts: pipeline.run.preflight)."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where}: must name an input file, got {value!r}")
+    return value
+
+
+def known_latents(deck: dict[str, Any]) -> list[str]:
+    """Every name a `latent` field may use: the founding processes, then the derived latents."""
+    return [*DERIVED_LATENT_COMPONENTS, *(deck.get("derived_latents") or {})]
+
+
+def _latent(name: Any, where: str, deck: dict[str, Any], extra: tuple[str, ...] = ()) -> str:
+    """Validates a latent reference: one of known_latents(deck) (or `extra`, e.g. "none")."""
+    allowed = [*known_latents(deck), *extra]
+    if name not in allowed:
+        raise ValueError(f"{where}: must be one of {', '.join(allowed)}, got {name!r}")
+    return str(name)
 
 
 def _expect_kind(entry: dict[str, Any], expected: str, where: str) -> None:
@@ -106,9 +155,31 @@ def get_scenarios(deck: dict[str, Any]) -> list[dict[str, Any]]:
 
     scenario = deck["scenario"]
     reference = _constant(scenario["reference"])
+    if reference not in SCENARIO_REFERENCES:
+        raise ValueError(f"scenario.reference: must be one of {', '.join(SCENARIO_REFERENCES)}, got {reference!r}")
+    alternatives = _sweep(scenario["alternatives"])
+    if not alternatives or any(a not in SCENARIO_ALTERNATIVES for a in alternatives):
+        raise ValueError(f"scenario.alternatives: must list values from {', '.join(SCENARIO_ALTERNATIVES)}, got {alternatives!r}")
+    get_build_horizon_months(deck)  # validates scenario.horizon_years
+    states_with_data = sorted(available_jurisdictions())
     property_state = _constant(scenario["property_state"])
-    closing_month = _constant(scenario["closing_month"])
-    closing_year = _constant(scenario["closing_year"])
+    property_states = property_tax_states()
+    if property_state not in property_states:
+        raise ValueError(f"scenario.property_state: no property-tax data for {property_state!r} (states with it: "
+                         f"{', '.join(property_states)}; see src/condobuyuq2026/jurisdictions/data/README.md)")
+    residency_states = _sweep(scenario["residency_state"])
+    if not residency_states or any(r not in states_with_data for r in residency_states):
+        raise ValueError(f"scenario.residency_state: must list states with tax data ({', '.join(states_with_data)}), "
+                         f"got {residency_states!r}")
+    prices = _sweep(scenario["purchase_price"])
+    if not prices:
+        raise ValueError("scenario.purchase_price: must list at least one price")
+    for price in prices:
+        _number(price, "scenario.purchase_price", above=0)
+    closing = get_closing_date(deck)
+    closing_month, closing_year = closing["closing_month"], closing["closing_year"]
+    for name in ("alternatives", "horizon_years", "residency_state", "purchase_price", "family_loan_repaid_at_sale"):
+        _distinct(_sweep(scenario[name]), f"scenario.{name}")
     loan_repaid_values = _sweep(scenario["family_loan_repaid_at_sale"])
     if not loan_repaid_values or any(not isinstance(v, bool) for v in loan_repaid_values):
         raise ValueError(f"scenario.family_loan_repaid_at_sale must list true and/or false, got {loan_repaid_values!r}")
@@ -164,8 +235,8 @@ def get_closing_date(deck: dict[str, Any]) -> dict[str, int]:
 
     scenario = deck["scenario"]
     return {
-        "closing_month": _constant(scenario["closing_month"]),
-        "closing_year": _constant(scenario["closing_year"]),
+        "closing_month": _whole(_constant(scenario["closing_month"]), "scenario.closing_month", minimum=1, maximum=12),
+        "closing_year": _whole(_constant(scenario["closing_year"]), "scenario.closing_year", minimum=2000, maximum=2100),
     }
 
 
@@ -184,16 +255,18 @@ def get_acquisition_inputs(deck: dict[str, Any]) -> dict[str, float]:
 
     acquisition = deck["acquisition"]
     closing_costs = acquisition["purchase_closing_costs"]
+    where = "acquisition"
     return {
-        "closing_costs_fixed_fees": _constant(closing_costs["fixed_fees"]),
-        "closing_costs_percent_of_price": _constant(closing_costs["percent_of_price"]),
+        "closing_costs_fixed_fees": _number(_constant(closing_costs["fixed_fees"]), f"{where}.purchase_closing_costs.fixed_fees", minimum=0),
+        "closing_costs_percent_of_price": _fraction(_constant(closing_costs["percent_of_price"]),
+                                                    f"{where}.purchase_closing_costs.percent_of_price", upper_inclusive=False),
         "building_fraction": _fraction(
             _constant(acquisition["percent_improved"]), "acquisition.percent_improved", upper=100
         )
         / 100,
-        "personal_cash_at_closing": _constant(acquisition["personal_cash_at_closing"]),
-        "family_loan": _constant(acquisition["family_loan"]),
-        "initial_furnishing": _constant(acquisition["initial_furnishing"]),
+        "personal_cash_at_closing": _number(_constant(acquisition["personal_cash_at_closing"]), f"{where}.personal_cash_at_closing", minimum=0),
+        "family_loan": _number(_constant(acquisition["family_loan"]), f"{where}.family_loan", minimum=0),
+        "initial_furnishing": _number(_constant(acquisition["initial_furnishing"]), f"{where}.initial_furnishing", minimum=0),
     }
 
 
@@ -207,12 +280,15 @@ def get_financing_inputs(deck: dict[str, Any]) -> dict[str, float | int]:
 
     financing = deck["financing"]
     mortgage_rate = financing["mortgage_rate"]
+    rates = {name: _number(_constant(mortgage_rate[name]), f"financing.mortgage_rate.{name}", minimum=0, below=1)
+             for name in ("primary_residence", "second_home", "investment")}
     return {
-        "mortgage_rate_primary_residence": _constant(mortgage_rate["primary_residence"]),
-        "mortgage_rate_second_home": _constant(mortgage_rate["second_home"]),
-        "mortgage_rate_investment": _constant(mortgage_rate["investment"]),
-        "non_warrantable_premium": _constant(financing["non_warrantable_premium"]),
-        "loan_term_years": _constant(financing["loan_term_years"]),
+        "mortgage_rate_primary_residence": rates["primary_residence"],
+        "mortgage_rate_second_home": rates["second_home"],
+        "mortgage_rate_investment": rates["investment"],
+        "non_warrantable_premium": _number(_constant(financing["non_warrantable_premium"]),
+                                           "financing.non_warrantable_premium", minimum=0, below=1),
+        "loan_term_years": _whole(_constant(financing["loan_term_years"]), "financing.loan_term_years", minimum=1, maximum=50),
     }
 
 
@@ -244,7 +320,7 @@ def get_rental_operations_inputs(deck: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"{where}.occupancy_adr_correlation: must be a number in [-1, 1], got {correlation!r}")
     return {
         "occupancy_adr_correlation": float(correlation),
-        "adr_growth_latent": str(_constant(rental_operations["adr_growth_latent"])),
+        "adr_growth_latent": _latent(_constant(rental_operations["adr_growth_latent"]), f"{where}.adr_growth_latent", deck),
     }
 
 
@@ -444,7 +520,8 @@ def get_personal_use_inputs(deck: dict[str, Any], plan: str | None = None) -> di
         "alternate_lodging_cost_by_month": _monthly_costs(
             personal_use["alternate_lodging_cost_by_month"], "personal_use.alternate_lodging_cost_by_month"
         ),
-        "alternate_lodging_growth_latent": str(_constant(personal_use["alternate_lodging_growth_latent"])),
+        "alternate_lodging_growth_latent": _latent(_constant(personal_use["alternate_lodging_growth_latent"]),
+                                                   "personal_use.alternate_lodging_growth_latent", deck),
     }
 
 
@@ -459,7 +536,7 @@ def get_rent_reference_inputs(deck: dict[str, Any]) -> dict[str, Any]:
     rent_reference = deck["rent_reference"]
     return {
         "lease_cost_by_month": _monthly_costs(rent_reference["lease_cost_by_month"], "rent_reference.lease_cost_by_month"),
-        "lease_growth_latent": str(_constant(rent_reference["lease_growth_latent"])),
+        "lease_growth_latent": _latent(_constant(rent_reference["lease_growth_latent"]), "rent_reference.lease_growth_latent", deck),
     }
 
 
@@ -507,12 +584,14 @@ def get_hoa_dues_config(deck: dict[str, Any]) -> dict[str, Any]:
     a real lognormal, driven purely by construction_cost's own fitted drift, is trusted as-is).
     Returns {"initial_annual_dues", "initial_annual_association_dues", "latent"}."""
 
+    where = "carrying_costs.hoa_dues_annual"
     entry = deck["carrying_costs"]["hoa_dues_annual"]
-    _expect_kind(entry, "known_plus_growth", "carrying_costs.hoa_dues_annual")
+    _expect_kind(entry, "known_plus_growth", where)
     return {
-        "initial_annual_dues": entry["initial_annual_dues"],
-        "initial_annual_association_dues": entry["initial_annual_association_dues"],
-        "latent": entry["growth"]["latent"],
+        "initial_annual_dues": _number(entry["initial_annual_dues"], f"{where}.initial_annual_dues", minimum=0),
+        "initial_annual_association_dues": _number(entry["initial_annual_association_dues"],
+                                                   f"{where}.initial_annual_association_dues", minimum=0),
+        "latent": _latent(entry["growth"]["latent"], f"{where}.growth.latent", deck),
     }
 
 
@@ -527,9 +606,11 @@ def get_insurance_config(deck: dict[str, Any]) -> dict[str, Any]:
     built by models.carrying_cost_priors's shared _build_guess_plus_growth_model). Returns
     {"initial_guess_premium", "latent"}."""
 
+    where = "carrying_costs.insurance_annual"
     entry = deck["carrying_costs"]["insurance_annual"]
-    _expect_kind(entry, "guess_plus_growth", "carrying_costs.insurance_annual")
-    return {"initial_guess_premium": entry["initial_guess_premium"], "latent": entry["growth"]["latent"]}
+    _expect_kind(entry, "guess_plus_growth", where)
+    return {"initial_guess_premium": _number(entry["initial_guess_premium"], f"{where}.initial_guess_premium", above=0),
+            "latent": _latent(entry["growth"]["latent"], f"{where}.growth.latent", deck)}
 
 
 def get_maintenance_config(deck: dict[str, Any]) -> dict[str, Any]:
@@ -543,9 +624,11 @@ def get_maintenance_config(deck: dict[str, Any]) -> dict[str, Any]:
     horizon," which is what a naively-large cv would otherwise smuggle in). Returns
     {"initial_guess_mean", "latent"}."""
 
+    where = "carrying_costs.maintenance_annual"
     entry = deck["carrying_costs"]["maintenance_annual"]
-    _expect_kind(entry, "guess_plus_growth", "carrying_costs.maintenance_annual")
-    return {"initial_guess_mean": entry["initial_guess_mean"], "latent": entry["growth"]["latent"]}
+    _expect_kind(entry, "guess_plus_growth", where)
+    return {"initial_guess_mean": _number(entry["initial_guess_mean"], f"{where}.initial_guess_mean", above=0),
+            "latent": _latent(entry["growth"]["latent"], f"{where}.growth.latent", deck)}
 
 
 def get_market_value_config(deck: dict[str, Any]) -> dict[str, Any]:
@@ -559,14 +642,19 @@ def get_market_value_config(deck: dict[str, Any]) -> dict[str, Any]:
     models.market_value.load_market_value_history)}. Used by carrying_costs.project_market_value_schedule
     and models.market_value.build_market_value_change_magnitude."""
 
+    where = "carrying_costs.property_tax.market_value"
     entry = deck["carrying_costs"]["property_tax"]["market_value"]
-    _expect_kind(entry, "market_value_schedule", "carrying_costs.property_tax.market_value")
+    _expect_kind(entry, "market_value_schedule", where)
+    source = entry.get("validation_data_source") or None
+    if source is not None and not isinstance(source, str):
+        raise ValueError(f"{where}.validation_data_source: must be a file name or blank, got {source!r}")
     return {
-        "initial_price": entry["initial_price"],
-        "reassessment_frequency_years": entry["reassessment_frequency_years"],
-        "first_reassessment_year": entry["first_reassessment_year"],
-        "latent": entry["latent"],
-        "validation_data_source": entry.get("validation_data_source") or None,
+        "initial_price": _number(entry["initial_price"], f"{where}.initial_price", above=0),
+        "reassessment_frequency_years": _whole(entry["reassessment_frequency_years"], f"{where}.reassessment_frequency_years",
+                                               minimum=1, maximum=10),
+        "first_reassessment_year": _whole(entry["first_reassessment_year"], f"{where}.first_reassessment_year", minimum=1),
+        "latent": _latent(entry["latent"], f"{where}.latent", deck),
+        "validation_data_source": source,
     }
 
 
@@ -646,12 +734,6 @@ UTILITY_COMPONENTS = ("electric", "gas", "water", "sewer", "trash", "internet")
 UTILITY_BILL_KINDS = ("history", "estimate")
 UTILITIES_CALIBRATION_OCCUPANCY_FROM_DECK = "deck"
 UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY = "history"
-
-
-def _is_number(value: Any) -> bool:
-    """True for a real int/float (YAML numbers), False for bools (which are ints in Python) and
-    anything else -- so `True` can never sneak through as a 1."""
-    return not isinstance(value, bool) and isinstance(value, int | float)
 
 
 def get_utilities_prior_config(deck: dict[str, Any]) -> dict[str, Any]:
@@ -771,7 +853,7 @@ def get_utilities_prior_config(deck: dict[str, Any]) -> dict[str, Any]:
         "vacant_setpoint_f": float(vacant_setpoint),
         "daily_temperature_std_f": float(temperature_std),
         "additional_flat_monthly": [{"label": a["label"], "amount_usd": float(a["amount_usd"])} for a in add_ons],
-        "seasonal_data_source": entry["seasonal_data_source"],
+        "seasonal_data_source": _file_name(entry["seasonal_data_source"], f"{where}.seasonal_data_source"),
         "latent": latent,
     }
 
@@ -839,8 +921,9 @@ def get_exit_inputs(deck: dict[str, Any]) -> dict[str, float]:
 
     selling_costs = deck["exit"]["selling_costs"]
     return {
-        "selling_costs_fixed_fees": _constant(selling_costs["fixed_fees"]),
-        "selling_costs_percent_of_price": _constant(selling_costs["percent_of_price"]),
+        "selling_costs_fixed_fees": _number(_constant(selling_costs["fixed_fees"]), "exit.selling_costs.fixed_fees", minimum=0),
+        "selling_costs_percent_of_price": _fraction(_constant(selling_costs["percent_of_price"]),
+                                                    "exit.selling_costs.percent_of_price", upper_inclusive=False),
     }
 
 
@@ -992,21 +1075,27 @@ def get_forecast_model_name(name: str, deck: dict[str, Any]) -> str:
     for that). name must be one of DERIVED_LATENT_COMPONENTS -- a derived_latents entry has no raw
     data of its own (it's a synthetic weighted combination, not fetched from anywhere)."""
 
-    return deck["forecast_models"][name]["model_name"]
+    model_name = deck["forecast_models"][name]["model_name"]
+    if not isinstance(model_name, str) or not model_name:
+        raise ValueError(f"forecast_models.{name}.model_name: must name a fitted model, got {model_name!r}")
+    return model_name
 
 
 def get_derived_latents(deck: dict[str, Any]) -> dict[str, dict[str, float]]:
     """Returns derived_latents.*.weights for every entry (construction_cost, insurance,
     maintenance, adr, utilities), keyed by entry name -> {"market": a, "home_price": b, "general":
     c} (see DERIVED_LATENT_COMPONENTS). Checks a^2+b^2+c^2 <= 1 for each -- the shortfall is that
-    entry's own idiosyncratic share (see the deck's derived_latents section comment and
-    .claude/implementation-plan.md's "Derived latents" design note); raises clearly if violated,
+    entry's own idiosyncratic share (see the deck's derived_latents section comment and README.md's
+    "Derived latents"); raises clearly if violated,
     since a violation would make the idiosyncratic weight imaginary.
     """
 
     result: dict[str, dict[str, float]] = {}
     for name, entry in deck["derived_latents"].items():
-        weights = {key: entry["weights"][key] for key in DERIVED_LATENT_COMPONENTS}
+        if name in DERIVED_LATENT_COMPONENTS:
+            raise ValueError(f"derived_latents.{name}: that name is a founding process (forecast_models)")
+        weights = {key: _number(entry["weights"][key], f"derived_latents.{name}.weights.{key}", minimum=-1)
+                   for key in DERIVED_LATENT_COMPONENTS}
         sum_sq = sum(w**2 for w in weights.values())
         if sum_sq > 1:
             raise ValueError(
@@ -1015,3 +1104,60 @@ def get_derived_latents(deck: dict[str, Any]) -> dict[str, dict[str, float]]:
             )
         result[name] = weights
     return result
+
+
+# ---------------------------------------------------------------------------------------------------
+# Validating a whole deck (every getter; every error, not just the first)
+# ---------------------------------------------------------------------------------------------------
+
+# (the section an error belongs to when its message doesn't start with a field path, the getter)
+DECK_VALIDATORS: tuple[tuple[str, Callable[[dict[str, Any]], Any]], ...] = (
+    ("scenario", get_scenarios), ("scenario", get_closing_date),
+    ("forecast_models", lambda d: [get_forecast_model_name(n, d) for n in DERIVED_LATENT_COMPONENTS]),
+    ("derived_latents", get_derived_latents),
+    ("acquisition", get_acquisition_inputs), ("financing", get_financing_inputs),
+    ("carrying_costs.property_tax", get_property_tax_inputs),
+    ("carrying_costs.property_tax.market_value", get_market_value_config),
+    ("carrying_costs.hoa_dues_annual", get_hoa_dues_config), ("carrying_costs.insurance_annual", get_insurance_config),
+    ("carrying_costs.maintenance_annual", get_maintenance_config),
+    ("carrying_costs.special_assessment", get_special_assessment_config),
+    ("carrying_costs.utilities", get_utilities_prior_config),
+    ("rental_operations", get_rental_operations_inputs), ("rental_operations.managers", get_rental_managers),
+    ("rental_operations.sources", get_rental_operations_sources),
+    ("personal_use.plans", get_personal_use_plans), ("personal_use", get_personal_use_inputs),
+    ("taxes", get_tax_jurisdiction_selection), ("taxes", get_taxes_inputs),
+    ("rent_reference", get_rent_reference_inputs), ("capital_markets", get_capital_markets_inputs),
+    ("exit", get_exit_inputs),
+    ("run.report_quantiles", get_report_quantiles), ("run.outer_band", get_outer_band),
+    ("run.solver", get_solver_settings), ("run.warning_thresholds", get_warning_thresholds),
+    ("scenario.horizon_years", get_build_horizon_months),
+)
+
+_FIELD_PATH = re.compile(r"([A-Za-z_]\w*(?:\.\w+|\[\d+\])+)")
+
+
+def validate_deck(deck: dict[str, Any]) -> list[dict[str, str]]:
+    """Every validation error in a deck, as [{"path", "message"}] (empty = valid): each getter in DECK_VALIDATORS
+    run once. "path" is the field path the message starts with (names in parentheses dropped, e.g.
+    "personal_use.plans[0].personal_use_days_by_month.feb"), else the getter's section. A missing field or a value of
+    the wrong shape (any exception, not just ValueError) is reported the same way, never raised."""
+    if not isinstance(deck, dict):
+        return [{"path": "", "message": f"the inputs must be a mapping of sections, got {type(deck).__name__}"}]
+    errors: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for section, validator in DECK_VALIDATORS:
+        try:
+            validator(deck)
+        except KeyError as error:
+            message = f"{section}: missing field {error}"
+        except (ValueError, TypeError) as error:
+            message = str(error)
+        except Exception as error:  # noqa: BLE001 -- a malformed value must become a message, never a crash
+            message = f"{section}: malformed input ({type(error).__name__}: {error})"
+        else:
+            continue
+        match = _FIELD_PATH.match(re.sub(r" \([^)]*\)", "", message))
+        if message not in seen:
+            seen.add(message)
+            errors.append({"path": match.group(1) if match else section, "message": message})
+    return errors

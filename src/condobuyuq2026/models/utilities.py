@@ -139,6 +139,9 @@ def load_temperature_seasonal_data(filename: str, ctx: RunContext) -> dict[str, 
     content = ctx.read_input_file(filename)
     assert content is not None
     df = pd.read_csv(io.BytesIO(content))
+    missing = [c for c in ("month", "avg_temp_f") if c not in df.columns]
+    if missing:
+        raise ValueError(f"input file {filename}: missing column(s) {', '.join(missing)} (expected month, avg_temp_f)")
     temperatures = dict(zip(df["month"], df["avg_temp_f"].astype(float), strict=True))
     if tuple(temperatures) != MONTH_KEYS:
         raise ValueError(f"input file {filename}: months must be exactly {MONTH_KEYS} in order, got {tuple(temperatures)}")
@@ -184,7 +187,7 @@ def heating_degree_days_per_day(
     APPROXIMATION (flagged so it doesn't read as exact): daily average temperatures are assumed
     normally distributed around the month's average with one deck-supplied spread
     (daily_temperature_std_f, an estimate). NOAA monthly heating degree-day normals at several base
-    temperatures would replace this assumption -- earmarked in the implementation plan."""
+    temperatures would replace this assumption (a possible refinement)."""
     return {
         month: {
             "occupied": expected_heating_degrees_per_day(occupied_balance_f, temperature, std_f),

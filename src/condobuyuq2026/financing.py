@@ -5,8 +5,7 @@ that scenario's own horizon -- see input_deck.yaml's financing section.
 Deliberately NOT part of input_deck.py (deck loading/validation only) or classification.py
 (occupancy/tax classification only) -- this is the loan's own cost, the first of this deck section's
 computations. Kept separate from classification.py even though it immediately consumes
-get_loan_occupancy_class, the same "one computation module per deck section" pattern acquisition.py
-established -- see .claude/implementation-plan.md's "Backend build progress".
+get_loan_occupancy_class, the same "one computation module per deck section" pattern as acquisition.py.
 """
 
 from __future__ import annotations
@@ -88,7 +87,7 @@ def compute_financing(scenario: dict[str, Any], ctx: RunContext) -> dict[str, An
       mortgage-interest tax deduction by year) doesn't need to recompute it.
     - total_interest_paid: amortization_schedule's "interest" column summed over the horizon.
     - ending_balance: amortization_schedule's last "balance" -- what's still owed if the property
-      sells at horizon_years (needed by the future exit stage to compute net sale proceeds).
+      sells at horizon_years (the exit stage subtracts it from the sale proceeds).
     """
     deck = ctx.deck
     inputs = get_financing_inputs(deck)

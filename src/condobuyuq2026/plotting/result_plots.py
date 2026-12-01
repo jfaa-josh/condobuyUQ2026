@@ -381,8 +381,8 @@ def draw_net_rental_income(
     fig.text(
         0.01, 0.005,
         "Lodging tax is NOT deducted: it is charged to guests on top of the nightly rate and remitted by the "
-        "manager/platform.\nCarrying costs and income taxes are NOT subtracted here (see total_carrying_costs.png "
-        "and the taxes stage).",
+        "manager/platform.\nCarrying costs and income taxes are NOT subtracted here (see the total_carrying_costs "
+        "plot and the taxes stage).",
         fontsize=8, ha="left", va="bottom",
     )
     fig.tight_layout(rect=(0, 0.06, 1, 1))

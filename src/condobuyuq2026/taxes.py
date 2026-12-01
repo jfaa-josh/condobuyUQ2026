@@ -275,11 +275,10 @@ def compute_owner_tax_schedule(
     # EXPECTED (mean) costs, like gross rent (2026-11-28; the schedule's plain columns are medians).
     property_tax_by_year = carrying_costs_schedule["property_tax_mean"]
     # Special assessments are deliberately NOT here (2026-11-22): they're excluded from every
-    # carrying-cost total and applied later as a tail-risk overlay on ΔW, using PRE-TAX amounts.
-    # OPEN QUESTION, to revisit when finalizing that model: the IRS generally ADDS an assessment for
-    # improvements (roof, siding) to the property's cost basis (reducing the taxable gain at sale)
-    # rather than deducting it as a yearly expense -- see .claude/implementation-plan.md's "Final
-    # reporting: special-assessment overlay".
+    # carrying-cost total and applied as a tail-risk overlay on ΔW, using PRE-TAX amounts.
+    # OPEN QUESTION, to revisit: the IRS generally ADDS an assessment for improvements (roof, siding) to
+    # the property's cost basis (reducing the taxable gain at sale) rather than deducting it as a yearly
+    # expense; a repair-type assessment may be deductible on a rental. See README.md, "Known limitations".
     shared_expenses_by_year = carrying_costs_schedule[
         ["hoa_dues_mean", "insurance_mean", "maintenance_mean", "utilities_mean"]
     ].sum(axis=1)

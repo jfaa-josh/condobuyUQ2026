@@ -5,7 +5,7 @@
 import { el, table, td } from "../core/dom.js";
 import { DAYS, MONTHS, MONTH_KEYS, usd } from "../core/format.js";
 import { deck } from "../core/state.js";
-import { LATENT_OPTIONS, approxTaxClass, planNights, rentalMonthFit } from "../inputs/approx.js";
+import { latentOptions, approxTaxClass, planNights, rentalMonthFit } from "../inputs/approx.js";
 import { monthGrid, personalMonthMap, removeButton } from "../inputs/fields.js";
 import { MANAGER_NAME } from "./s07_rental_operations.js";
 
@@ -22,7 +22,7 @@ export function section08() {
         { path: "personal_use.alternate_lodging_cost_by_month", label: "What you'll pay to stay elsewhere, per month", kind: "constant", type: "custom", wide: true,
           render: personalMonthMap("alternate_lodging_cost_by_month", { max: 100000, step: 50, what: "Lodging cost", total: (t) => usd.format(t) + " a year, before growth" }),
           hint: "Today's dollars. The model does NOT prorate this by your own nights or by bookings, so work out the real cost and enter that. A full-month lease while you still stay in the unit a night or two → the full lease price; about half the month → about half; a few nights at a time → nights × nightly rate; nowhere else → 0. A personal cost: not tax-deductible, not in the carrying-cost totals." },
-        { path: "personal_use.alternate_lodging_growth_latent", label: "Growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS,
+        { path: "personal_use.alternate_lodging_growth_latent", label: "Growth driver", kind: "constant", type: "select", options: latentOptions(),
           hint: "Default adr: the same short-term-rental market as your own nightly rate. The amounts above are taken as known; the uncertainty comes from the driver's growth." }
       ]}
     ],
@@ -42,7 +42,7 @@ export function renderPlans(wrap, onChange, err) {
       name.setAttribute("aria-label", "Plan name");
       name.addEventListener("input", () => {
         const v = name.value.trim();
-        if (!MANAGER_NAME.test(v)) { err.textContent = "Names: lowercase letters, digits and _ only (they go into folder names)."; return; }
+        if (!MANAGER_NAME.test(v)) { err.textContent = "Names: lowercase letters, digits and _ only (they're part of scenario names)."; return; }
         if (list.some((x) => x !== plan && x.name === v)) { err.textContent = "'" + v + "' is already a plan."; return; }
         err.textContent = "";
         const old = plan.name;

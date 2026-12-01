@@ -3,9 +3,8 @@ amount financed, and the total cash outlay -- see input_deck.yaml's acquisition 
 "COMPOSITE COST FORMULAS" schema-reference note.
 
 Deliberately NOT part of input_deck.py: that module's job is loading/validating/normalizing the
-deck (see its own docstring), not computing derived business quantities from it. This is meant to
-be the first of one such computation module per deck section (financing, carrying_costs, exit,
-...) as the backend gets built out stage by stage -- see .claude/implementation-plan.md.
+deck (see its own docstring), not computing derived business quantities from it. One computation module
+per deck section (financing, carrying_costs, exit, ...), each a stage in pipeline.stages.
 
 NOTE on land/building value: acquisition.percent_improved (the listing sheet's "% Improved", read as
 building_fraction by input_deck.get_acquisition_inputs) isn't an acquisition-stage cost; it only sets

@@ -6,6 +6,7 @@ import { api } from "./core/api.js";
 import { $, el, say } from "./core/dom.js";
 import { replaceDeck, setChangeHandler } from "./core/state.js";
 import { setTaxData } from "./inputs/tax.js";
+import { setForecastFits } from "./sections/s02_forecast_models.js";
 import { HOME_PAGE, PAGES } from "./layout.js";
 import { validateNow } from "./pages/check.js";
 import { loadJobs } from "./pages/developer.js";
@@ -53,6 +54,7 @@ export async function boot() {
   route();
   try {
     setTaxData(await api("GET", "/jurisdictions"));
+    setForecastFits((await api("GET", "/forecast-fits")).fits);
     const q = new URLSearchParams(location.search);
     let opened = false;
     if (q.get("session")) {

@@ -1,11 +1,13 @@
 # =============================================================================
 # condobuyUQ2026 — Input Deck
 # =============================================================================
-# The single user-editable file describing the buy-vs-rent decision.
+# The inputs for one buy-vs-rent analysis, in the shape the code validates
+# (src/condobuyuq2026/input_deck.py). The GUI (`uv run python run/serve.py`) edits the same inputs
+# and saves them as sessions; `uv run python run/main.py` runs this file directly. README.md is the
+# user manual: the method, every assumption, and how to use the tools.
 #
-# STATUS: mostly illustrative example values now (not real elicited data — see each
-# comment), so the deck can be run end to end. `# REQUIRED` still marks a real gap.
-# See .claude/implementation-plan.md for stage, earmarks, and open questions.
+# STATUS: mostly illustrative EXAMPLE values (marked `# example` / `# placeholder`), so the deck
+# runs end to end. Replace them with your own before trusting any result.
 #
 # -----------------------------------------------------------------------------
 # Schema reference
@@ -14,22 +16,20 @@
 # no posterior anywhere. Every input here feeds a deterministic formula whose OUTPUT is the
 # actual quantity of interest: ΔW = W_buy − W_rent at the horizon.
 #
-# KIND:
-#   constant   single known value.                fields: value
-#   sweep      decision variable, grid axis.       fields: values
-#   prior      ONE uncertain value, static.        fields: dist, <dist params>, latent
-#   process    an entire time-evolving path, hand-elicited (dist/marginal params + monthly_change
-#              inline) — not currently used by any forecast_models entry (all three are fitted now,
-#              see below), kept here in case a future one goes back to being hand-elicited.
+# KIND (every scalar input is wrapped so its role is explicit):
+#   constant   one known value.                                    fields: value
+#   sweep      a decision variable, one axis of the scenario grid.  fields: values
+# Compound inputs in carrying_costs (market_value, hoa_dues_annual, insurance_annual,
+# maintenance_annual, special_assessment, utilities) carry a block-level `kind` naming their own shape
+# (market_value_schedule, known_plus_growth, guess_plus_growth, frequency_severity, three_category);
+# the code checks it.
 #
-# All three founding processes (see below) have no `kind` at all: they're FITTED from real data
-# instead of hand-elicited, so they carry none of the above fields — just `model_name`, naming an
-# already-built model fit (see input_deck.py's get_forecast_model_general/
-# get_forecast_model_home_price/get_forecast_model_market).
+# The three founding processes (forecast_models) have no `kind`: they're FITTED from real data, so each
+# entry just names its saved fit (`model_name`).
 #
-# DIST families: lognormal {median, cv} (positive quantities), normal {mean, sd} (can go
-# negative — used for monthly_change blocks). (Rare events like special assessments don't use a
-# dist family -- see carrying_costs.special_assessment's own frequency_severity shape.)
+# NO INPUT HERE IS A HAND-ENTERED PROBABILITY DISTRIBUTION: uncertainty comes from the fitted processes
+# (forecast_models, derived_latents), from fits to your own data (rental_operations.sources), and from
+# the special-assessment frequency x size model. Everything else is a value you know or estimate.
 #
 # SWEEPS ARE DELIBERATELY MINIMAL: only `scenario.alternatives`, `scenario.horizon_years`,
 # `scenario.residency_state`, `scenario.purchase_price`, `scenario.family_loan_repaid_at_sale`,
@@ -56,7 +56,7 @@
 # fund" tracks that. Its interest, dividends and gains are taxed on the return of the household that
 # holds it (with the condo on the owner's return, with the portfolio on the renter's), every year, and
 # when it's sold at the horizon. ASSUMPTION: the savings both households make anyway are taxed alike in
-# both (no savings input; user, 2026-11-25). Results: the run database (stage delta_w + its plot data).
+# both (no savings input). Results: the run database (stage delta_w + its plot data).
 #
 # THREE FOUNDING PROCESSES (`forecast_models`: general, home_price, market) — all fitted from real
 # historical data (see KIND above) as annualized GROWTH RATES (BLS CPI, a Denver-metro home price
@@ -71,17 +71,16 @@
 # DERIVED LATENTS (`derived_latents`): for anything that needs a growth or level driver but
 # isn't itself one of the three founding processes — a weighted combination of all three
 # (`market`, `home_price`, `general`) plus its own idiosyncratic (unmodeled) share,
-# `a²+b²+c² ≤ 1`. Deliberately kept as manually-reasoned weights for now — see the earmark
-# in the implementation plan to fit these properly from real data with a utility script.
+# `a²+b²+c² ≤ 1`. Deliberately kept as manually-reasoned weights for now; fitting them from real
+# data (with plots) is a planned refinement.
 #
-# `growth` sub-blocks are elicited as an ANNUAL median/cv, realized monthly internally, and COMPOUND
-# over the horizon. Two shapes exist:
-#   - `carrying_costs`'s five entries (`hoa_dues_annual`/`insurance_annual`/`maintenance_annual`/
-#     `special_assessment`/`utilities`): `growth:` names ONLY a `latent:` — no separate `dist`/
-#     `median`/`cv` of its own. The named latent's own already-fitted process supplies both the mean
-#     growth and how its uncertainty widens/mean-reverts (see that section's header comment).
-#   - `rental_operations.adr_growth_latent`, `personal_use.alternate_lodging_growth_latent` and
-#     `rent_reference.lease_growth_latent`: same idea, just the latent's name (no dist/median/cv).
+# GROWTH: every cost or price that changes over time names a `latent` (a founding process or a derived
+# latent). That latent's FITTED process supplies both the expected growth and how its uncertainty widens
+# over the horizon; no growth rate or spread is entered anywhere in this deck:
+#   - carrying_costs: hoa_dues_annual / insurance_annual / maintenance_annual / special_assessment /
+#     utilities use `growth: {latent: ...}`; property_tax.market_value uses `latent:`.
+#   - rental_operations.adr_growth_latent, personal_use.alternate_lodging_growth_latent and
+#     rent_reference.lease_growth_latent name the latent directly.
 #
 # COMPOSITE COST FORMULAS (`acquisition.purchase_closing_costs`, `exit.selling_costs`): both follow
 # `total = fixed_fees + (percent_of_price * price)` — a scalar dollar amount that doesn't scale
@@ -126,7 +125,8 @@ scenario:
     values: [FL]
 
   property_state:
-    # Where the condo (or the rent branch's comparable place) sits. Fixed for this scenario.
+    # Where the condo (and the rent branch's comparable place) sits. Must be a state whose tax data has a
+    # property-tax model (today: CO) and must equal taxes.jurisdiction.state.
     kind: constant
     value: CO
 
@@ -156,20 +156,19 @@ scenario:
   personal_use_plan:
     # How much YOU use the condo: names from personal_use.plans (section 8). Each listed name is its own
     # set of buy scenarios (rent cases aren't affected), so the summary compares them side by side. A plan
-    # changes your rented nights, the tax use class (the 280A 14-day / 10% line -- the run reports how
-    # many personal days you have left before it) and utilities. Alternate lodging is the same for every
+    # changes your rented nights, the tax use class (the 280A 14-day / 10% line -- each scenario's
+    # classification result records how many personal days you have left before it) and utilities. Alternate lodging is the same for every
     # plan (personal_use.alternate_lodging_cost_by_month).
     kind: sweep
     values: [ski_and_summer, two_weeks]
 
   closing_month:
-    # Month (1-12) the purchase closes. Together with closing_year below, this is TIMESTEP 0 for
-    # every month-indexed model in this deck (currently just carrying_costs.property_tax.
-    # market_value's own stair-step -- see that field's own comment) -- everything else still only
-    # ever tracks integer months FROM this point, never a real calendar date beyond it. closing_
-    # month/year exist only so a calculation that genuinely needs to know a REAL calendar month
-    # (e.g. how many months until reassessment year 1's January, or which historical month a
-    # pre-closing data lookup needs) has a fixed reference point to count from.
+    # Month (1-12) and year (below) the purchase closes: TIMESTEP 0 of every projection (scenario month 0
+    # is the closing month; the horizon counts from here). The real calendar month matters because the
+    # model is seasonal and calendar-based: month-keyed inputs (rental occupancy/ADR, personal-use days,
+    # utilities, alternate lodging, the lease) line up with calendar months from here; tax years are
+    # calendar years; reassessments and HOA's annual charge land in January; the lease steps up on
+    # closing anniversaries; and dollar figures from other years are restated to closing-date dollars.
     kind: constant
     value: 10                      # example — October
   closing_year:
@@ -179,42 +178,33 @@ scenario:
 # -----------------------------------------------------------------------------
 # 2. forecast_models
 # -----------------------------------------------------------------------------
-# The three founding processes. All fitted from real data (BLS CPI, a Denver-metro Case-Shiller
-# home price index, S&P 500 price) and modeled as ANNUALIZED GROWTH RATES (see the "annualized
-# rate" note just below).
-#
-# IMPORTANT — annualized rate, but a MONTHLY-stepped process: the growth rate's own distribution is
-# on an ANNUALIZED basis (e.g. median 0.03 = "running about 3%/year") — that's the natural, human-
-# elicited way to state it, or what these fits are expressed in (see their own comments below). But
-# each process's path is a MONTHLY AR(1) walk (see "Temporal model" in
-# .claude/implementation-plan.md): the fit's equivalent of `monthly_change` is how much that
-# ANNUALIZED-RATE ESTIMATE itself typically drifts from one month's reading to the next's — that's
-# what phi gets fit from — it is NOT the amount actually applied to grow a variable's IC in a
-# single month. When this growth compounds an IC forward, each of the 12 monthly steps in a year
-# must apply the MONTHLY-EQUIVALENT of the annual rate (the twelve steps compound TO the annual
-# rate), never the full annual figure at every one of the 12 steps — that would compound to twelve
-# years of growth in one. The exact monthly-step formula given phi is still open — see
-# "Calibration procedure" under Open questions in the implementation plan.
+# The three founding processes, each FITTED from real monthly data (BLS CPI, the Denver-metro
+# Case-Shiller home price index, the S&P 500 price) by its run/manual/build_*.py script (live API calls,
+# run by you; `run/main.py --refresh` re-runs a stale one). What's fitted is each index's ANNUAL growth
+# rate, a_t = log(index_t / index_(t-12)), as a mean-reverting (Ornstein-Uhlenbeck) process: the rate
+# drifts from its latest value toward its long-run average, with a fitted persistence (tau, months) and
+# volatility. Projections step monthly (each month applies the monthly equivalent of the annual rate)
+# and use the exact integrated-OU variance, so the spread of cumulative growth widens correctly with the
+# horizon. Every run copies the three fits into its results and checks each against its own history
+# (forecast_fit_check / forecast_horizon_check plots; the run warns when a model's band coverage is off
+# by more than run.warning_thresholds.forecast_band_coverage), and warns when a model's data is stale.
 forecast_models:
   general:
-    # General (broad US urban consumer) CPI inflation, expressed as an ANNUALIZED rate — see the
-    # forecast_models header note above for what that means for how this actually steps monthly.
-    # Covers CPI-U, all items, not seasonally adjusted. Does NOT cover Summit-County-specific costs
-    # (see home_price) or this property's own utility/HOA cost drivers (those are their own
-    # derived_latents entries, e.g. construction_cost/insurance/maintenance).
+    # US CPI-U, all items, not seasonally adjusted (BLS): general price inflation. Also restates dollar
+    # figures from other years (rental ADRs, utility bills) to closing-date dollars. Does NOT cover
+    # Summit-County-specific costs (see home_price) or this property's own cost drivers (those are
+    # derived_latents, e.g. construction_cost/insurance/maintenance).
     #
-    # This one and home_price below are FITTED from real data rather than hand-elicited: model_name
-    # just names a fit already built and saved by run/manual/build_general_price_model.py to
-    # workspace/models/<model_name>/fit.json (see models.fits' get_forecast_model_general and
-    # .claude/implementation-plan.md's Earmarks for how the fit's OU parameters map onto this
-    # model). No kind/dist/mean/sd/monthly_change here -- they come from the fit, not the deck.
+    # model_name names a fit saved by run/manual/build_general_price_model.py at
+    # workspace/models/<model_name>/fit.json (raw data: workspace/data/raw/<model_name>.csv); the name
+    # encodes the source and its date range. The fit's parameters come from the data, not this deck.
     model_name: bls_cpi_all_nsa_1984_1_2026_8
 
   home_price:
     # Local Denver-METRO home price appreciation (fraction/year), NOT national CPI and NOT
     # Summit-County/Keystone-specific (no dedicated mountain-resort-town index exists -- treated as
-    # the best available proxy). Used directly (unweighted) to appreciate acquisition.purchase_price
-    # to its sale value at exit -- see exit section.
+    # the best available proxy). Used directly to grow the purchase price to the sale price at the
+    # horizon (section 12) and as the trend behind the assessor's market value (section 6).
     #
     # FITTED from real FRED data (S&P/Case-Shiller Denver-Metro HPI, NSA) -- see general's comment
     # above for what that means; fit built and saved by run/manual/build_co_home_price_model.py.
@@ -222,9 +212,8 @@ forecast_models:
 
   market:
     # Broad portfolio return (fraction/year) — the rent branch's opportunity-cost engine. This
-    # IS capital_markets' "market_return"; not re-declared there, to avoid two copies of the
-    # same numbers. PRICE return only (no dividends) -- see build_market_model.py's own docstring
-    # for why that's a known, deliberate understatement of real portfolio growth, not an oversight.
+    # IS capital_markets' market return; not re-declared there. PRICE return only: dividends are added
+    # separately (capital_markets.dividends).
     #
     # FITTED from real Yahoo Finance data (S&P 500, ^GSPC) -- see general's comment above for what
     # that means; fit built and saved by run/manual/build_market_model.py.
@@ -233,66 +222,62 @@ forecast_models:
 # -----------------------------------------------------------------------------
 # 3. derived_latents
 # -----------------------------------------------------------------------------
-# For anything that needs a growth or level driver but isn't itself a founding process:
-# construction_cost and insurance drive both a LEVEL and a GROWTH role (see their own comments
-# below); maintenance drives a LEVEL only; adr and utilities each drive a GROWTH only (their LEVEL/
-# seasonal shape comes from rental_operations.sources / carrying_costs.utilities). Each entry is a weighted combination of all three forecast_models' own standardized
-# monthly paths -- referenced by their own key (`market`/`home_price`/`general`), same as
-# everywhere else in this deck (see "Referencing a process/derived latent by name" above), not a
-# separate `z_*` identifier -- plus an idiosyncratic share, for latent X with weights {a, b, c}:
+# Growth drivers that aren't founding processes, each a weighted blend of the three (referenced by their
+# keys, like everywhere else). Roles: construction_cost grows HOA dues and special-assessment sizes;
+# insurance and maintenance grow those carrying costs (and set how uncertain their starting guesses
+# are); adr grows the nightly rate, the lease and alternate lodging; utilities grows the utility bills.
+# For latent X with weights {a, b, c}:
 #
-#   X_t = a*market_t + b*home_price_t + c*general_t + sqrt(1 - a^2 - b^2 - c^2)*shock_idio_t
+#   X_t = a*market_t + b*home_price_t + c*general_t + sqrt(1 - a^2 - b^2 - c^2)*own_t
 #
-# a^2+b^2+c^2 <= 1 (checked by input_deck.py's get_derived_latents); the shortfall is X's own
-# idiosyncratic (unmodeled, i.i.d. each month, no persistence of its own) variance. EARMARKED (see
-# implementation plan): weights below are manually reasoned placeholders; the plan is to build
-# these properly in an offline utility script (with visualizations) against real occupancy/ADR/
-# utilities data, and import the result here instead of hand-setting weights.
+# a^2+b^2+c^2 <= 1 (checked). Each run builds X as a moment-matched OU process: its starting and long-run
+# growth rates are exactly the weighted sums, and its volatility and persistence match the blend's
+# variance curve. In the buy-vs-rent (ΔW) correlation structure, X moves with each founding process in
+# proportion to its weight; the remaining share of its movements, 1 - (a^2+b^2+c^2), is its own,
+# independent of everything else.
 #
-# ASSUMPTION (stated 2026-11-25, flagged to revisit later): the three founding processes are treated
-# as UNCORRELATED with each other (that's what makes sqrt(1 - a^2 - b^2 - c^2) the right idiosyncratic
-# share). History disagrees a little: annual log changes 1987-2026 (39 non-overlapping years)
-# correlate home_price-market +0.27, general-market +0.08, general-home_price -0.01. Using them would
-# narrow the buy-vs-rent spread (sale price vs portfolio partly cancel) and tie adr more to the stock
-# market. Deliberately deferred: see the implementation plan, "To raise once the GUI is wired".
+# PLACEHOLDERS: the weights below are reasoned guesses, not fitted. Fitting them to your own
+# rental/utility history (with plots) is a planned refinement.
+#
+# ASSUMPTION (flagged to revisit): the three founding processes are treated as UNCORRELATED with each
+# other. History disagrees a little: annual log changes 1987-2026 (39 non-overlapping years) correlate
+# home_price-market +0.27, general-market +0.08, general-home_price -0.01. Using them would narrow the
+# buy-vs-rent spread (sale price vs portfolio partly cancel) and tie adr more to the stock market.
 derived_latents:
   construction_cost:
-    # Drives hoa_dues_annual's and special_assessment's (size scenarios') GROWTH -- their multi-year
-    # drift, not their own year-to-year LEVEL deviation (see carrying_costs section's own header
-    # comment for why there's no longer a LEVEL-driving latent on either).
+    # Grows hoa_dues_annual and special_assessment's sizes (construction and repair costs).
     weights:
-      market: 0.0                     # REQUIRED (placeholder) — 0 to 1 each, sum of squares <= 1
+      market: 0.0                     # placeholder -- each weight normally 0 to 1; sum of squares <= 1
       home_price: 0.6
       general: 0.4
 
   insurance:
-    # Drives insurance_annual's GROWTH (same role as construction_cost's, see that entry's comment).
+    # Grows insurance_annual (and sets how uncertain its starting guess is).
     weights:
       market: 0.0
       home_price: 0.9
       general: 0.1
 
   maintenance:
-    # Drives maintenance_annual's growth (see carrying_costs section).
+    # Grows maintenance_annual (and sets how uncertain its starting guess is).
     weights:
       market: 0.0
       home_price: 0.5
       general: 0.5
 
   adr:
-    # Drives adr's GROWTH (secular pricing power) — adr's LEVEL/seasonal shape is fitted from
-    # rental_operations.sources (see rental_operations.adr_growth_latent). ALSO reused for rent_reference.
-    # lease_cost_by_month's growth (rent_reference.lease_growth_latent) and personal_use.
-    # alternate_lodging_cost_by_month's growth (personal_use.alternate_lodging_growth_latent) — same
-    # rental market, so the same
-    # pricing-power process applies to all three.
+    # Grows the nightly rate (ADR; secular pricing power) -- ADR's level and seasonal shape are fitted
+    # from rental_operations.sources. Also the default for the lease (rent_reference.lease_growth_latent)
+    # and alternate lodging (personal_use.alternate_lodging_growth_latent): the same rental market, so the
+    # same pricing-power process.
     weights:
       market: 0.2
       home_price: 0.5
       general: 0.3
 
   utilities:
-    # Drives utilities' GROWTH — utilities' LEVEL/seasonal shape is just its own `months:` map.
+    # Grows the utility bills (every category, add-ons included); their level and seasonal shape come from
+    # carrying_costs.utilities.
     weights:
       market: 0.3
       home_price: 0.0
@@ -399,31 +384,19 @@ financing:
 # -----------------------------------------------------------------------------
 # 6. carrying_costs
 # -----------------------------------------------------------------------------
-# Every entry below except special_assessment starts from a single STARTING VALUE and grows it
-# forward via a `growth: {latent: ...}` block naming ONLY a `latent:` (construction_cost/insurance/
-# maintenance/utilities, per entry), never a separate growth `dist`/`median`/`cv`. The named latent's
-# own fit (model derived_variables/<latent> in the run, built every run) supplies BOTH the mean growth
-# AND how its own uncertainty widens over the horizon, via the exact closed-form machinery
-# forecast_models already uses (models.ou.project_term_structure, p0 = the starting value above).
-# Two kinds of starting value:
-# - KNOWN (hoa_dues_annual, utilities): a real, currently-billed truth number -- 0% uncertain at
-#   closing, the same role market_value.initial_price plays. No separate spread parameter at all --
-#   ALL uncertainty comes purely from the latent's own growth process, which correctly starts at 0 at
-#   h=0 and grows from there (an earlier design added a hand-picked `cv` as a CONSTANT extra
-#   log-variance on top, which never actually shrank to 0 at h=0 the way the growth process itself
-#   does -- see models.carrying_cost_priors.build_hoa_dues_prior_model's own docstring for the full story).
-# - GUESS (insurance_annual, maintenance_annual -- REDESIGNED 2026-09-30 to move insurance_annual
-#   from KNOWN to this: a real current premium turned out to be an ESTIMATE too, not known truth data
-#   the way HOA dues are): a genuine hand-elicited guess, since there's no real truth data for either.
-#   Its own point-in-time uncertainty is DERIVED from the latent's own marginal/stationary rate
-#   variance (see models.carrying_cost_priors._build_guess_plus_growth_model) rather than a separately
-#   hand-picked cv -- a CONSTANT term, not compounding with horizon.
-#
-# Built the same way `derived_latents` are (see that section) -- NOT read directly from the deck at
-# runtime: models.carrying_cost_priors.build_all_carrying_cost_prior_models combines each entry's starting value
-# + growth latent into a saved projection (model carrying_cost_priors/<name> in the run + its plot data),
-# rebuilt automatically every time run/main.py runs (so an edit here always takes effect on the next
-# run, without needing a separate manual step) -- carrying_costs.py then just loads the result.
+# The costs of owning. Each is built once per run into a saved projection (a model saved with the run,
+# plus its plot data) that every scenario then looks up, so an edit here takes effect on the next run.
+# All in closing-date dollars, grown by a named latent's fitted process (see GROWTH at the top):
+#   - property_tax: the assessor's market value (a calibrated stair-step) x the state's tax model.
+#   - hoa_dues_annual (KNOWN + growth): today's real dues -- no uncertainty at closing; all of it comes
+#     from the growth process, which starts at 0 and widens with the horizon.
+#   - insurance_annual, maintenance_annual (GUESS + growth): your best guess. Because it's a guess it
+#     also gets a CONSTANT level uncertainty equal to the latent's long-run (stationary) variance,
+#     sig^2*tau/2 -- uncertainty about the level now, not compounding with the horizon.
+#   - utilities: calibrated from your bills (treated as known) into daily costs.
+#   - special_assessment: a frequency x size model, EXCLUDED from every total (see its comment).
+# No floors or clamps anywhere: each projection is a genuine lognormal. The taxes stage deducts these
+# costs at their EXPECTED (mean) values; plots show medians and bands.
 carrying_costs:
   property_tax:
     # ASSUMPTION -- NO CLOSING-DAY PRORATION CREDIT IS MODELED: in a real CO closing, property tax
@@ -434,7 +407,7 @@ carrying_costs:
     # (acquisition.py), not add to it. This model has NO such credit: it simply starts charging a
     # full 12 months of property_tax from closing_month/closing_year forward (see market_value
     # below), with nothing netted against acquisition costs for the partial first year the seller
-    # actually owned. Decided 2026-09-28: left as-is deliberately -- acceptable for this model's
+    # actually owned. Left as-is deliberately -- acceptable for this model's
     # purpose, not an oversight. Revisit acquisition.purchase_closing_costs if precise closing-day
     # cash timing (rather than a reasonable rolling annual estimate) ever becomes the goal.
     #
@@ -447,11 +420,10 @@ carrying_costs:
     # (local + school) is passed on to a scenario. What stays HERE is property-specific: market_value
     # below and mill_levy (the parcel's own levies).
     market_value:
-      # The COUNTY ASSESSOR'S OWN determination of market value for property-tax purposes -- NOT
-      # the same thing as this model's own sale-price projection (carrying_costs.
-      # project_condo_value_schedule, which tracks TRUE ongoing appreciation continuously via
-      # forecast_models.home_price). Deliberately NOT the LEVEL+GROWTH pattern the other
-      # carrying_costs entries use (no median/cv of its own).
+      # The COUNTY ASSESSOR'S OWN determination of market value for property-tax purposes -- NOT the
+      # same thing as the model's sale-price projection (carrying_costs.project_sale_price, which grows
+      # the purchase price continuously with forecast_models.home_price). Its own shape: a stair-step of
+      # assessed values, changing only at reassessments.
       #
       # "REASSESSMENT" MEANS THE EFFECTIVE DATE THE NEW VALUE TAKES EFFECT FOR TAXES -- NOT the
       # window of real market data used to calculate it (that's a separate, automatically-derived
@@ -477,7 +449,7 @@ carrying_costs:
       #     that's e.g. 80% already-recorded history only gets ~20% of a fully-projected window's
       #     uncertainty.
       #
-      # FITTING/VALIDATION APPROACH (short version -- see models.carrying_cost_priors.
+      # FITTING/VALIDATION APPROACH (short version -- see models/market_value.py's
       # fit_market_value_calibration for the full one): the Denver-metro home_price index supplies
       # the underlying TREND and its uncertainty (fit from real Denver data); a separate line
       # (slope + intercept, least squares) then CALIBRATES that Denver trend into actual Keystone
@@ -486,14 +458,11 @@ carrying_costs:
       #
       # SCALING: for the CURRENT (pre-first-reassessment) period, the model reproduces initial_price
       # EXACTLY -- 0% uncertainty, never estimated, and never re-derived from the calibration line
-      # even though that line is itself informed by this same value (see carrying_costs.py's own
-      # docstring for the exact algebra guaranteeing this regardless of anything below). For every
+      # even though that line is itself informed by this same value (models/market_value.py). For every
       # LATER reassessment, the model applies the fitted calibration line to the Denver-metro
       # home_price index's own real/projected level -- see validation_data_source below for where
       # the line comes from.
-      kind: market_value_schedule    # this block's own distinct shape -- NOT a single constant value
-                                      #   (fixed 2026-09-29: `kind: constant` here was always wrong,
-                                      #   just never actually checked -- see input_deck._expect_kind)
+      kind: market_value_schedule    # this block's own shape (checked by the code)
       initial_price: 555400          # example -- MUST be the property's actual price/assessed
                                       #   value AS OF THE CLOSING DATE (scenario.closing_month/
                                       #   closing_year), not today's or any other date's. This is
@@ -510,7 +479,7 @@ carrying_costs:
                                       # cycle -- effective_year, the averaging window it was based on,
                                       # and the dollar amount (currently one row: the 2023-2024 cycle,
                                       # $523,800). Hand-collected, so it can't be re-fetched if lost.
-                                      # Used to fit the calibration line above (models.carrying_cost_priors.
+                                      # Used to fit the calibration line above (models/market_value.py,
                                       # fit_market_value_calibration). The model ALSO automatically
                                       # includes a record for the CURRENT cycle, built from
                                       # initial_price/first_reassessment_year/
@@ -520,6 +489,10 @@ carrying_costs:
                                       # the PAST. With only 1 known point (no file rows yet), the line
                                       # degenerates to a plain proportional scaling; with 2 it passes
                                       # through both exactly; with more, a real least-squares fit.
+                                      # OPTIONAL: leave it blank to calibrate from initial_price alone.
+                                      # A NAMED file must exist (a run refuses to start otherwise; a
+                                      # saved session stores it) and have the columns effective_year,
+                                      # window_start, window_end (YYYY-MM) and assessed_value.
     mill_levy:
       # The parcel's own mill levies, one per component of the state's property-tax model (CO: local,
       # school), as plain fractions of ASSESSED value (not "mills" per $1,000): 38.219 mills = 0.038219.
@@ -535,26 +508,15 @@ carrying_costs:
         value: 0.015343               # example
 
   hoa_dues_annual:
-    # KNOWN-VALUE+GROWTH. initial_annual_dues and initial_annual_association_dues are both REAL truth
-    # values -- what this property's HOA actually bills right now, not hand-tuned guesses -- so
-    # there's 0% uncertainty about either at closing, exactly like market_value.initial_price. They're
-    # COMBINED into one starting value (models.carrying_cost_priors.build_hoa_dues_prior_model) that's projected
-    # as a SINGLE draw from construction_cost's own fitted OU process, so the association charge
-    # shares in the same growth and uncertainty as the rest, rather than being frozen at today's
-    # dollar amount forever. No separate cv (a hand-picked cv would have been added as a CONSTANT
-    # extra term at every horizon, including h=0, which is why an earlier version of this model's own
-    # diagnostic plot never actually started at 0 uncertainty -- see build_hoa_dues_prior_model's own
-    # docstring for the full root-cause writeup).
+    # KNOWN VALUE + GROWTH. initial_annual_dues and initial_annual_association_dues are what this HOA
+    # actually bills now (real values, not guesses), so there's no uncertainty about them at closing.
+    # They're COMBINED into one starting value grown as a SINGLE draw of `growth.latent`
+    # (construction_cost), so the association charge shares the same growth and uncertainty. No
+    # separate spread (a constant extra spread would wrongly be nonzero at closing) and no floor (a
+    # "dues only go up" floor would make a censored, non-lognormal shape); dues CAN fall in the model.
     #
-    # NO FLOOR/CLAMP of any kind: an earlier version of this model enforced "dues only go up" with a
-    # hard floor at the initial value, which the user correctly flagged as producing a mixed/censored
-    # shape (a point mass at the floor plus a truncated lognormal above it), not a real lognormal one.
-    # Removed -- construction_cost's own fitted drift is trusted as-is, a genuine unmodified lognormal.
-    #
-    # DISPLAY: the model and results plots show this as a MONTHLY stair-step (HOA dues are billed
-    # monthly, not annually), splitting the grown combined total back into a flat recurring payment
-    # for 11 months plus a taller January payment carrying the association share -- see
-    # plotting.forecast_plots.plot_periods_stairstep.
+    # DISPLAY: shown as a MONTHLY stair-step (HOA dues are billed monthly): the grown total split into
+    # 11 flat payments plus a taller January payment carrying the association share.
     kind: known_plus_growth
     initial_annual_dues: 8700                  # example -- TODAY's actual annual HOA dues (the
                                                 #   regular monthly-billed portion, annualized),
@@ -567,17 +529,17 @@ carrying_costs:
       latent: construction_cost
 
   special_assessment:
-    # FREQUENCY x SIZE (redesigned 2026-11-22, replacing the old "annual probability x lognormal
-    # severity" expected-value model). A special assessment is a rare, lumpy, one-off bill (a new
-    # roof, siding, a reserve shortfall), so it is modeled as:
+    # FREQUENCY x SIZE. A special assessment is a rare, lumpy, one-off bill (a new roof, siding, a
+    # reserve shortfall), so it is modeled as:
     #   - HOW MANY happen over the horizon: N ~ Poisson(annual_rate x horizon_years).
     #   - HOW BIG each one is: one of a few discrete size_scenarios, picked independently each time.
     #
     # EXCLUDED FROM EVERY CARRYING-COST TOTAL (total_carrying_costs, the monthly total band, and the
     # taxes stage's deductible expenses). Smearing a rare, large bill into a smooth yearly average
-    # would hide exactly the risk it represents. Instead it gets its own plots, and will later be
-    # applied as a TAIL-RISK OVERLAY on ΔW in final reporting (see .claude/implementation-plan.md's
-    # "Final reporting: special-assessment overlay").
+    # would hide exactly the risk it represents. Instead it gets its own plots and is applied as a
+    # TAIL-RISK OVERLAY on ΔW: the summary reports P(buy beats rent) both without and with special
+    # assessments (each possible total, compounded to the horizon at the market's expected growth,
+    # weighted by its probability).
     #
     # TURNING IT OFF: set annual_rate: 0. There is no separate on/off switch.
     kind: frequency_severity
@@ -605,7 +567,7 @@ carrying_costs:
                                       #     the AVERAGE growth multiplier over the horizon.
                                       #   worst_case_year1 -- all paid right at closing (month 0): no size
                                       #     growth yet, but the longest time for that cash to have earned
-                                      #     market returns instead -- the worst case for the later ΔW
+                                      #     market returns instead -- the worst case for the ΔW
                                       #     overlay.
     k_max: 3                         # The most assessments counted over the horizon (an integer >= 1).
                                       #   PLAIN-ENGLISH NOTE ON THE CUTOFF: the model only lists outcomes
@@ -613,19 +575,16 @@ carrying_costs:
                                       #   is not thrown away -- it's FOLDED INTO the k_max outcome, so
                                       #   "k_max assessments" really means "k_max OR MORE". That keeps the
                                       #   probabilities adding up to 100%, but slightly UNDERSTATES the
-                                      #   cost in those rare cases (4 assessments get counted as 3). Every
-                                      #   run prints a WARNING if that folded-in chance is above 1% for a
-                                      #   scenario -- if you see it, raise k_max.
+                                      #   cost in those rare cases (4 assessments get counted as 3). The
+                                      #   run WARNS (in its warnings list) when that folded-in chance is
+                                      #   above run.warning_thresholds.special_assessment_tail (default 1%)
+                                      #   for a scenario -- if you see it, raise k_max.
 
   insurance_annual:
-    # GUESS+GROWTH (moved here 2026-09-30 from a known-value shape -- a current insurance premium
-    # turned out to also be an ESTIMATE, not known truth data the way hoa_dues_annual's dues are, so
-    # it needs the same point-in-time-uncertainty treatment maintenance_annual already has).
-    # initial_guess_premium is a best guess at this property's current premium (an STR-rated policy,
-    # not a standard homeowner's policy); its own point-uncertainty is DERIVED from `latent`'s own
-    # fitted process rather than a separately hand-picked cv (see
-    # models.carrying_cost_priors._build_guess_plus_growth_model). No floor/no-decrease assumption here (unlike
-    # hoa_dues_annual): insurance premiums genuinely can fall, e.g. a real market softening.
+    # GUESS + GROWTH. initial_guess_premium is your best guess at this property's current annual premium
+    # (an STR-rated policy, not a standard homeowner's one). Because it's a guess, it carries a constant
+    # level uncertainty derived from `growth.latent`'s fitted process (see the section header), on top of
+    # the growth. No floor: premiums can fall.
     kind: guess_plus_growth
     initial_guess_premium: 1200      # example -- your best guess at this property's current annual
                                       #   premium (not a truth value)
@@ -633,8 +592,8 @@ carrying_costs:
       latent: insurance
 
   utilities:
-    # THREE-CATEGORY MODEL (redesigned 2026-11-22, replacing the temperature-sine seasonal shape). The
-    # observed average bill below is split into three kinds of cost, each driven differently:
+    # THREE-CATEGORY MODEL. The observed average bill below is split into three kinds of cost, each
+    # driven differently:
     #   1. FLAT: independent of temperature and occupancy (service charges, trash, TV/internet).
     #   2. OCCUPANCY-DRIVEN: scales with occupied days, not temperature (non-heating electric and gas,
     #      water).
@@ -664,7 +623,7 @@ carrying_costs:
     # See models.utilities.build_utilities_prior_model for the exact formulas.
     #
     # MONTHS ARE REAL CALENDAR MONTHS, anchored to scenario.closing_month: scenario month 0 is the
-    # closing month (fixed 2026-11-22 -- utilities used to treat month 0 as January regardless).
+    # closing month.
     #
     # HISTORY vs FORECAST: the bills and calibration_occupied_days_by_month are HISTORY -- they
     # teach the model what a VACANT day and an OCCUPIED day cost in each calendar month (saved in the
@@ -721,7 +680,7 @@ carrying_costs:
       sewer: {weight: 0.10, occupancy_fraction: 0.5}      # example
       trash: {weight: 0.0, occupancy_fraction: 0.0}       # example
       internet: {weight: 0.0, occupancy_fraction: 0.0}    # example
-    heating_type: 1                  # example. OPTIONS (see carrying_costs.HEATING_TYPES for sources):
+    heating_type: 1                  # example. OPTIONS (sources: models/utilities.py, HEATING_TYPES):
                                       #   0 = HOA/common heat (no heating cost on your bill)
                                       #   1 = electric resistance (baseboard/wall/radiant), COP 1.0
                                       #   2 = cold-climate heat pump, seasonal COP 2.0
@@ -736,17 +695,18 @@ carrying_costs:
                                       #   scale it down by their COP automatically) or by the furnace
                                       #   itself for code 4. 0.55 = engineering estimate for a resistance-
                                       #   heated condo at ~9,000 ft; gas-heated units typically run higher
-                                      #   (~0.7-0.8). Best source: calibrate from a January and a July bill
-                                      #   (method in .claude/implementation-plan.md). Ignored for code 0.
+                                      #   (~0.7-0.8). A rough check from real bills: 1 - (a no-heating
+                                      #   summer month's electric bill / the year's average monthly
+                                      #   electric bill). Ignored for code 0.
                                       #   Must be >= 0 and < 1.
     occupied_setpoint_f: 68          # example -- thermostat setting (F) on occupied days.
     vacant_setpoint_f: 50            # example -- thermostat setting (F) on vacant days (freeze
                                       #   protection). Must be <= occupied_setpoint_f.
     daily_temperature_std_f: 7       # example ESTIMATE -- standard deviation (F) of daily AVERAGE
                                       #   temperatures within a month (day-to-day weather swings, not
-                                      #   the day/night swing). Only shapes the shoulder months. To be
-                                      #   replaced by NOAA monthly heating degree-day normals (earmarked
-                                      #   in the implementation plan), which need no spread assumption.
+                                      #   the day/night swing). Only shapes the shoulder months. NOAA
+                                      #   monthly heating degree-day normals would remove this
+                                      #   assumption (a possible refinement).
                                       #   Must be > 0.
     additional_flat_monthly: []      # NEW monthly costs (category 1, flat) that the previous owner did
                                       #   NOT pay or that weren't in the observed bill, e.g.
@@ -764,23 +724,18 @@ carrying_costs:
                                                # Used directly as each month's average temperature for
                                                # heating degree-days below the calibrated balance points,
                                                # with daily averages spread around it by
-                                               # daily_temperature_std_f.
+                                               # daily_temperature_std_f. REQUIRED: a run refuses to
+                                               # start without it; a saved session stores it (attach a
+                                               # new one on the GUI's Sessions page).
     growth:
       latent: utilities              # applied to every category, add-ons included
 
   maintenance_annual:
-    # GUESS+GROWTH (redesigned 2026-09-29): unlike hoa_dues_annual/insurance_annual/utilities, there
-    # is genuinely NO truth data for TODAY's maintenance cost -- initial_guess_mean is a real
-    # hand-elicited GUESS (a rule of thumb like "~1% of purchase price" is a reasonable way to pick a
-    # starting number, but enter a plain dollar figure here, deliberately NOT a fraction of the
-    # condo's market value -- that dependency would mean this couldn't be pre-built once like the
-    # other entries). Because it's a guess, not a truth value, there IS real point-in-time
-    # uncertainty about it -- but rather than a separately hand-picked cv, that uncertainty is now
-    # DERIVED directly from `latent`'s own fitted process (its own marginal/stationary rate variance,
-    # sig^2*tau/2 -- see models.carrying_cost_priors.build_maintenance_prior_model's own docstring for why this
-    # is a reasonable stand-in for "how uncertain is a plausible guess about the level right now").
-    # That derived uncertainty is a CONSTANT (doesn't compound with horizon) -- uncertainty in the
-    # level NOW, not uncertainty further inflated by extrapolating over a long horizon.
+    # GUESS + GROWTH: there's no truth data for today's maintenance cost, so initial_guess_mean is your
+    # best guess (a rule of thumb like ~1% of the price is a fine way to pick it, but enter a dollar
+    # figure: a fraction of the price would tie it to each scenario's price). Like insurance_annual it
+    # carries a CONSTANT level uncertainty from `growth.latent`'s fitted process (its stationary variance,
+    # sig^2*tau/2: uncertainty about the level now, not compounding with the horizon), plus the growth.
     kind: guess_plus_growth
     initial_guess_mean: 2000          # example -- your best guess at today's actual annual
                                        #   maintenance cost (not a truth value)
@@ -819,7 +774,7 @@ carrying_costs:
 # booking platform, so it never reduces your income. (If you ever self-manage, you register and
 # remit it yourself, but it's still the guest's money added on top of your rate.) The selected tax
 # jurisdiction's layers list these guest taxes for reference (Keystone: 8.375% in total) -- see the
-# run report and src/condobuyuq2026/jurisdictions/data/.
+# taxes section's preview and src/condobuyuq2026/jurisdictions/data/.
 #
 # tax_use_class (OPTIONS: personal_use | mixed_use | rental) is DERIVED -- not set anywhere in this
 # deck (see classification.get_tax_use_class) -- from annual rented days (the fitted MEDIAN rented
@@ -833,7 +788,7 @@ rental_operations:
     # A LIST of the ways the rental could be run -- one entry per property manager you're
     # considering (or `self` if you'd run it yourself). scenario.rental_manager picks which ones the
     # run compares (each listed name is its own scenario). Every entry has:
-    #   name:       lowercase letters, digits and _ only (it goes into the results folder name).
+    #   name:       lowercase letters, digits and _ only (it's part of each scenario's name).
     #   managed_by: self | company. Drives financing's loan_occupancy_class when the property ISN'T
     #               your primary residence (see that section's header comment) -- an STR run through
     #               a property manager ("company") is almost always an investment loan; self-managed,
@@ -977,7 +932,7 @@ personal_use:
   plans:
     # A LIST of named personal-use plans; scenario.personal_use_plan picks which ones the run compares.
     # Add, edit or remove plans freely. Each plan has:
-    #   name: lowercase letters, digits and _ (it goes into results folder names).
+    #   name: lowercase letters, digits and _ (it's part of each scenario's name).
     #   personal_use_days_by_month: nights per calendar month that YOU stay in the unit (whole numbers,
     #     0 up to the days in that month; February = 28). Same every year of the horizon. Friends/family
     #     stays that aren't rented count here too (no separate field: small effect).
@@ -986,8 +941,8 @@ personal_use:
     #     fitted occupancy RATE is applied to those nights, so more personal use = fewer rented nights.
     #   - Tax use class (section 9): the year's total personal days vs rented days decides
     #     personal_use / mixed_use / rental (IRC 280A: more than 14 days or 10% of rented days ->
-    #     mixed_use). THIS CAN CHANGE YOUR TAXES; the run reports each scenario's headroom (personal
-    #     days you could add before crossing that line; negative = already over it).
+    #     mixed_use). THIS CAN CHANGE YOUR TAXES; each scenario's classification records its headroom
+    #     (personal days you could add before crossing that line; negative = already over it).
     #   - Utilities (section 6): occupied days = expected rented nights + your nights.
     # The FIRST plan is also used for deck-wide figures that need one occupancy (the rental fit
     # report, the manager comparison, utilities' `deck` calibration fallback).
@@ -1076,10 +1031,11 @@ personal_use:
 # per level (federal -> state -> county -> municipality), and `jurisdiction` below picks which ones
 # apply. This section holds only facts about YOUR household and how the unit is rented.
 #
-# DISCLAIMER: directional, not a filing. Simplifications: tax tables held at 2026 values (in today's
-# dollars, like household_agi); scenario years treated as calendar tax years; no other investment
-# income assumed for the 3.8% tax; state additions/subtractions that don't involve this property
-# ignored. Use a tax professional before relying on this for a filing decision.
+# DISCLAIMER: directional, not a filing. Simplifications: federal brackets, deductions and thresholds
+# held at 2026 values (in today's dollars, like household_agi), except rules already set by year in the
+# data (the SALT cap schedule, Colorado's 2027+ rates); scenario years treated as calendar tax years;
+# no other investment income assumed for the 3.8% tax; state additions/subtractions that don't involve
+# this property ignored. Use a tax professional before relying on this for a filing decision.
 taxes:
   jurisdiction:
     # Which tax layers apply to the PROPERTY, outermost first. Each names a folder under
@@ -1262,7 +1218,7 @@ capital_markets:
 # uncertainty band (lognormal). The mortgage payoff is the loan balance left at the horizon; the sale
 # tax (recapture, capital gain, NIIT, state) comes from section 9's engine, worked out at every price
 # across the band (so the bands and the mean are exact). Plotted per scenario (sale_proceeds).
-# SALE TAX RULES (since 2026-11-25): the unit is split by its rental share (rented / (rented + personal)
+# SALE TAX RULES: the unit is split by its rental share (rented / (rented + personal)
 # days) into a rental part and a personal part (IRS Pub. 527). A GAIN is taxed as usual when held more than
 # 12 months (depreciation recapture, then long-term); held 12 months or less (a 1-year horizon) the whole
 # gain is short-term, at ordinary rates. A LOSS: the personal part's share isn't deductible; the rental
@@ -1306,8 +1262,8 @@ run:
     # HOW IT'S USED: the FIRST and LAST set every reported uncertainty band (the "10%-90%" bands on every
     # plot and in every summary, ΔW's included). The median (50%) is always reported on its own, so values
     # in between don't change anything today.
-    # NOTE (user, 2026-11-25): kept as a list for now; it may become a two-value report_band {lo, hi} later,
-    # since only the ends are used.
+    # NOTE: kept as a list for now; it may become a two-value report_band {lo, hi} later, since only the
+    # ends are used.
     kind: constant
     value: [0.1, 0.5, 0.9]
 

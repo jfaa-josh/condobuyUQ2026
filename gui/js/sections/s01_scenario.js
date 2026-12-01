@@ -6,6 +6,7 @@ import { el } from "../core/dom.js";
 import { MONTHS, pct } from "../core/format.js";
 import { deck } from "../core/state.js";
 import { managerKeep, planNights } from "../inputs/approx.js";
+import { RESIDENCE_STATES, TAX_JURISDICTIONS } from "../inputs/tax.js";
 import { repaints } from "../pages/inputs.js";
 
 export function section01() {
@@ -15,7 +16,7 @@ export function section01() {
     groups: [
       { title: "Sweeps", fields: [
         { path: "scenario.alternatives", label: "Alternatives", kind: "sweep", type: "sweep-cat", options: ["buy"], hint: "Compared against the reference below." },
-        { path: "scenario.residency_state", label: "Residency state", kind: "sweep", type: "sweep-cat", options: ["FL", "CO"], hint: "Tax domicile. Applies to both branches symmetrically." },
+        { path: "scenario.residency_state", label: "Residency state", kind: "sweep", type: "sweep-cat", options: Object.keys(RESIDENCE_STATES), hint: "Tax domicile. Applies to both branches symmetrically." },
         { path: "scenario.horizon_years", label: "Horizon", kind: "sweep", type: "sweep-num", unit: "yr", min: 1, max: 30, step: 1, hint: "Years held. Both branches always sell or liquidate at the horizon, and both are taxed." },
         { path: "scenario.purchase_price", label: "Purchase price", kind: "sweep", type: "sweep-num", money: true, min: 1, step: 5000, wide: true, hint: "This is the real input. acquisition.purchase_price is only a stub that points here." },
         { path: "scenario.family_loan_repaid_at_sale", label: "Family loan repaid at the sale", kind: "sweep", type: "sweep-cat", options: [true, false], labels: { true: "repaid", false: "not repaid" },
@@ -27,7 +28,7 @@ export function section01() {
       ]},
       { title: "Fixed", fields: [
         { path: "scenario.reference", label: "Reference", kind: "constant", type: "fixed", hint: "The baseline being compared against. Fixed to rent." },
-        { path: "scenario.property_state", label: "Property state", kind: "constant", type: "select", options: ["CO", "FL"], hint: "Where the condo, or the rent branch's comparable place, is located." },
+        { path: "scenario.property_state", label: "Property state", kind: "constant", type: "select", options: Object.keys(TAX_JURISDICTIONS).filter((k) => TAX_JURISDICTIONS[k].property_tax), hint: "Where the condo, or the rent branch's comparable place, is located." },
         { path: "scenario.closing_month", label: "Closing month", kind: "constant", type: "month", hint: "With closing year, this is timestep 0 for month-indexed models." },
         { path: "scenario.closing_year", label: "Closing year", kind: "constant", type: "number", min: 2000, max: 2100, step: 1 }
       ]}

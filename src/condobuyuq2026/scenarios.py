@@ -21,7 +21,7 @@ NOT the rent branch's invested amount: total_cash_outlay is used ONLY to decide 
 reference cases are needed (see below), never as a value to invest -- input_deck.yaml's
 capital_markets.initial_investment (which imports acquisition.personal_cash_at_closing -- a
 SEPARATE input from acquisition.compute_acquisition_costs' total_cash_outlay, see both fields' own
-deck comments) is what the future capital_markets stage will actually read for that.
+deck comments) is what the capital_markets stage reads (input_deck.get_capital_markets_inputs).
 
 Buy scenarios that only differ in purchase_price but land on the same total_cash_outlay (e.g. a
 flat acquisition.personal_cash_at_closing/family_loan, as in the current example deck -- every
@@ -48,8 +48,8 @@ def get_scenario_set(
       docstring), keyed by a plain generated id in first-seen order. Each value has no
       purchase_price and no dollar figure -- just reference/horizon_years/residency_state/
       property_state/closing_month/closing_year. The lease cost (rent_reference) needs nothing
-      more: it's read from the deck by rent_reference.compute_rent_reference. TODO: capital_markets
-      will need the invested amount.
+      more: it's read from the deck by rent_reference.compute_rent_reference, and the invested amount
+      by capital_markets.compute_capital_markets (acquisition.personal_cash_at_closing).
     - scenarios: input_deck.get_scenarios' buy-side sweep, each dict carrying "reference_id" (one
       of reference_cases' own keys) in place of a bare, always-"rent" "reference" field -- look its
       matching reference case up via reference_cases[scenario["reference_id"]] (see

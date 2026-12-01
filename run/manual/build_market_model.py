@@ -1,20 +1,19 @@
 """Manual script: build forecast_models.market (broad market return, the rent branch's
 opportunity-cost engine) from real Yahoo Finance data.
 
-Pulls the S&P 500 (^GSPC) monthly closing price history via yfinance, saves it to workspace/data/raw/, then
-fits a continuous-time OU (mean-reverting) model to its annual log growth rate and saves it to
+Pulls the S&P 500 (^GSPC) monthly closing price history via yfinance, saves it to workspace/data/raw/,
+then fits a continuous-time OU (mean-reverting) model to its annual log growth rate and saves it to
 workspace/models/<MODEL_NAME>/fit.json for reuse (see condobuyuq2026.models.ou.fit_annual_ou for the
-fitting method -- same one build_general_price_model.py/build_co_home_price_model.py use; nothing
-about it is CPI-specific). Also saves two sanity-check plots: the projected price-level term
-structure (needs a starting price, p0) and the projected monthly growth-rate path (doesn't -- see
+fitting method -- same one build_general_price_model.py/build_co_home_price_model.py use; nothing about
+it is CPI-specific). Also stores the data for two sanity-check plots in the run database (a
+"model_build" run; draw them on the GUI's Results page): the projected price-level term structure (needs
+a starting price, p0) and the projected monthly growth-rate path (doesn't -- see
 models.ou.project_monthly_rate for why these are different shapes).
 
 NOTE ON THE TICKER: ^GSPC is the S&P 500 PRICE index -- it excludes dividends. A real invested
 portfolio (what forecast_models.market represents) normally reinvests dividends too (historically
-~1.5-2%/yr), so this understates actual portfolio return. Kept as ^GSPC deliberately for now
-(explicit choice, not an oversight) -- if this needs correcting later, either switch the ticker to
-a total-return index (e.g. "^SP500TR", shorter history on Yahoo) or add a separate dividend-yield
-term elsewhere in the model.
+~1.5-2%/yr). Kept as ^GSPC deliberately (longer history than the total-return "^SP500TR" on Yahoo):
+dividends are added separately, in the rent branch's portfolio (input_deck.yaml capital_markets.dividends).
 
 Run with: uv run python run/manual/build_market_model.py
 

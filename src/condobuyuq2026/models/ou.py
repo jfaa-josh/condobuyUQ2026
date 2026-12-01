@@ -3,8 +3,8 @@ implied by a monthly price/index series, and projects a closed-form median + con
 structure from it.
 
 Written for forecast_models.general (CPI), but the math only assumes "a monthly index whose
-year-over-year log change mean-reverts" -- nothing CPI-specific -- so it should apply unchanged to
-future home_price/market fitting scripts too (see .claude/implementation-plan.md's Earmarks).
+year-over-year log change mean-reverts" -- nothing CPI-specific -- so the home_price and market build
+scripts use it unchanged.
 """
 
 from __future__ import annotations
@@ -133,8 +133,8 @@ def project_monthly_rate(
     a fraction doesn't depend on the index's level, only on the annualized rate's own path.
 
     This is the annualized rate's own uncertainty CONE -- widens from i0's known starting point,
-    then FLATTENS at the rate's marginal/stationary spread as h grows (see "Temporal model" in
-    .claude/implementation-plan.md). That's a fundamentally different shape from
+    then FLATTENS at the rate's marginal/stationary spread as h grows. That's a fundamentally different
+    shape from
     project_term_structure's cumulative-price band, which keeps widening indefinitely because it
     integrates the rate's cone over time rather than looking at the rate's own level:
 

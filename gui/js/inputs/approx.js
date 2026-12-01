@@ -5,8 +5,11 @@ import { DAYS, MONTH_KEYS, mean } from "../core/format.js";
 import { deck } from "../core/state.js";
 import { TAX_FEDERAL } from "./tax.js";
 
-// Growth/trend drivers a field can name: the three founding processes, then the derived latents.
-export const LATENT_OPTIONS = ["general", "home_price", "market", "construction_cost", "insurance", "maintenance", "adr", "utilities"];
+// The growth/trend drivers a `latent` field can name: the three founding processes, then the deck's derived latents
+// (the backend checks the same list: input_deck.known_latents).
+export function latentOptions() {
+  return ["general", "home_price", "market", ...Object.keys(deck.derived_latents || {})];
+}
 
 export function acqFor(price) {
   const a = deck.acquisition;

@@ -1,11 +1,10 @@
 """rental_operations runtime: turns the fitted occupancy/ADR priors (models.rental_priors) into
 nights rented and revenue for THIS deck's own personal use.
 
-BUILD STATUS (2026-11-22): steps 1-3 of the section 7 plan. Built so far: reading the saved priors
-(load_rental_priors), rentable nights, the capped occupancy moments, expected/median rented nights by
-calendar month (the ONE place utilities and classification read rented nights from), and the
-per-scenario revenue projection compute_rental_operations. Not yet built: taxes' real gross_rent
-(step 4), results plots (step 5). See .claude/implementation-plan.md, "Section 7 plan".
+Uses the saved priors (models.rental_priors.load_rental_priors), the rentable nights and capped occupancy
+moments (models.rental_priors -- the ONE place utilities and classification read rented nights from), and
+builds the per-scenario revenue projection compute_rental_operations (the taxes stage reads its gross rent;
+results.py saves its plot data).
 
 CAP: occupancy is a RATE of nights available to rent, and you can't rent more nights than you leave
 available, so rented nights = min(O, c) with O = rate x c lognormal and c = days in month - personal

@@ -408,6 +408,9 @@ def _current_cycle_observation(deck: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+MARKET_VALUE_HISTORY_COLUMNS = ("effective_year", "window_start", "window_end", "assessed_value")
+
+
 def load_market_value_history(ctx: RunContext) -> list[dict[str, Any]]:
     """Loads market_value.validation_data_source (a filename under <workspace>/inputs/files/ -- see that field's
     own deck comment for the file format) -- the county assessor's
@@ -418,10 +421,11 @@ def load_market_value_history(ctx: RunContext) -> list[dict[str, Any]]:
 
     Returns a list of {"effective_year": int, "window_start"/"window_end": pd.Timestamp,
     "assessed_value": float} dicts, sorted chronologically. If validation_data_source is blank/
-    absent or the file doesn't exist, returns just the synthesized current-cycle record (so this
-    function ALWAYS returns at least one observation) -- compute_market_value_offset's own
-    single-point fallback then degenerates to using that one record, equivalent to the model's
-    original initial_price-only anchor.
+    absent, returns just the synthesized current-cycle record (so this function ALWAYS returns at
+    least one observation) -- compute_market_value_offset's own single-point fallback then
+    degenerates to using that one record, equivalent to the model's original initial_price-only
+    anchor. A NAMED file that is missing, or lacks the columns effective_year, window_start,
+    window_end, assessed_value, is an error (blank the field to run without it).
     """
     deck = ctx.deck
     config = get_market_value_config(deck)
@@ -429,9 +433,13 @@ def load_market_value_history(ctx: RunContext) -> list[dict[str, Any]]:
 
     filename = config["validation_data_source"]
     if filename:
-        content = ctx.read_input_file(filename, required=False)
+        content = ctx.read_input_file(filename)
         if content is not None:
             df = pd.read_csv(io.BytesIO(content))
+            missing = [c for c in MARKET_VALUE_HISTORY_COLUMNS if c not in df.columns]
+            if missing:
+                raise ValueError(f"input file {filename}: missing column(s) {', '.join(missing)} "
+                                 f"(expected {', '.join(MARKET_VALUE_HISTORY_COLUMNS)})")
             records.extend(
                 {
                     "effective_year": int(row["effective_year"]),

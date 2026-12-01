@@ -68,6 +68,17 @@ def _load_as[LayerT: JurisdictionLayer](key: str, level: str, cls: type[LayerT])
     return layer
 
 
+def property_tax_states() -> list[str]:
+    """The states whose data file has a `property_tax` block -- the only ones that can be the PROPERTY's state
+    (scenario.property_state, taxes.jurisdiction.state); any state with a file can be a residence state."""
+    states = []
+    for state in available_jurisdictions():
+        with (TAX_JURISDICTIONS_DIR / state / LAYER_FILES["state"]).open(encoding="utf-8") as handle:
+            if (yaml.safe_load(handle) or {}).get("property_tax"):
+                states.append(state)
+    return states
+
+
 def jurisdiction_data_tree() -> dict[str, Any]:
     """Every data file as raw data, nested like the folders: {"federal": {...}, "states": {CODE: {..., "counties":
     {key: {..., "municipalities": {key: {...}}}}}}}; each entry adds "file" (its path under data/). What the GUI's

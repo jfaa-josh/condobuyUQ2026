@@ -66,7 +66,8 @@ credentials.*
 # saved user sessions and the inputs store.
 # =======================
 # Everything produced or saved lives under ONE root, the workspace (see src/condobuyuq2026/workspace.py):
-# inputs/files (user input files), data/raw (API data), models (fitted models + plots), results.
+# condobuy.sqlite (runs, results, plot data, sessions), inputs/files, data/raw (API data), models (founding fits),
+# cache (plots drawn on demand).
 /workspace/
 
 # ======================

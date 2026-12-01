@@ -15,7 +15,8 @@ at /docs.
   GET    /api/sessions/{id}/export?revision=      a self-contained JSON document (backup / hand-off)
   POST   /api/sessions/import       {document}    an exported document, saved as a new session
   POST   /api/sessions/import-deck                input_deck.yaml (+ its input files) as a new session
-  POST   /api/runs                  {session_id, revision?}       starts a run (background job)
+  POST   /api/runs                  {session_id, revision?}       starts a run (background job); 422 + every
+                                                  problem (pipeline.run.preflight) if it can't run
   GET    /api/runs                                every run in the database
   GET    /api/runs/{run_id}                       one run: status, manifest, cases
   GET    /api/runs/{run_id}/summary               the summary across scenarios (rows)
@@ -24,6 +25,7 @@ at /docs.
   GET    /api/jobs                                this server's jobs, newest first (no logs)
   GET    /api/jobs/{job_id}                       a background job: status, run_id when done, its log so far
   GET    /api/stages                              every pipeline stage (for the GUI's developer re-run)
+  GET    /api/forecast-fits                       the founding forecast fits in the workspace (section 2's picker)
   GET    /api/jurisdictions                       the tax-law data files as one tree (the GUI's tax previews)
   GET    /api/plot-types                          every plot type the code can draw (plotting.registry.PLOT_TYPES)
   GET    /api/plots?plot_type=&run_id=            the plot data available (what the visualization page lists)
@@ -59,7 +61,7 @@ from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import DECK_PATH
 from condobuyuq2026.jurisdictions import jurisdiction_data_tree
 from condobuyuq2026.paths import REPO_ROOT
-from condobuyuq2026.pipeline.run import execute_run, rerun_stage
+from condobuyuq2026.pipeline.run import execute_run, preflight, rerun_stage
 from condobuyuq2026.pipeline.stages import BUILD_STAGES, case_stages, ordered
 from condobuyuq2026.plotting.registry import PLOT_TYPES, render_plot
 from condobuyuq2026.serialization import encode
@@ -274,12 +276,14 @@ def sessions_import_deck() -> Response:
 def runs_start(body: RunBody) -> Response:
     with _store() as store:
         session = load_session(store, body.session_id, body.revision)
-    errors = validate(session["inputs"])
-    if errors:
-        raise HTTPException(422, {"message": "the session's inputs aren't valid", "errors": errors})
+    ctx = RunContext.from_session(session, WORKSPACE)
+    problems = preflight(ctx)
+    if problems:
+        raise HTTPException(422, {"message": f"the session can't run yet ({len(problems)} problem"
+                                  f"{'' if len(problems) == 1 else 's'})", "errors": problems})
 
     def work() -> str:
-        manifest = execute_run(RunContext.from_session(session, WORKSPACE))
+        manifest = execute_run(ctx)
         return str(manifest["run_id"])
     job = _submit("run", f"{body.session_id}@{session['revision']}", work)
     return _json(job.view())
@@ -350,6 +354,15 @@ def jobs_get(job_id: str) -> Response:
     if job is None:
         raise HTTPException(404, f"no job {job_id!r}")
     return _json(job.view())
+
+
+@app.get("/api/forecast-fits")
+def forecast_fits() -> Response:
+    """The founding forecast fits in the workspace (workspace/models/<model_name>/fit.json, built by the run/manual
+    scripts): what forecast_models.<name>.model_name can name."""
+    models = WORKSPACE.models_dir
+    names = sorted(p.parent.name for p in models.glob("*/fit.json")) if models.exists() else []
+    return _json({"fits": names})
 
 
 @app.get("/api/jurisdictions")

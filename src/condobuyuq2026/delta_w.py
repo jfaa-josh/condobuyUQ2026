@@ -1,7 +1,7 @@
 """ΔW stage: W_buy - W_rent at the horizon, per buy scenario vs its reference (rent) case, as a
 distribution -- the model's headline: mean, sd, report bands, P(buy beats rent) = P(ΔW > 0), a variance
 breakdown by source, and the special-assessment overlay. Closed form (no Monte Carlo inside the model).
-Plan: .claude/implementation-plan.md, "ΔW stage plan".
+User-level description: README.md, "How ΔW is built".
 
     ΔW = net equity at the sale (exit.py)  -  the rent branch's portfolio after tax (capital_markets.py)
          -  F_H, the DIFFERENCE FUND after tax

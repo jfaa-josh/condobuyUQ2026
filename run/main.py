@@ -1,8 +1,9 @@
 """Main entry point (as opposed to run/manual/'s one-off, source-specific API build scripts).
 
-A run: the inputs (input_deck.yaml, or a saved session from the inputs store with --session), the forecast data's
-freshness check (warning only; --refresh re-runs stale run/manual build scripts -- live API calls, off by default),
-then the pipeline (condobuyuq2026.pipeline.run.execute_run): every stage in dependency order
+A run (condobuyuq2026.pipeline.run.execute_run): the inputs (input_deck.yaml, or a saved session from the inputs
+store with --session); a preflight check of the inputs and the workspace files (if anything is wrong, every
+problem is listed and nothing runs); the forecast data's freshness check (warning only; --refresh re-runs stale
+run/manual build scripts -- live API calls, off by default); then every stage in dependency order
 (condobuyuq2026.pipeline.stages) --
 
   build stages  founding fits copied into the run, forecast checks, derived latents, rental priors, the manager
@@ -22,9 +23,10 @@ Run with: uv run python run/main.py                    (input_deck.yaml; offline
 """
 
 import argparse
+import sys
 
 from condobuyuq2026.context import RunContext
-from condobuyuq2026.pipeline.run import execute_run
+from condobuyuq2026.pipeline.run import PreflightError, execute_run
 from condobuyuq2026.sessions import load_session
 from condobuyuq2026.store import Store
 from condobuyuq2026.workspace import Workspace
@@ -35,9 +37,14 @@ def main(refresh: bool, session: str | None = None) -> None:
         ctx = RunContext.from_deck_file()
     else:
         session_id, _, revision = session.partition("@")
+        if revision and not revision.isdigit():
+            sys.exit(f"--session: expected ID or ID@REVISION (a whole number), got {session!r}")
         with Store(Workspace.default()) as store:
             ctx = RunContext.from_session(load_session(store, session_id, int(revision) if revision else None))
-    execute_run(ctx, refresh)
+    try:
+        execute_run(ctx, refresh)
+    except PreflightError as error:  # nothing was run or written: list every problem, no traceback
+        sys.exit(str(error))
 
 
 if __name__ == "__main__":

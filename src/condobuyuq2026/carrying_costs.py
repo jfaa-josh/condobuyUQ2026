@@ -3,8 +3,8 @@ mechanic from the selected tax jurisdiction -- for Colorado the two-step assessm
 system, local AND school components separately; see jurisdictions/property_tax.py and
 src/condobuyuq2026/jurisdictions/data/CO/state.yaml -- with the parcel's own mill levies from the deck), plus HOA dues,
 insurance, maintenance, and utilities -- each projected from its own pre-built carrying_cost_prior
-model (see models.carrying_cost_priors.build_all_carrying_cost_prior_models, wired into run/main.py's build
-stage, the same way derived_latents are). Special assessments get their own separate frequency x
+model (see models.carrying_cost_priors.build_all_carrying_cost_prior_models, the carrying_cost_priors build
+stage in pipeline.stages, the same way derived_latents are). Special assessments get their own separate frequency x
 size model (compute_special_assessment) that is NEVER part of any carrying-cost total.
 
 Also owns project_sale_price -- the condo's sale price at the horizon as a lognormal (purchase_price
@@ -293,9 +293,8 @@ def compute_special_assessment(scenario: dict[str, Any], ctx: RunContext) -> dic
     DELIBERATELY KEPT OUT OF EVERY CARRYING-COST TOTAL: compute_carrying_costs stores this under its
     own "special_assessment" key, never in annual_schedule, so total_carrying_costs,
     compute_total_carrying_costs_schedule and taxes.py's expenses never see it. A rare, large bill
-    averaged into a smooth yearly cost would hide exactly the risk it represents. It's applied later
-    as a tail-risk overlay on ΔW instead (see .claude/implementation-plan.md's "Final reporting:
-    special-assessment overlay").
+    averaged into a smooth yearly cost would hide exactly the risk it represents. It's applied as a
+    tail-risk overlay on ΔW instead (delta_w.py, "SPECIAL-ASSESSMENT OVERLAY").
 
     NOT compounded to the horizon here -- the overlay does that (at expected market growth, for the
     opportunity cost of the cash), since that's a ΔW-level question, not a carrying-cost one.

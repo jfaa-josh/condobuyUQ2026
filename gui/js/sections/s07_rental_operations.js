@@ -5,7 +5,7 @@
 import { el, row, table, td } from "../core/dom.js";
 import { DAYS, MONTHS, MONTH_KEYS, pct, usd } from "../core/format.js";
 import { deck } from "../core/state.js";
-import { LATENT_OPTIONS, firstPlanDays, managerKeep, rentalMonthFit, sourceAnnual } from "../inputs/approx.js";
+import { latentOptions, firstPlanDays, managerKeep, rentalMonthFit, sourceAnnual } from "../inputs/approx.js";
 import { monthGrid, numInput, removeButton } from "../inputs/fields.js";
 
 export function section07() {
@@ -18,7 +18,7 @@ export function section07() {
           hint: "Commissions: Airbnb/VRBO/agent fees passed through to you, taken off gross first (0 if the fee covers them). Fee: the manager's share of what's left, covering cleaning and platform costs. managed_by sets the loan class in section 5 (company → investment, self → second home). Names go into the scenario names results are stored under. The run's manager_comparison plot shows what each source nets under each manager." }
       ]},
       { title: "Model settings", fields: [
-        { path: "rental_operations.adr_growth_latent", label: "ADR growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS, hint: "ADR's level comes from the sources; this only grows it over the horizon." },
+        { path: "rental_operations.adr_growth_latent", label: "ADR growth driver", kind: "constant", type: "select", options: latentOptions(), hint: "ADR's level comes from the sources; this only grows it over the horizon." },
         { path: "rental_operations.occupancy_adr_correlation", label: "Occupancy–ADR correlation", kind: "constant", type: "number", min: -1, max: 1, step: 0.05, hint: "How a year's occupancy surprise moves with its ADR surprise (e.g. a big snow year raises both). 0 = independent." }
       ]},
       { title: "Sources · every piece of rental data you have", fields: [
@@ -45,7 +45,7 @@ export function renderManagers(wrap, onChange, err) {
       const name = el("input"); name.type = "text"; name.value = m.name; name.spellcheck = false; name.setAttribute("aria-label", "Manager name");
       name.addEventListener("input", () => {
         const v = name.value.trim();
-        if (!MANAGER_NAME.test(v)) { err.textContent = "Names: lowercase letters, digits and _ only (they go into folder names)."; return; }
+        if (!MANAGER_NAME.test(v)) { err.textContent = "Names: lowercase letters, digits and _ only (they're part of scenario names)."; return; }
         if (list.some((x) => x !== m && x.name === v)) { err.textContent = "'" + v + "' is already a manager."; return; }
         err.textContent = "";
         const old = m.name;

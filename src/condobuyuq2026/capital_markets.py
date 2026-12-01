@@ -27,9 +27,8 @@ of month j), with K_j(e) the deterministic dividend-reinvestment and tax factors
 mean; variance with Cov(log G_e/G_i, log G_e/G_j) = Var(log G_e) - Var(log G_max(i,j)) (the
 independent-increments approximation used elsewhere), matched to a lognormal (Fenton-Wilkinson).
 
-KNOWN LIMITATION (flagged for after the GUI is wired, user 2026-11-25): the market fit understates stock
-risk vs its own history (1-yr log-sd 0.088 vs 0.155; 10-yr 0.342 vs 0.456) and starts hot (i0 14%). See
-the implementation plan's "To raise once the GUI is wired" list.
+KNOWN LIMITATION (flagged to revisit): the market fit understates stock risk vs its own history (1-yr
+log-sd 0.088 vs 0.155; 10-yr 0.342 vs 0.456) and starts hot (i0 14%). See README.md, "Known limitations".
 """
 
 from __future__ import annotations

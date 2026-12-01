@@ -5,7 +5,7 @@
 import { el, table, td } from "../core/dom.js";
 import { MONTHS, MONTH_KEYS, usd } from "../core/format.js";
 import { deck } from "../core/state.js";
-import { LATENT_OPTIONS } from "../inputs/approx.js";
+import { latentOptions } from "../inputs/approx.js";
 import { personalMonthMap } from "../inputs/fields.js";
 
 export function section10() {
@@ -17,7 +17,7 @@ export function section10() {
         { path: "rent_reference.lease_cost_by_month", label: "What you'd pay to rent, per month", kind: "constant", type: "custom", wide: true,
           render: personalMonthMap("lease_cost_by_month", { section: "rent_reference", max: 100000, step: 50, what: "Lease cost", total: (t) => usd.format(t) + " in year 1" }),
           hint: "Today's dollars for a comparable Keystone-area place. 12-month lease → its rent every month; month to month → each month's price; a winter seasonal lease only → its rent in those months, 0 the rest. All-in: add utilities, parking, fees, renter's insurance the lease doesn't cover. A refundable deposit isn't a cost. Not prorated by anything." },
-        { path: "rent_reference.lease_growth_latent", label: "Growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS,
+        { path: "rent_reference.lease_growth_latent", label: "Growth driver", kind: "constant", type: "select", options: latentOptions(),
           hint: "Rent goes up once a year, like a lease renewal: year 1 (the 12 months from closing) is exactly the amounts above; at each closing anniversary every month steps up by the driver's growth so far, then holds for 12 months. Default adr: the same rental market as your own nightly rate." }
       ]}
     ],

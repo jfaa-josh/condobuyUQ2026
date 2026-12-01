@@ -71,7 +71,8 @@ class Store:
     def __init__(self, workspace: Workspace) -> None:
         workspace.root.mkdir(parents=True, exist_ok=True)
         self.path = workspace.db_path
-        self.conn = sqlite3.connect(self.path)
+        # timeout: wait up to 30 s for another connection's write (the server reads while a run writes)
+        self.conn = sqlite3.connect(self.path, timeout=30)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
         self._migrate()

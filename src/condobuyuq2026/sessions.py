@@ -30,43 +30,26 @@ from typing import Any
 
 import yaml
 
-from condobuyuq2026.input_deck import (
-    DECK_PATH,
-    get_acquisition_inputs,
-    get_build_horizon_months,
-    get_capital_markets_inputs,
-    get_closing_date,
-    get_derived_latents,
-    get_exit_inputs,
-    get_financing_inputs,
-    get_forecast_model_name,
-    get_hoa_dues_config,
-    get_insurance_config,
-    get_maintenance_config,
-    get_market_value_config,
-    get_outer_band,
-    get_personal_use_inputs,
-    get_personal_use_plans,
-    get_property_tax_inputs,
-    get_rent_reference_inputs,
-    get_rental_managers,
-    get_rental_operations_inputs,
-    get_rental_operations_sources,
-    get_report_quantiles,
-    get_scenarios,
-    get_solver_settings,
-    get_special_assessment_config,
-    get_tax_jurisdiction_selection,
-    get_taxes_inputs,
-    get_utilities_prior_config,
-    get_warning_thresholds,
-)
+from condobuyuq2026.input_deck import DECK_PATH, validate_deck
 from condobuyuq2026.store import Store
 from condobuyuq2026.workspace import Workspace
 
 FORMAT_VERSION = 1
 # Upgraders for stored inputs: {old format version: function(inputs) -> inputs at old version + 1}.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {}
+
+
+def _migrate_inputs(inputs: dict[str, Any], version: Any) -> dict[str, Any]:
+    """Upgrades stored inputs from `version` to FORMAT_VERSION (MIGRATIONS); a newer version than this code knows is
+    refused (it was saved by newer code and may hold fields this code would silently drop)."""
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise ValueError(f"unknown session format version {version!r}")
+    if version > FORMAT_VERSION:
+        raise ValueError(f"the session was saved in format version {version}, newer than this code's {FORMAT_VERSION}")
+    while version < FORMAT_VERSION:
+        inputs = MIGRATIONS[version](inputs)
+        version += 1
+    return inputs
 
 # The deck's wrapped fields ({kind: constant, value} / {kind: sweep, values}) -- every other node is stored as is.
 SWEEP_FIELDS = (
@@ -207,51 +190,12 @@ def input_file_names(inputs: dict[str, Any]) -> list[str]:
 # Validation (input_deck's validators are the single source of truth)
 # ---------------------------------------------------------------------------------------------------
 
-_VALIDATORS: tuple[tuple[str, Callable[[dict[str, Any]], Any]], ...] = (
-    ("scenario", get_scenarios), ("scenario", get_closing_date),
-    ("forecast_models", lambda d: [get_forecast_model_name(n, d) for n in ("general", "home_price", "market")]),
-    ("derived_latents", get_derived_latents),
-    ("acquisition", get_acquisition_inputs), ("financing", get_financing_inputs),
-    ("carrying_costs.property_tax", get_property_tax_inputs),
-    ("carrying_costs.property_tax.market_value", get_market_value_config),
-    ("carrying_costs.hoa_dues_annual", get_hoa_dues_config), ("carrying_costs.insurance_annual", get_insurance_config),
-    ("carrying_costs.maintenance_annual", get_maintenance_config),
-    ("carrying_costs.special_assessment", get_special_assessment_config),
-    ("carrying_costs.utilities", get_utilities_prior_config),
-    ("rental_operations", get_rental_operations_inputs), ("rental_operations.managers", get_rental_managers),
-    ("rental_operations.sources", get_rental_operations_sources),
-    ("personal_use.plans", get_personal_use_plans), ("personal_use", get_personal_use_inputs),
-    ("taxes", get_tax_jurisdiction_selection), ("taxes", get_taxes_inputs),
-    ("rent_reference", get_rent_reference_inputs), ("capital_markets", get_capital_markets_inputs),
-    ("exit", get_exit_inputs),
-    ("run.report_quantiles", get_report_quantiles), ("run.outer_band", get_outer_band),
-    ("run.solver", get_solver_settings), ("run.warning_thresholds", get_warning_thresholds),
-    ("scenario.horizon_years", get_build_horizon_months),
-)
-
-
-_FIELD_PATH = re.compile(r"([A-Za-z_]\w*(?:\.\w+|\[\d+\])+)")
-
-
 def validate(inputs: dict[str, Any]) -> list[dict[str, str]]:
-    """Every validation error in a session's inputs, as [{"path", "message"}] (empty = valid): each of
-    input_deck's validators run on to_deck(inputs), so the GUI shows exactly the errors a run would raise. "path" is
-    the field path the message starts with (names in parentheses dropped, e.g. "personal_use.plans[0].
-    personal_use_days_by_month.feb"), else the validator's section."""
-    deck = to_deck(inputs)
-    errors: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for section, validator in _VALIDATORS:
-        try:
-            validator(deck)
-        except (ValueError, KeyError, TypeError) as error:
-            message = str(error) if not isinstance(error, KeyError) else f"missing field {error}"
-            match = _FIELD_PATH.match(re.sub(r" \([^)]*\)", "", message))
-            path = match.group(1) if match else section
-            if message not in seen:
-                seen.add(message)
-                errors.append({"path": path, "message": message})
-    return errors
+    """Every validation error in a session's inputs, as [{"path", "message"}] (empty = valid):
+    input_deck.validate_deck on to_deck(inputs), so the GUI shows exactly the errors a run would raise."""
+    if not isinstance(inputs, dict):
+        return [{"path": "", "message": f"the inputs must be a mapping of sections, got {type(inputs).__name__}"}]
+    return validate_deck(to_deck(inputs))
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -308,10 +252,7 @@ def load_session(store: Store, session_id: str, revision: int | None = None) -> 
     if row is None:
         raise KeyError(f"no revision {revision} of session {session_id!r}")
     name, saved, version, inputs_json, note = row
-    inputs = json.loads(inputs_json)
-    while version < FORMAT_VERSION:
-        inputs = MIGRATIONS[version](inputs)
-        version += 1
+    inputs = _migrate_inputs(json.loads(inputs_json), version)
     files = dict(conn.execute("SELECT filename, content FROM session_files WHERE session_id = ? AND revision = ?",
                               (session_id, revision)).fetchall())
     return {"session_id": session_id, "revision": revision, "name": name, "saved": saved, "note": note,
@@ -358,13 +299,12 @@ def export_session(store: Store, session_id: str, revision: int | None = None) -
 
 def import_session(store: Store, document: dict[str, Any], name: str | None = None) -> dict[str, Any]:
     """Saves an exported session (export_session's document) as a NEW session. Returns {"session_id", "revision"}."""
-    if document.get("format") != "condobuyuq2026.session":
+    if not isinstance(document, dict) or document.get("format") != "condobuyuq2026.session":
         raise ValueError("not an exported condobuyuq2026 session")
-    inputs = document["inputs"]
-    version = int(document.get("format_version", 1))
-    while version < FORMAT_VERSION:
-        inputs = MIGRATIONS[version](inputs)
-        version += 1
+    inputs = document.get("inputs")
+    if not isinstance(inputs, dict):
+        raise ValueError("the exported session has no inputs")
+    inputs = _migrate_inputs(inputs, document.get("format_version", 1))
     files = {n: base64.b64decode(c) for n, c in document.get("files", {}).items()}
     return save_session(store, name or document.get("name") or "imported session", inputs, files)
 

@@ -1,12 +1,12 @@
 """Manual script: build forecast_models.general (CPI inflation) from real BLS data.
 
-Pulls monthly CPI-U (all items, U.S. city average, not seasonally adjusted) from the BLS Public
-Data API, saves it to workspace/data/raw/, then fits a continuous-time OU (mean-reverting) model to CPI's
+Pulls monthly CPI-U (all items, U.S. city average, not seasonally adjusted) from the BLS Public Data
+API, saves it to workspace/data/raw/, then fits a continuous-time OU (mean-reverting) model to CPI's
 annual log growth rate and saves it to workspace/models/<MODEL_NAME>/fit.json for reuse (see
-condobuyuq2026.models.ou.fit_annual_ou for the fitting method, and
-.claude/implementation-plan.md's Earmarks for how this maps onto forecast_models.general's
-mean/sd/monthly_change/phi). Also saves two sanity-check plots: the projected price-level term
-structure (needs a starting price, p0) and the projected monthly growth-rate path (doesn't -- see
+condobuyuq2026.models.ou.fit_annual_ou for the fitting method; input_deck.yaml's forecast_models.general
+names the result by MODEL_NAME). Also stores the data for two sanity-check plots in the run database (a
+"model_build" run; draw them on the GUI's Results page): the projected price-level term structure (needs
+a starting price, p0) and the projected monthly growth-rate path (doesn't -- see
 models.ou.project_monthly_rate for why these are different shapes).
 
 Run with: uv run python run/manual/build_general_price_model.py
