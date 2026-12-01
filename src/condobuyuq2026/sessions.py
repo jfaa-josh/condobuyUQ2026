@@ -1,12 +1,12 @@
 """The inputs store: SESSIONS -- a full set of inputs (and the input files they name) that can be saved, loaded, revised,
 exported and run, like a saved document in any other program (user, 2026-11-30).
 
-FORMAT. A session's inputs are stored in the GUI's shape (what the user edits): the deck's sections and fields with
-the deck file's wrappers dropped -- a constant field is its plain value, a sweep is a plain list, derived-latent
-weights sit directly under each latent, a forecast model is its model name, and compound blocks carry no `kind`
-tag. `to_deck` converts that to the deck shape input_deck's validators read (and runs record as their inputs
-snapshot); `from_deck` is the inverse (e.g. importing input_deck.yaml). Both are exact: from_deck(to_deck(x)) == x
-for a GUI-shaped session and to_deck(from_deck(d)) == d for a deck.
+FORMAT. A session's inputs are stored in the GUI's shape (what the user edits; also the shape of the shipped
+defaults and examples, presets.py): the input sections and fields with the deck shape's wrappers dropped -- a
+constant field is its plain value, a sweep is a plain list, derived-latent weights sit directly under each latent, a
+forecast model is its model name, and compound blocks carry no `kind` tag. `to_deck` converts that to the deck shape
+input_deck's validators read (and runs record as their inputs snapshot); `from_deck` is the inverse. Both are exact:
+from_deck(to_deck(x)) == x for a GUI-shaped session and to_deck(from_deck(d)) == d for a deck.
 
 VERSIONS. Every save is a new REVISION of the session (nothing is overwritten; load the latest or any revision).
 Each revision records FORMAT_VERSION; MIGRATIONS upgrades older stored inputs when the format changes.
@@ -25,21 +25,18 @@ import json
 import re
 from collections.abc import Callable
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
-import yaml
 
-from condobuyuq2026.input_deck import DECK_PATH, validate_deck
+from condobuyuq2026.input_deck import validate_deck
 from condobuyuq2026.store import Store
-from condobuyuq2026.workspace import Workspace
 
 FORMAT_VERSION = 1
 # Upgraders for stored inputs: {old format version: function(inputs) -> inputs at old version + 1}.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {}
 
 
-def _migrate_inputs(inputs: dict[str, Any], version: Any) -> dict[str, Any]:
+def migrate_inputs(inputs: dict[str, Any], version: Any) -> dict[str, Any]:
     """Upgrades stored inputs from `version` to FORMAT_VERSION (MIGRATIONS); a newer version than this code knows is
     refused (it was saved by newer code and may hold fields this code would silently drop)."""
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
@@ -153,7 +150,7 @@ def to_deck(inputs: dict[str, Any]) -> dict[str, Any]:
 
 
 def from_deck(deck: dict[str, Any]) -> dict[str, Any]:
-    """The deck shape (e.g. input_deck.yaml) -> a session's inputs (GUI shape). The inverse of to_deck."""
+    """The deck shape (e.g. a run's inputs snapshot) -> a session's inputs (GUI shape). The inverse of to_deck."""
     inputs = copy.deepcopy(deck)
     for path in STUB_FIELDS:
         parent, key = _parent(inputs, path)
@@ -252,7 +249,7 @@ def load_session(store: Store, session_id: str, revision: int | None = None) -> 
     if row is None:
         raise KeyError(f"no revision {revision} of session {session_id!r}")
     name, saved, version, inputs_json, note = row
-    inputs = _migrate_inputs(json.loads(inputs_json), version)
+    inputs = migrate_inputs(json.loads(inputs_json), version)
     files = dict(conn.execute("SELECT filename, content FROM session_files WHERE session_id = ? AND revision = ?",
                               (session_id, revision)).fetchall())
     return {"session_id": session_id, "revision": revision, "name": name, "saved": saved, "note": note,
@@ -304,16 +301,6 @@ def import_session(store: Store, document: dict[str, Any], name: str | None = No
     inputs = document.get("inputs")
     if not isinstance(inputs, dict):
         raise ValueError("the exported session has no inputs")
-    inputs = _migrate_inputs(inputs, document.get("format_version", 1))
+    inputs = migrate_inputs(inputs, document.get("format_version", 1))
     files = {n: base64.b64decode(c) for n, c in document.get("files", {}).items()}
     return save_session(store, name or document.get("name") or "imported session", inputs, files)
-
-
-def import_deck_file(store: Store, workspace: Workspace, path: Path = DECK_PATH,
-                     name: str = "input_deck.yaml") -> dict[str, Any]:
-    """Saves a deck file (default input_deck.yaml) as a NEW session, with the input files it names read from the
-    workspace's inputs/files folder. Returns {"session_id", "revision"}."""
-    with Path(path).open("r", encoding="utf-8") as handle:
-        inputs = from_deck(yaml.safe_load(handle))
-    files = {filename: workspace.input_file(filename).read_bytes() for filename in input_file_names(inputs)}
-    return save_session(store, name, inputs, files, note=f"imported from {Path(path).name}")

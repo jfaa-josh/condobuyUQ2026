@@ -1,0 +1,165 @@
+# The GUI's starting inputs (condobuyuq2026.presets): every input field, with generic placeholders -- zeros and
+# blanks to replace, except section 13 (`run`), whose values are the real recommended settings. Tracked in git.
+# Change it on the GUI's Developer page ("Update the default inputs") or by hand. What each field means:
+# README.md, section 5 ("Input reference"). Worked, realistic inputs: src/condobuyuq2026/examples/.
+
+format_version: 1
+inputs:
+  scenario:
+    reference: rent
+    alternatives: [buy]
+    horizon_years: [1]
+    residency_state: []
+    property_state: ''
+    purchase_price: [0]
+    family_loan_repaid_at_sale: [true]
+    rental_manager: [manager_1]
+    personal_use_plan: [plan_1]
+    closing_month: 1
+    closing_year: 2026
+  forecast_models: {general: '', home_price: '', market: ''}
+  derived_latents:
+    construction_cost: {market: 0.0, home_price: 0.0, general: 0.0}
+    insurance: {market: 0.0, home_price: 0.0, general: 0.0}
+    maintenance: {market: 0.0, home_price: 0.0, general: 0.0}
+    adr: {market: 0.0, home_price: 0.0, general: 0.0}
+    utilities: {market: 0.0, home_price: 0.0, general: 0.0}
+  acquisition:
+    purchase_closing_costs: {fixed_fees: 0, percent_of_price: 0.0}
+    percent_improved: 0
+    personal_cash_at_closing: 0
+    family_loan: 0
+    initial_furnishing: 0
+  financing:
+    mortgage_rate: {primary_residence: 0.0, second_home: 0.0, investment: 0.0}
+    non_warrantable_premium: 0.0
+    loan_term_years: 30
+  carrying_costs:
+    property_tax:
+      market_value:
+        initial_price: 0
+        reassessment_frequency_years: 1
+        first_reassessment_year: 1
+        latent: home_price
+        validation_data_source: ''
+      mill_levy: {local: 0.0, school: 0.0}
+    hoa_dues_annual:
+      initial_annual_dues: 0
+      initial_annual_association_dues: 0
+      growth: {latent: construction_cost}
+    special_assessment:
+      annual_rate: 0.0
+      size_scenarios:
+        - {label: size_1, amount_today_usd: 0, probability: 1.0}
+      growth: {latent: construction_cost}
+      timing: uniform
+      k_max: 1
+    insurance_annual:
+      initial_guess_premium: 0
+      growth: {latent: insurance}
+    utilities:
+      bills:
+        - {label: bill_1, include: true, kind: estimate, year: 2026, average_monthly_cost: 0}
+      calibration_occupied_days_by_month: deck
+      components:
+        electric: {weight: 0.0, occupancy_fraction: 0.0}
+        gas: {weight: 0.0, occupancy_fraction: 0.0}
+        water: {weight: 0.0, occupancy_fraction: 0.0}
+        sewer: {weight: 0.0, occupancy_fraction: 0.0}
+        trash: {weight: 0.0, occupancy_fraction: 0.0}
+        internet: {weight: 0.0, occupancy_fraction: 0.0}
+      heating_type: 0
+      heating_share: 0.0
+      occupied_setpoint_f: 0
+      vacant_setpoint_f: 0
+      daily_temperature_std_f: 0
+      additional_flat_monthly: []
+      seasonal_data_source: ''
+      growth: {latent: utilities}
+    maintenance_annual:
+      initial_guess_mean: 0
+      growth: {latent: maintenance}
+  rental_operations:
+    managers:
+      - name: manager_1
+        managed_by: company
+        channel_commission_fraction: 0.0
+        mgmt_fee_fraction: 0.0
+    sources:
+      - label: source_1
+        include: true
+        kind: estimate
+        year: 2026
+        resolution: annual
+        occupancy: 0.0
+        adr: null
+    occupancy_adr_correlation: 0.0
+    adr_growth_latent: adr
+  personal_use:
+    plans:
+      - name: plan_1
+        personal_use_days_by_month:
+          jan: 0
+          feb: 0
+          mar: 0
+          apr: 0
+          may: 0
+          jun: 0
+          jul: 0
+          aug: 0
+          sep: 0
+          oct: 0
+          nov: 0
+          dec: 0
+    alternate_lodging_cost_by_month:
+      jan: 0
+      feb: 0
+      mar: 0
+      apr: 0
+      may: 0
+      jun: 0
+      jul: 0
+      aug: 0
+      sep: 0
+      oct: 0
+      nov: 0
+      dec: 0
+    alternate_lodging_growth_latent: adr
+  taxes:
+    jurisdiction: {state: null, county: null, municipality: null}
+    filing_status: mfj
+    household_agi: 0
+    other_itemized_deductions: 0
+    other_salt_paid: 0
+    average_guest_stay_nights: 0
+    owner_materially_participates: false
+  rent_reference:
+    lease_cost_by_month:
+      jan: 0
+      feb: 0
+      mar: 0
+      apr: 0
+      may: 0
+      jun: 0
+      jul: 0
+      aug: 0
+      sep: 0
+      oct: 0
+      nov: 0
+      dec: 0
+    lease_growth_latent: adr
+  capital_markets:
+    initial_investment: null
+    allocation: {market: 0.0, cash: 0.0}
+    cash_yield: 0.0
+    dividends: {paying_fraction: 0.0, yield: 0.0}
+  exit:
+    selling_costs: {fixed_fees: 0, percent_of_price: 0.0}
+  run:
+    report_quantiles: [0.1, 0.5, 0.9]
+    outer_band: {lo: 0.01, hi: 0.99}
+    solver:
+      exit_price_integration_points: 40
+      delta_w_moment_grouping_months: 12
+      cornish_fisher: {z_range: 6.0, grid_points: 4801, check_z: 3.5}
+    warning_thresholds: {special_assessment_tail: 0.01, forecast_band_coverage: 0.1}

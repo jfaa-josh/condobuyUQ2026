@@ -1,5 +1,5 @@
 """Determines the two DERIVED occupancy classifications every buy scenario needs but no deck field
-sets directly (see input_deck.yaml's "derived variables" schema-reference note):
+sets directly (README.md section 5.0, "Derived, never entered"):
 
 - loan_occupancy_class (primary_residence | second_home | investment): what the LENDER cares about
   -- drives financing.mortgage_rate's applicable rate (see financing.py). Residency decides primary

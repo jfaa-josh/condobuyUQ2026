@@ -1,5 +1,5 @@
 // Boot and navigation. The page is a thin client of the local API server (run/serve.py): it builds every page from
-// layout.js, loads the tax data and the starting inputs (the URL's ?session=, else input_deck.yaml's values), and
+// layout.js, loads the tax data and the starting inputs (the URL's ?session= or ?example=, else the default inputs), and
 // shows one page at a time: #/<page>[/<section id>].
 
 import { api } from "./core/api.js";
@@ -13,7 +13,7 @@ import { loadJobs } from "./pages/developer.js";
 import { buildSections, refresh, renderSectionsPage } from "./pages/inputs.js";
 import { loadResultsLists } from "./pages/results.js";
 import { resumeJob } from "./pages/run.js";
-import { loadSessionList, openSession, renderAppBar, sb, srv } from "./pages/sessions.js";
+import { loadExampleList, loadSessionList, openExample, openSession, renderAppBar, sb, srv } from "./pages/sessions.js";
 
 export function buildShell() {
   const tabs = $("#tabs"), pages = $("#pages");
@@ -57,12 +57,16 @@ export async function boot() {
     setForecastFits((await api("GET", "/forecast-fits")).fits);
     const q = new URLSearchParams(location.search);
     let opened = false;
+    loadExampleList().catch((e) => say(sb.msg, e.message, true));
     if (q.get("session")) {
       try { await openSession(q.get("session"), +q.get("revision") || null, true); opened = true; }
-      catch (e) { say(sb.msg, "Couldn't open the session in the address (" + e.message + "); showing input_deck.yaml's values.", true); }
+      catch (e) { say(sb.msg, "Couldn't open the session in the address (" + e.message + "); showing the default inputs.", true); }
+    } else if (q.get("example")) {
+      try { await openExample(q.get("example"), true); opened = true; }
+      catch (e) { say(sb.msg, "Couldn't open the example in the address (" + e.message + "); showing the default inputs.", true); }
     }
     if (!opened) {
-      replaceDeck((await api("GET", "/deck-defaults")).inputs);
+      replaceDeck((await api("GET", "/defaults")).inputs);
       buildSections();
       validateNow();
       loadSessionList().catch((e) => say(sb.msg, e.message, true));

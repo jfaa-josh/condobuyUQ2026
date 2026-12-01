@@ -1,8 +1,9 @@
 """Running the pipeline (stages from pipeline.stages, in dependency order).
 
 preflight(ctx)    everything that would stop a run, found before it starts (the inputs, the workspace files).
-execute_run(ctx)  a complete run (preflight, freshness check, a new run in the database, run_pipeline) -- main.py
-                  and the API.
+execute_run(ctx)  a complete run (preflight, freshness check, a new run in the database, run_pipeline) -- what the
+                  API server's POST /api/runs does.
+run_example(id)   execute_run on a shipped example (presets.py): the developer's full-run check, without the GUI.
 run_pipeline(ctx)  a full run: every build stage, the scenario set, every rent case and buy scenario stage by stage
                    (each result kept on the case and saved in the run database, with its plot data), then the
                    run-level outputs. ctx must have a run attached (store.Store.start_run).
@@ -34,6 +35,7 @@ from condobuyuq2026.input_deck import (
 from condobuyuq2026.models.market_value import load_market_value_history
 from condobuyuq2026.models.utilities import load_temperature_seasonal_data
 from condobuyuq2026.pipeline.outputs import collect_warnings, finish_run, summary_table
+from condobuyuq2026.presets import load_example
 from condobuyuq2026.pipeline.stages import BUILD_STAGES, Case, CaseStage, case_stages, find_stage, ordered
 from condobuyuq2026.reporting import (
     print_plots_stored,
@@ -169,11 +171,11 @@ def preflight(ctx: RunContext) -> list[dict[str, str]]:
 
 
 def execute_run(ctx: RunContext, refresh: bool = False) -> dict[str, Any]:
-    """A complete run from a context WITHOUT a run attached (RunContext.from_deck_file / from_session): preflight
+    """A complete run from a context WITHOUT a run attached (RunContext.from_session / from_example): preflight
     (raises PreflightError listing every problem, before anything is written), the forecast-data freshness check
     (warning only; refresh=True re-runs stale run/manual scripts -- live API calls), a new "scenario_run" in the
     run database (inputs snapshot = the deck; session recorded if any), run_pipeline, and "failed" status on any
-    exception. Returns the manifest. Used by run/main.py and the API server."""
+    exception. Returns the manifest. Used by the API server and run_example."""
     started = datetime.now().astimezone()
     problems = preflight(ctx)
     if problems:
@@ -187,7 +189,7 @@ def execute_run(ctx: RunContext, refresh: bool = False) -> dict[str, Any]:
     if stale_forecasts and not refresh:
         print_stale_forecast_models_warning(stale_forecasts)
     with Store(ctx.workspace) as store:
-        run = store.start_run("scenario_run", inputs_json=json.dumps(ctx.deck),
+        run = store.start_run("scenario_run", label=ctx.source, inputs_json=json.dumps(ctx.deck),
                               session_id=ctx.session[0] if ctx.session else None,
                               session_revision=ctx.session[1] if ctx.session else None)
         ctx = dataclasses.replace(ctx, run=run)
@@ -196,6 +198,14 @@ def execute_run(ctx: RunContext, refresh: bool = False) -> dict[str, Any]:
         except BaseException:
             run.finish("failed")
             raise
+
+
+def run_example(example_id: str, workspace: Workspace | None = None, refresh: bool = False) -> dict[str, Any]:
+    """A full run of a shipped example (presets.load_example) -- the developer's check that the whole pipeline works:
+        uv run python -c "from condobuyuq2026.pipeline.run import run_example; run_example('summit_county_condo')"
+    Prints the developer log; returns the manifest. refresh=True also re-runs stale forecast-model build scripts
+    (LIVE internet calls)."""
+    return execute_run(RunContext.from_example(load_example(example_id), workspace), refresh)
 
 
 def _closure(stage: CaseStage) -> tuple[set[str], set[str]]:

@@ -1,10 +1,10 @@
 """RunContext: everything a run needs, passed EXPLICITLY to every function that reads inputs or touches files.
 
-Replaces the old pattern of each function quietly loading input_deck.yaml (and fixed paths) when it wasn't
-handed a deck: a GUI-edited deck, a saved session or a test deck can't be silently ignored any more, and a run
-can point at any workspace (see workspace.Workspace).
+Nothing reads inputs from a fixed file behind the caller's back: a saved session, a shipped example or a test's
+inputs are what the run uses, and a run can point at any workspace (see workspace.Workspace).
 
-    ctx = RunContext.from_deck_file()            # input_deck.yaml + the default workspace
+    ctx = RunContext.from_session(load_session(store, "my-session"))    # a saved session
+    ctx = RunContext.from_example(load_example("summit_county_condo"))  # a shipped example (presets.py)
     ctx.deck                                     # the raw deck dict (validated by input_deck's getters)
     ctx.workspace                                # where produced/saved files live
     ctx.require_run()                            # the run in the run database (models, results, plot data)
@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from condobuyuq2026.input_deck import DECK_PATH, load_deck
 from condobuyuq2026.sessions import to_deck
 from condobuyuq2026.store import RunHandle
 from condobuyuq2026.workspace import Workspace
@@ -36,6 +35,7 @@ class RunContext:
     run: RunHandle | None = None
     input_files: Mapping[str, bytes] | None = None
     session: tuple[str, int] | None = None
+    source: str | None = None  # a short description of where the inputs came from (the run's label)
 
     def require_run(self) -> RunHandle:
         """The run handle; raises if this context isn't attached to a run."""
@@ -66,6 +66,9 @@ class RunContext:
                    input_files=dict(session["files"]), session=(session["session_id"], session["revision"]))
 
     @classmethod
-    def from_deck_file(cls, path: Path = DECK_PATH, workspace: Workspace | None = None) -> RunContext:
-        """Loads the deck file; workspace defaults to Workspace.default()."""
-        return cls(deck=load_deck(path), workspace=workspace or Workspace.default(), deck_path=Path(path))
+    def from_example(cls, example: dict[str, Any], workspace: Workspace | None = None) -> RunContext:
+        """From a shipped example (presets.load_example's result): its inputs converted to the deck shape and its
+        input files; deck_path = the example file (fingerprinted in the run manifest)."""
+        return cls(deck=to_deck(example["inputs"]), workspace=workspace or Workspace.default(),
+                   deck_path=Path(example["path"]), input_files=dict(example["files"]),
+                   source=f"example {example['example_id']}")

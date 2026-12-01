@@ -28,8 +28,8 @@ export function section01() {
       ]},
       { title: "Fixed", fields: [
         { path: "scenario.reference", label: "Reference", kind: "constant", type: "fixed", hint: "The baseline being compared against. Fixed to rent." },
-        { path: "scenario.property_state", label: "Property state", kind: "constant", type: "select", options: Object.keys(TAX_JURISDICTIONS).filter((k) => TAX_JURISDICTIONS[k].property_tax), hint: "Where the condo, or the rent branch's comparable place, is located." },
-        { path: "scenario.closing_month", label: "Closing month", kind: "constant", type: "month", hint: "With closing year, this is timestep 0 for month-indexed models." },
+        { path: "scenario.property_state", label: "Property state", kind: "constant", type: "select", options: Object.keys(TAX_JURISDICTIONS).filter((k) => TAX_JURISDICTIONS[k].property_tax), hint: "Where the condo, or the rent branch's comparable place, is located. Needs property-tax data (Colorado today) and must match the tax jurisdiction's state (section 9)." },
+        { path: "scenario.closing_month", label: "Closing month", kind: "constant", type: "month", hint: "With closing year, this is month 0 of every projection: calendar months (seasonality), tax years, January reassessments and HOA charges, and the lease's anniversaries all count from it." },
         { path: "scenario.closing_year", label: "Closing year", kind: "constant", type: "number", min: 2000, max: 2100, step: 1 }
       ]}
     ],

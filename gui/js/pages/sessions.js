@@ -1,15 +1,20 @@
-// Sessions (the inputs store, sessions.py): the Sessions page (save, open any revision, delete, input files, export,
-// import) and the app bar shown on every page (current session · revision · unsaved flag · check status · Save).
+// Sessions (the inputs store, sessions.py) and the shipped examples (presets.py): the Sessions page (save, open any
+// revision or an example, delete, input files, export, import) and the app bar shown on every page (what's open ·
+// unsaved flag · check status · Save). An example opens READ-ONLY: saving makes a new session; only the Developer
+// page writes example files.
 
 import { api, enc } from "../core/api.js";
 import { button, el, row, say } from "../core/dom.js";
 import { fmtTime } from "../core/format.js";
 import { deck, replaceDeck } from "../core/state.js";
 import { validateNow } from "./check.js";
+import { paintPresets } from "./developer.js";
 import { buildSections } from "./inputs.js";
 
 export const srv = {
   session: null,     // the saved revision the inputs came from: {session_id, revision, name, saved, note, files, revisions}
+  example: null,     // or the shipped example they came from (read-only): {example_id, name, files}
+  examples: [],      // every shipped example: [{example_id, name, description}]
   dirty: false,      // the inputs changed since that revision (or were never saved)
   pendingFiles: {},  // {filename: base64} attached here, saved with the next save
   checked: false,    // a server check has come back since the inputs were loaded
@@ -42,9 +47,10 @@ export function renderAppBar(host) {
 
 export function paintAppBar() {
   if (!ab.label) return;
-  const s = srv.session, n = srv.errors.length;
-  ab.label.textContent = s ? s.name + " · revision " + s.revision : "Unsaved inputs (not a session yet)";
-  ab.label.title = s ? s.session_id + ", saved " + fmtTime(s.saved) : "Starts as input_deck.yaml's values";
+  const s = srv.session, x = srv.example, n = srv.errors.length;
+  ab.label.textContent = s ? s.name + " · revision " + s.revision : x ? x.name + " · read-only" : "Unsaved inputs (not a session yet)";
+  ab.label.title = s ? s.session_id + ", saved " + fmtTime(s.saved)
+    : x ? "A shipped example: saving makes a new session (the example itself never changes)" : "Starts from the default inputs (generic placeholders)";
   ab.dirty.hidden = !srv.dirty;
   ab.check.className = "pill " + (!srv.checked ? "neutral" : n ? "bad" : "ok");
   ab.check.textContent = !srv.checked ? "checking…" : n ? "✗ " + n + (n === 1 ? " input fails" : " inputs fail") + " the checks" : "✓ inputs pass the checks";
@@ -57,7 +63,7 @@ export async function quickSave() {
   if (srv.session) { await save(false); return; }
   location.hash = "#/sessions";
   sb.name.focus();
-  say(sb.msg, "Name the inputs, then “Save as new session”.");
+  say(sb.msg, srv.example ? "An example is read-only: name your copy, then “Save as new session”." : "Name the inputs, then “Save as new session”.");
 }
 
 // --- Sessions page ----------------------------------------------------------------------------------------------
@@ -75,29 +81,35 @@ export function renderSessionsPage(host) {
   sb.open = button("Open", () => act(() => openSession(sb.list.value, +sb.rev.value || null)), "ghost");
   sb.delRev = button("Delete revision", () => act(deleteRevision), "danger");
   sb.delSess = button("Delete session", () => act(deleteWholeSession), "danger");
+  sb.exList = el("select"); sb.exList.setAttribute("aria-label", "Examples");
+  sb.exList.addEventListener("change", paintSession);
+  sb.exOpen = button("Open example", () => act(() => openExample(sb.exList.value)), "ghost");
+  sb.exDesc = el("p", "hint");
   sb.files = el("p", "hint");
   const attachIn = fileInput(".csv,.txt,text/csv", attachFile);
   const importIn = fileInput(".json,application/json", importFile);
   sb.attach = button("Attach input file…", () => attachIn.click(), "ghost");
   sb.export = button("Export…", () => act(exportSession), "ghost");
   sb.import = button("Import…", () => importIn.click(), "ghost");
-  sb.fromDeck = button("New session from input_deck.yaml", () => act(importDeck), "ghost");
   sb.msg = el("p", "status-line"); sb.msg.setAttribute("role", "status");
   panel.append(sb.state, sb.msg,
     el("div", "group-title", "Save"), row(sb.name, sb.note), row(sb.save, sb.saveNew),
     el("div", "group-title", "Open a saved session"), row(sb.list, sb.rev), row(sb.open, sb.delRev, sb.delSess),
+    el("div", "group-title", "Open an example"), row(sb.exList, sb.exOpen), sb.exDesc,
+    el("p", "hint", "Examples are complete, realistic inputs that ship with the program. One opens read-only: change anything you like, then “Save as new session” keeps your copy (with the example's input files); the example itself never changes."),
     el("div", "group-title", "Input files & backup"), sb.files,
     el("p", "hint", "The file-name fields (past reassessments and monthly temperatures, both in section 6) name a file; a session stores those files with each revision. To use a new file, attach it here and type its name in the field. Export saves the open revision (inputs + files) as one JSON file; Import opens such a file as a new session."),
-    row(sb.attach, sb.export, sb.import, sb.fromDeck));
+    row(sb.attach, sb.export, sb.import));
   host.append(panel);
 }
 
 export function paintSession() {
   paintAppBar();
   if (!sb.state) return;
-  const s = srv.session;
+  const s = srv.session, x = srv.example;
   sb.state.textContent = "";
-  if (!s) sb.state.append("These inputs aren't a saved session yet (they start as input_deck.yaml's values). Name them and save, or open a saved session.");
+  if (x && !s) sb.state.append("Open: ", el("b", null, x.name), " (read-only: “Save as new session” keeps your copy).");
+  else if (!s) sb.state.append("These inputs aren't a saved session yet: they start as the default inputs (generic placeholders to fill in). Fill them in and save, or open a saved session or an example.");
   else sb.state.append("Open: ", el("b", null, s.name), " · ", el("code", null, s.session_id), " · revision " + s.revision + " · saved " + fmtTime(s.saved) + (s.note ? " · “" + s.note + "”" : ""));
   if (srv.dirty) sb.state.append(" ", el("span", "pill warn", "unsaved changes"));
   sb.save.disabled = !s;
@@ -108,11 +120,16 @@ export function paintSession() {
   sb.delRev.disabled = !picked || !sb.rev.value;
   const pend = Object.keys(srv.pendingFiles);
   sb.files.textContent = (s ? "Input files in this revision: " + (s.files.length ? s.files.join(", ") : "none")
-    : "Input files: taken from workspace/inputs/files when first saved") + (pend.length ? " · attached, saved with the next save: " + pend.join(", ") : "");
+    : x ? "Input files of this example: " + (x.files.length ? x.files.join(", ") : "none") + " (copied into a new session when you save)"
+    : "Input files: attach them here (or put them in workspace/inputs/files)") + (pend.length ? " · attached, saved with the next save: " + pend.join(", ") : "");
+  sb.exOpen.disabled = !sb.exList.value;
+  const picked_ex = srv.examples.find((e) => e.example_id === sb.exList.value);
+  sb.exDesc.textContent = picked_ex ? picked_ex.description : "";
 }
 
 export function setUrl() {
-  const q = srv.session ? "?session=" + enc(srv.session.session_id) + "&revision=" + srv.session.revision : "";
+  const q = srv.session ? "?session=" + enc(srv.session.session_id) + "&revision=" + srv.session.revision
+    : srv.example ? "?example=" + enc(srv.example.example_id) : "";
   history.replaceState(null, "", location.pathname + q + location.hash);
 }
 
@@ -155,7 +172,7 @@ export async function openSession(id, revision, force) {
   const s = await api("GET", "/sessions/" + enc(id) + (revision ? "?revision=" + revision : ""));
   applyInputs(s.inputs);
   delete s.inputs;
-  srv.session = s; srv.dirty = false; srv.pendingFiles = {}; srv.checked = false;
+  srv.session = s; srv.example = null; srv.dirty = false; srv.pendingFiles = {}; srv.checked = false;
   sb.name.value = s.name; sb.note.value = "";
   sb.list.value = id;
   setUrl();
@@ -170,11 +187,12 @@ export async function save(asNew) {
   const body = { name, inputs: deck, note: sb.note.value.trim() || null };
   if (!asNew && s0) body.session_id = s0.session_id;
   if (s0) { body.files_from_session = s0.session_id; body.files_from_revision = s0.revision; }
+  else if (srv.example) body.files_from_example = srv.example.example_id;
   if (Object.keys(srv.pendingFiles).length) body.files = srv.pendingFiles;
   const r = await api("POST", "/sessions", body);
   const s = await api("GET", "/sessions/" + enc(r.session_id) + "?revision=" + r.revision);
   delete s.inputs;
-  srv.session = s; srv.dirty = false; srv.pendingFiles = {};
+  srv.session = s; srv.example = null; srv.dirty = false; srv.pendingFiles = {};
   sb.name.value = s.name; sb.note.value = "";
   sb.list.value = "";
   setUrl();
@@ -221,9 +239,31 @@ export async function importFile(f) {
   await openSession(r.session_id, r.revision);
 }
 
-export async function importDeck() {
-  const r = await api("POST", "/sessions/import-deck");
-  await openSession(r.session_id, r.revision);
+export async function loadExampleList() {
+  srv.examples = (await api("GET", "/examples")).examples;
+  const keep = sb.exList.value || (srv.example && srv.example.example_id);
+  sb.exList.textContent = "";
+  if (!srv.examples.length) sb.exList.append(new Option("no examples", ""));
+  srv.examples.forEach((x) => sb.exList.append(new Option(x.name, x.example_id)));
+  if (keep && srv.examples.some((x) => x.example_id === keep)) sb.exList.value = keep;
+  paintSession();
+  paintPresets();
+}
+
+// Opens a shipped example as read-only inputs (nothing is saved until "Save as new session").
+export async function openExample(id, force) {
+  if (!id) return;
+  if (srv.dirty && !force && !confirm("Open this example? Unsaved changes to the current inputs will be lost.")) return;
+  const x = await api("GET", "/examples/" + enc(id));
+  applyInputs(x.inputs);
+  srv.session = null; srv.example = { example_id: x.example_id, name: x.name, files: x.files };
+  srv.dirty = false; srv.pendingFiles = {}; srv.checked = false;
+  sb.name.value = x.name.replace(/^Example:\s*/i, "") + " (my copy)"; sb.note.value = "";
+  sb.list.value = ""; sb.exList.value = id;
+  setUrl();
+  await pickSession();
+  validateNow();
+  say(sb.msg, "Opened " + x.name + " (read-only).");
 }
 
 export async function attachFile(f) {

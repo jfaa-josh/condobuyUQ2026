@@ -22,7 +22,7 @@ export function section07() {
         { path: "rental_operations.occupancy_adr_correlation", label: "Occupancy–ADR correlation", kind: "constant", type: "number", min: -1, max: 1, step: 0.05, hint: "How a year's occupancy surprise moves with its ADR surprise (e.g. a big snow year raises both). 0 = independent." }
       ]},
       { title: "Sources · every piece of rental data you have", fields: [
-        { path: "rental_operations.sources", label: "Sources", kind: "constant", type: "custom", render: renderSources, wide: true, hint: "Occupancy = nights rented ÷ nights available to rent (nights minus the owner's own). ADR = gross ÷ nights rented. Enter each year of history once, monthly if you have it. Convert ranges to one value yourself." }
+        { path: "rental_operations.sources", label: "Sources", kind: "constant", type: "custom", render: renderSources, wide: true, hint: "Occupancy = nights rented ÷ nights available to rent (nights minus the owner's own). ADR = gross ÷ nights rented, before lodging tax and fees (a month with no bookings has no ADR). Enter each year of history once, monthly if you have it. Convert ranges to one value yourself." }
       ]}
     ],
     preview: previewRental

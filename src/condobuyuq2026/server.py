@@ -3,18 +3,24 @@
 at /docs.
 
   GET    /api/health
-  GET    /api/deck-defaults                       input_deck.yaml as session inputs (the GUI's starting values)
+  GET    /api/defaults                            the default inputs (presets.py: generic placeholders; the GUI's start)
+  PUT    /api/defaults              {inputs, confirm: "default"}  replaces the default inputs file (Developer page)
+  GET    /api/examples                            the shipped examples (presets.py)
+  GET    /api/examples/{id}                       one example: name, description, notes, inputs, input file names
+  POST   /api/examples              {example_id, name, description, inputs, files?, files_from_*?}
+                                                  saves the inputs as a NEW example (refuses an existing id)
+  PUT    /api/examples/{id}         {confirm: id, inputs, name?, description?, files?, files_from_*?}
+                                                  overwrites an existing example (Developer page)
   POST   /api/validate              {inputs}      every validation error a run would raise, with its field path
   GET    /api/sessions                            saved sessions (latest revision of each)
-  POST   /api/sessions              {name, inputs, session_id?, note?, files?, files_from_session?, files_from_revision?}
+  POST   /api/sessions              {name, inputs, session_id?, note?, files?, files_from_*?}
                                                   saves a NEW session, or a new REVISION of session_id; input files
-                                                  (base64) default to files_from's (else session_id's latest), then
-                                                  the workspace's
+                                                  not given (base64) come from files_from_session/_revision (else
+                                                  session_id's latest) or files_from_example, then the workspace
   GET    /api/sessions/{id}?revision=             one revision: inputs + input file names + the session's revisions
   DELETE /api/sessions/{id}?revision=             one revision, or the whole session
   GET    /api/sessions/{id}/export?revision=      a self-contained JSON document (backup / hand-off)
   POST   /api/sessions/import       {document}    an exported document, saved as a new session
-  POST   /api/sessions/import-deck                input_deck.yaml (+ its input files) as a new session
   POST   /api/runs                  {session_id, revision?}       starts a run (background job); 422 + every
                                                   problem (pipeline.run.preflight) if it can't run
   GET    /api/runs                                every run in the database
@@ -51,25 +57,28 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from condobuyuq2026.context import RunContext
-from condobuyuq2026.input_deck import DECK_PATH
 from condobuyuq2026.jurisdictions import jurisdiction_data_tree
 from condobuyuq2026.paths import REPO_ROOT
 from condobuyuq2026.pipeline.run import execute_run, preflight, rerun_stage
 from condobuyuq2026.pipeline.stages import BUILD_STAGES, case_stages, ordered
+from condobuyuq2026.presets import (
+    list_examples,
+    load_default_inputs,
+    load_example,
+    save_default_inputs,
+    save_example,
+)
 from condobuyuq2026.plotting.registry import PLOT_TYPES, render_plot
 from condobuyuq2026.serialization import encode
 from condobuyuq2026.sessions import (
     delete_session,
     export_session,
-    from_deck,
-    import_deck_file,
     import_session,
     input_file_names,
     list_revisions,
@@ -101,16 +110,43 @@ def _json(data: Any) -> Response:
 
 
 @contextlib.contextmanager
-def _store():
-    store = Store(WORKSPACE)
+def _errors():
+    """KeyError -> 404, ValueError -> 422 (the message as the detail)."""
     try:
-        yield store
+        yield
     except KeyError as error:
         raise HTTPException(404, str(error).strip("'\"")) from error
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+
+
+@contextlib.contextmanager
+def _store():
+    store = Store(WORKSPACE)
+    try:
+        with _errors():
+            yield store
     finally:
         store.close()
+
+
+def _input_files(store: Store, inputs: dict[str, Any], given: dict[str, str] | None, files_from_session: str | None,
+                 files_from_revision: int | None, files_from_example: str | None,
+                 session_id: str | None = None) -> dict[str, bytes]:
+    """The input files a save needs: those given (base64), then the revision or example the inputs came from
+    (files_from_session/_revision, else session_id's latest; or files_from_example), then the workspace's
+    inputs/files folder for any still missing."""
+    files = {name: base64.b64decode(content) for name, content in (given or {}).items()}
+    source = files_from_session or session_id
+    if source is not None:
+        revision = files_from_revision if files_from_session else None
+        files = {**load_session(store, source, revision)["files"], **files}
+    if files_from_example:
+        files = {**load_example(files_from_example)["files"], **files}
+    for name in input_file_names(inputs):
+        if name not in files and (WORKSPACE.input_files_dir / name).exists():
+            files[name] = (WORKSPACE.input_files_dir / name).read_bytes()
+    return files
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -177,6 +213,19 @@ class SaveSessionBody(BaseModel):
     files: dict[str, str] | None = None  # {filename: base64}
     files_from_session: str | None = None  # take the input files not in `files` from this saved revision
     files_from_revision: int | None = None  # (default: session_id's latest revision)
+    files_from_example: str | None = None  # ... or from this shipped example
+
+
+class ExampleBody(BaseModel):
+    example_id: str | None = None
+    name: str | None = None
+    description: str | None = None
+    inputs: dict[str, Any]
+    confirm: str | None = None  # updates only: must equal the example's id (or "default" for the defaults)
+    files: dict[str, str] | None = None
+    files_from_session: str | None = None
+    files_from_revision: int | None = None
+    files_from_example: str | None = None
 
 
 class ImportBody(BaseModel):
@@ -205,10 +254,54 @@ def health() -> Response:
     return _json({"status": "ok", "workspace": WORKSPACE.root.as_posix()})
 
 
-@app.get("/api/deck-defaults")
-def deck_defaults() -> Response:
-    with DECK_PATH.open("r", encoding="utf-8") as handle:
-        return _json({"inputs": from_deck(yaml.safe_load(handle))})
+@app.get("/api/defaults")
+def defaults_get() -> Response:
+    with _errors():
+        return _json({"inputs": load_default_inputs()})
+
+
+@app.put("/api/defaults")
+def defaults_put(body: ExampleBody) -> Response:
+    if body.confirm != "default":
+        raise HTTPException(422, 'to replace the default inputs, confirm with "default"')
+    with _errors():
+        save_default_inputs(body.inputs)
+        return _json({"updated": "defaults"})
+
+
+@app.get("/api/examples")
+def examples_list() -> Response:
+    with _errors():
+        return _json({"examples": list_examples()})
+
+
+@app.get("/api/examples/{example_id}")
+def examples_get(example_id: str) -> Response:
+    with _errors():
+        example = load_example(example_id)
+        return _json({**{k: v for k, v in example.items() if k not in ("files", "path")},
+                      "files": sorted(example["files"])})
+
+
+@app.post("/api/examples")
+def examples_create(body: ExampleBody) -> Response:
+    with _store() as store:
+        files = _input_files(store, body.inputs, body.files, body.files_from_session, body.files_from_revision,
+                             body.files_from_example)
+        return _json(save_example(body.example_id or "", body.name or "", body.description or "", body.inputs, files))
+
+
+@app.put("/api/examples/{example_id}")
+def examples_update(example_id: str, body: ExampleBody) -> Response:
+    if body.confirm != example_id:
+        raise HTTPException(422, f"to overwrite example {example_id!r}, confirm with its id")
+    with _store() as store:
+        current = load_example(example_id)
+        files = _input_files(store, body.inputs, body.files, body.files_from_session, body.files_from_revision,
+                             body.files_from_example or example_id)
+        return _json(save_example(example_id, body.name or current["name"],
+                                  current["description"] if body.description is None else body.description,
+                                  body.inputs, files, overwrite=True))
 
 
 @app.post("/api/validate")
@@ -225,15 +318,8 @@ def sessions_list() -> Response:
 @app.post("/api/sessions")
 def sessions_save(body: SaveSessionBody) -> Response:
     with _store() as store:
-        files = {name: base64.b64decode(content) for name, content in (body.files or {}).items()}
-        source = body.files_from_session or body.session_id
-        if source is not None:  # inherit unchanged input files from the revision the inputs came from
-            revision = body.files_from_revision if body.files_from_session else None
-            previous = load_session(store, source, revision)["files"]
-            files = {**previous, **files}
-        for name in input_file_names(body.inputs):
-            if name not in files and (WORKSPACE.input_files_dir / name).exists():
-                files[name] = (WORKSPACE.input_files_dir / name).read_bytes()
+        files = _input_files(store, body.inputs, body.files, body.files_from_session, body.files_from_revision,
+                             body.files_from_example, body.session_id)
         return _json(save_session(store, body.name, body.inputs, files, body.session_id, body.note))
 
 
@@ -264,12 +350,6 @@ def sessions_export(session_id: str, revision: int | None = None) -> Response:
 def sessions_import(body: ImportBody) -> Response:
     with _store() as store:
         return _json(import_session(store, body.document, body.name))
-
-
-@app.post("/api/sessions/import-deck")
-def sessions_import_deck() -> Response:
-    with _store() as store:
-        return _json(import_deck_file(store, WORKSPACE, name="Default (from input_deck.yaml)"))
 
 
 @app.post("/api/runs")

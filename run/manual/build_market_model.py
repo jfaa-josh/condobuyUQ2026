@@ -13,7 +13,7 @@ models.ou.project_monthly_rate for why these are different shapes).
 NOTE ON THE TICKER: ^GSPC is the S&P 500 PRICE index -- it excludes dividends. A real invested
 portfolio (what forecast_models.market represents) normally reinvests dividends too (historically
 ~1.5-2%/yr). Kept as ^GSPC deliberately (longer history than the total-return "^SP500TR" on Yahoo):
-dividends are added separately, in the rent branch's portfolio (input_deck.yaml capital_markets.dividends).
+dividends are added separately, in the rent branch's portfolio (the inputs' capital_markets.dividends).
 
 Run with: uv run python run/manual/build_market_model.py
 
@@ -21,7 +21,9 @@ NOTE: this makes a real call against Yahoo Finance via yfinance. No API key, but
 loop/hammer it needlessly.
 """
 
-from condobuyuq2026.input_deck import get_build_horizon_months, get_outer_band, get_report_quantiles, load_deck
+from condobuyuq2026.input_deck import get_outer_band, get_report_quantiles
+from condobuyuq2026.presets import load_default_inputs
+from condobuyuq2026.sessions import to_deck
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_raw_csv, save_raw_csv, to_monthly_series
@@ -40,8 +42,8 @@ START_DATE = "1984-01-01"          # one year before the intended 1985 fit windo
                                     # see models.ou.fit_annual_ou)
 MODEL_NAME = "yfinance_spx_1984_1_2026_9"   # saved to <workspace>/data/raw/<MODEL_NAME>.csv and <workspace>/models/<MODEL_NAME>/
 WORKSPACE = Workspace.default()   # $CONDOBUY_WORKSPACE or <repo>/workspace (see workspace.py)
-DECK = load_deck()                  # input_deck.yaml: only run settings are read here
-PROJECTION_HORIZON_MONTHS = get_build_horizon_months(DECK)  # the sweep's longest scenario.horizon_years (run section)
+DECK = to_deck(load_default_inputs())  # the default inputs: only the run settings (section 13) are read here
+PROJECTION_HORIZON_MONTHS = 120   # the sanity plots project 10 years (runs project their own horizons)
 OUTER_CI = get_outer_band(DECK)       # run.outer_band: the wide reference band every plot shows (dashed),
                                     # regardless of report_quantiles -- see plotting.forecast_plots
 # =============================================================================

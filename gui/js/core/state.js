@@ -1,5 +1,5 @@
-// The inputs being edited: ONE object in the session format (sessions.py: input_deck.yaml's shape with the deck
-// file's wrappers dropped; a sweep is a plain list). Editors mutate it in place and then call changed(); opening a
+// The inputs being edited: ONE object in the session format (sessions.py: the deck shape with its
+// {kind, value} wrappers dropped; a sweep is a plain list). Editors mutate it in place and then call changed(); opening a
 // session swaps its contents (replaceDeck) and the input pages are rebuilt (pages/inputs.js).
 
 

@@ -1,0 +1,295 @@
+# An example set of inputs (condobuyuq2026.presets), opened from the GUI's Sessions page (read-only: saving makes a
+# new session). Tracked in git with its input files (files/). Change it on the GUI's Developer page or by hand.
+# What each field means: README.md, section 5 ("Input reference"). `notes`: where this example's values came from.
+
+name: 'Example: condo in Summit County, CO'
+description: >-
+  A one-bedroom ski condo in Keystone (Summit County), Colorado, run as a short-term rental by a property
+  manager, compared with renting nearby and investing; Florida residency. Real owner-statement, assessor
+  and climate data; other values are illustrative.
+format_version: 1
+notes:
+  - >-
+    Most values are illustrative examples or placeholders, not elicited data: purchase prices, closing
+    costs, mortgage rates, HOA dues, insurance and maintenance guesses, special-assessment sizes and rate,
+    utility settings, lodging and lease costs, household tax facts (AGI 450,000, other SALT 6,000, average
+    stay 4 nights), capital-market settings, selling costs and the derived-latent weights. Real data:
+    the 2025 owner statement, the vail_properties fees, the assessor history and the temperature normals
+    (below).
+  - >-
+    rental_operations.sources[0] '2025 owner statement (Vail Properties)': REAL data, the seller's 2025
+    year-to-date owner statement, whose 'year 2025' runs Dec 2024 through Nov 2025. Year total: $20,206.89
+    gross, 86 nights rented, 33 owner nights, 332 available -> occupancy 0.259, ADR $234.97. Monthly occupancy
+    = nights rented / (days in month - owner nights); ADR = the statement's 'Avg Rent Rate' (gross / nights
+    rented). Nights rented / available, jan..dec: 8/31, 18/28, 7/(31-5), 0/30, 0/(31-4), 7/(30-1), 9/(31-7),
+    8/(31-6), 7/30, 7/(31-1), 4/(30-9), 11/31 (December 2024); April and May had no bookings (shoulder
+    season).
+  - >-
+    rental_operations.sources[1] 'Property manager projection (EXAMPLE)' and [2] 'Regional 1b/1ba estimate
+    (EXAMPLE)': PLACEHOLDER values, not real data (the projection is assumed to come from company_b).
+    Replace with a property-specific monthly projection and a regional manager's annual figures (convert
+    ranges to one value each).
+  - >-
+    rental_operations.managers: vail_properties' channel_commission_fraction 0.048 is the 2025 owner statement's
+    'Comms-Fees' (~4.8% of gross) and its mgmt_fee_fraction 0.50 its 50/50 owner split; company_b is an
+    example full-service manager's quote whose fee covers channel commissions.
+  - >-
+    carrying_costs.property_tax.market_value: validation_data_source holds the county assessor's actual
+    past reassessment of this unit, the 2023-2024 cycle (effective 2023, averaging window 2021-01..2022-06):
+    $523,800, hand-collected. initial_price 555,400 is the assessed value at closing (example closing
+    October 2026, first_reassessment_year 1 = January 2027). mill_levy local 0.038219 and school 0.015343
+    are example levies.
+  - >-
+    carrying_costs.utilities: seasonal_data_source is Keystone, CO's monthly averages of the average daily
+    high and low from Weather Spark climate normals (https://weatherspark.com/y/3543/), fetched 2026-09-29,
+    a one-time manual pull. The previous owner's 2025 bills ($119/month) and the component weights, heating
+    share (0.55, an engineering estimate for a resistance-heated condo at ~9,000 ft), setpoints and daily
+    temperature spread are examples.
+  - >-
+    financing.mortgage_rate.investment: 0.5-1 point over second_home is typical for an STR run by a property
+    manager. acquisition.purchase_closing_costs.percent_of_price is 0.0 here; about 1.5% is a typical
+    value.
+  - >-
+    personal_use.plans: ski_and_summer = a ski week (jan), 3 June nights, a summer week (jul) and holidays
+    (dec); two_weeks = 14 nights, right at the IRC 280A line (rental class). scenario.family_loan_repaid_at_sale
+    is [true]; [true, false] runs both.
+  - >-
+    exit.selling_costs: fixed_fees 1,500 = sell-side title/escrow; percent_of_price 0.06 = commission
+    plus remaining closing costs (examples). capital_markets.dividends.yield 0.013 reflects the S&P 500's
+    recent ~1.2-1.5%.
+inputs:
+  scenario:
+    reference: rent
+    alternatives: [buy]
+    horizon_years: [1, 5, 10]
+    residency_state: [FL]
+    property_state: CO
+    purchase_price: [375000, 400000]
+    family_loan_repaid_at_sale: [true]
+    rental_manager: [vail_properties, company_b]
+    personal_use_plan: [ski_and_summer, two_weeks]
+    closing_month: 10
+    closing_year: 2026
+  forecast_models:
+    general: bls_cpi_all_nsa_1984_1_2026_8
+    home_price: fred_denver_homes_1987_1_2026_8
+    market: yfinance_spx_1984_1_2026_9
+  derived_latents:
+    construction_cost: {market: 0.0, home_price: 0.6, general: 0.4}
+    insurance: {market: 0.0, home_price: 0.9, general: 0.1}
+    maintenance: {market: 0.0, home_price: 0.5, general: 0.5}
+    adr: {market: 0.2, home_price: 0.5, general: 0.3}
+    utilities: {market: 0.3, home_price: 0.0, general: 0.7}
+  acquisition:
+    purchase_closing_costs: {fixed_fees: 2500, percent_of_price: 0.0}
+    percent_improved: 100
+    personal_cash_at_closing: 200000
+    family_loan: 100000
+    initial_furnishing: 0
+  financing:
+    mortgage_rate: {primary_residence: 0.0625, second_home: 0.065, investment: 0.0725}
+    non_warrantable_premium: 0.0
+    loan_term_years: 30
+  carrying_costs:
+    property_tax:
+      market_value:
+        initial_price: 555400
+        reassessment_frequency_years: 2
+        first_reassessment_year: 1
+        latent: home_price
+        validation_data_source: example_condo_market_value_history.csv
+      mill_levy: {local: 0.038219, school: 0.015343}
+    hoa_dues_annual:
+      initial_annual_dues: 8700
+      initial_annual_association_dues: 325
+      growth: {latent: construction_cost}
+    special_assessment:
+      annual_rate: 0.05
+      size_scenarios:
+        - {label: minor, amount_today_usd: 5000, probability: 0.7}
+        - {label: major, amount_today_usd: 20000, probability: 0.3}
+      growth: {latent: construction_cost}
+      timing: uniform
+      k_max: 3
+    insurance_annual:
+      initial_guess_premium: 1200
+      growth: {latent: insurance}
+    utilities:
+      bills:
+        - label: previous owner's bills
+          include: true
+          kind: history
+          year: 2025
+          average_monthly_cost: 119
+      calibration_occupied_days_by_month: history
+      components:
+        electric: {weight: 0.8, occupancy_fraction: 0.6}
+        gas: {weight: 0.0, occupancy_fraction: 0.0}
+        water: {weight: 0.1, occupancy_fraction: 1.0}
+        sewer: {weight: 0.1, occupancy_fraction: 0.5}
+        trash: {weight: 0.0, occupancy_fraction: 0.0}
+        internet: {weight: 0.0, occupancy_fraction: 0.0}
+      heating_type: 1
+      heating_share: 0.55
+      occupied_setpoint_f: 68
+      vacant_setpoint_f: 50
+      daily_temperature_std_f: 7
+      additional_flat_monthly: []
+      seasonal_data_source: keystone_co_monthly_temperature_averages.csv
+      growth: {latent: utilities}
+    maintenance_annual:
+      initial_guess_mean: 2000
+      growth: {latent: maintenance}
+  rental_operations:
+    managers:
+      - name: vail_properties
+        managed_by: company
+        channel_commission_fraction: 0.048
+        mgmt_fee_fraction: 0.5
+      - name: company_b
+        managed_by: company
+        channel_commission_fraction: 0.0
+        mgmt_fee_fraction: 0.25
+    sources:
+      - label: 2025 owner statement (Vail Properties)
+        include: true
+        kind: history
+        year: 2025
+        resolution: monthly
+        manager: vail_properties
+        months:
+          jan: {occupancy: 0.258, adr: 359.53}
+          feb: {occupancy: 0.643, adr: 269.22}
+          mar: {occupancy: 0.269, adr: 280.57}
+          apr: {occupancy: 0.0, adr: null}
+          may: {occupancy: 0.0, adr: null}
+          jun: {occupancy: 0.241, adr: 179.7}
+          jul: {occupancy: 0.375, adr: 211.95}
+          aug: {occupancy: 0.32, adr: 169.32}
+          sep: {occupancy: 0.233, adr: 173.43}
+          oct: {occupancy: 0.233, adr: 166.36}
+          nov: {occupancy: 0.19, adr: 176.5}
+          dec: {occupancy: 0.355, adr: 265.1}
+        owner_nights_by_month:
+          jan: 0
+          feb: 0
+          mar: 5
+          apr: 0
+          may: 4
+          jun: 1
+          jul: 7
+          aug: 6
+          sep: 0
+          oct: 1
+          nov: 9
+          dec: 0
+      - label: Property manager projection (EXAMPLE)
+        include: true
+        kind: estimate
+        year: 2026
+        resolution: monthly
+        manager: company_b
+        months:
+          jan: {occupancy: 0.45, adr: 340}
+          feb: {occupancy: 0.55, adr: 330}
+          mar: {occupancy: 0.5, adr: 310}
+          apr: {occupancy: 0.12, adr: 170}
+          may: {occupancy: 0.08, adr: 160}
+          jun: {occupancy: 0.3, adr: 190}
+          jul: {occupancy: 0.45, adr: 220}
+          aug: {occupancy: 0.4, adr: 200}
+          sep: {occupancy: 0.3, adr: 180}
+          oct: {occupancy: 0.2, adr: 165}
+          nov: {occupancy: 0.2, adr: 175}
+          dec: {occupancy: 0.45, adr: 300}
+      - label: Regional 1b/1ba estimate (EXAMPLE)
+        include: true
+        kind: estimate
+        year: 2026
+        resolution: annual
+        occupancy: 0.35
+        adr: 230
+    occupancy_adr_correlation: 0.0
+    adr_growth_latent: adr
+  personal_use:
+    plans:
+      - name: ski_and_summer
+        personal_use_days_by_month:
+          jan: 7
+          feb: 0
+          mar: 0
+          apr: 0
+          may: 0
+          jun: 3
+          jul: 7
+          aug: 0
+          sep: 0
+          oct: 0
+          nov: 0
+          dec: 7
+      - name: two_weeks
+        personal_use_days_by_month:
+          jan: 7
+          feb: 0
+          mar: 0
+          apr: 0
+          may: 0
+          jun: 0
+          jul: 7
+          aug: 0
+          sep: 0
+          oct: 0
+          nov: 0
+          dec: 0
+    alternate_lodging_cost_by_month:
+      jan: 3200
+      feb: 3200
+      mar: 2800
+      apr: 1600
+      may: 1300
+      jun: 1800
+      jul: 2100
+      aug: 2000
+      sep: 1600
+      oct: 1300
+      nov: 1700
+      dec: 3200
+    alternate_lodging_growth_latent: adr
+  taxes:
+    jurisdiction: {state: CO, county: summit, municipality: keystone}
+    filing_status: mfj
+    household_agi: 450000
+    other_itemized_deductions: 0
+    other_salt_paid: 6000
+    average_guest_stay_nights: 4
+    owner_materially_participates: false
+  rent_reference:
+    lease_cost_by_month:
+      jan: 2200
+      feb: 2200
+      mar: 2000
+      apr: 1200
+      may: 1000
+      jun: 1400
+      jul: 1600
+      aug: 1500
+      sep: 1200
+      oct: 1000
+      nov: 1300
+      dec: 2200
+    lease_growth_latent: adr
+  capital_markets:
+    initial_investment: null
+    allocation: {market: 0.8, cash: 0.2}
+    cash_yield: 0.04
+    dividends: {paying_fraction: 1.0, yield: 0.013}
+  exit:
+    selling_costs: {fixed_fees: 1500, percent_of_price: 0.06}
+  run:
+    report_quantiles: [0.1, 0.5, 0.9]
+    outer_band: {lo: 0.01, hi: 0.99}
+    solver:
+      exit_price_integration_points: 40
+      delta_w_moment_grouping_months: 12
+      cornish_fisher: {z_range: 6.0, grid_points: 4801, check_z: 3.5}
+    warning_thresholds: {special_assessment_tail: 0.01, forecast_band_coverage: 0.1}

@@ -2,7 +2,7 @@
 
 The tax LAW the model uses, one sourced data file per jurisdiction layer. Tracked in git and meant to
 be updated periodically (bump each file's `as_of` when you do). Household facts never go here; they
-belong in `input_deck.yaml`'s `taxes` section.
+are inputs (the `taxes` section; see the main README, section 5.9).
 
 ## Layout
 
@@ -13,7 +13,7 @@ federal.yaml                              always on
 <STATE>/<county>/<municipality>/municipality.yaml   e.g. CO/summit/keystone/municipality.yaml
 ```
 
-`input_deck.yaml` picks the layers for the PROPERTY:
+The inputs' `taxes.jurisdiction` picks the layers for the PROPERTY:
 
 ```yaml
 taxes:

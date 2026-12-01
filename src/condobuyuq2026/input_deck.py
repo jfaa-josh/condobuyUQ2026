@@ -1,7 +1,9 @@
-"""The deck: loading input_deck.yaml and VALIDATING every input -- the single source of truth for what a valid
-set of inputs is (a run, the GUI's server check and saved sessions all use it).
+"""VALIDATING every input -- the single source of truth for what a valid set of inputs is (a run's preflight and the
+GUI's server check both use it). Field-by-field documentation: README.md, section 5 ("Input reference").
 
-THE DECK SHAPE. Sections mirror input_deck.yaml (scenario, forecast_models, derived_latents, acquisition, ...).
+THE DECK SHAPE. The inputs as the validators and the stages read them (sections scenario, forecast_models,
+derived_latents, acquisition, ...; sessions.to_deck builds it from the session format the GUI, saved sessions and
+the shipped defaults/examples use; a run stores it as its inputs snapshot).
 A scalar input is a WRAPPED leaf, `{kind: constant, value: ...}` or, for the scenario sweeps, `{kind: sweep,
 values: [...]}`; compound inputs (market_value, hoa_dues_annual, insurance_annual, maintenance_annual,
 special_assessment, utilities) carry a block-level `kind` naming their shape, checked by `_expect_kind`. Saved
@@ -24,24 +26,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any, cast
 
-import yaml
 
 from condobuyuq2026.jurisdictions import available_jurisdictions, property_tax_states
-from condobuyuq2026.paths import REPO_ROOT
 
-DECK_PATH = REPO_ROOT / "input_deck.yaml"
 DERIVED_LATENT_COMPONENTS = ("market", "home_price", "general")
 SCENARIO_ALTERNATIVES = ("buy",)
 SCENARIO_REFERENCES = ("rent",)
-
-
-def load_deck(path: Path = DECK_PATH) -> dict[str, Any]:
-    """Loads a deck file (input_deck.yaml by default) as a plain nested dict; validate it with validate_deck."""
-    with Path(path).open("r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
 
 
 def _constant(entry: dict[str, Any]) -> Any:

@@ -3,7 +3,7 @@
 Pulls monthly CPI-U (all items, U.S. city average, not seasonally adjusted) from the BLS Public Data
 API, saves it to workspace/data/raw/, then fits a continuous-time OU (mean-reverting) model to CPI's
 annual log growth rate and saves it to workspace/models/<MODEL_NAME>/fit.json for reuse (see
-condobuyuq2026.models.ou.fit_annual_ou for the fitting method; input_deck.yaml's forecast_models.general
+condobuyuq2026.models.ou.fit_annual_ou for the fitting method; the inputs' forecast_models.general
 names the result by MODEL_NAME). Also stores the data for two sanity-check plots in the run database (a
 "model_build" run; draw them on the GUI's Results page): the projected price-level term structure (needs
 a starting price, p0) and the projected monthly growth-rate path (doesn't -- see
@@ -18,7 +18,9 @@ as part of routine testing.
 
 from datetime import datetime
 
-from condobuyuq2026.input_deck import get_build_horizon_months, get_outer_band, get_report_quantiles, load_deck
+from condobuyuq2026.input_deck import get_outer_band, get_report_quantiles
+from condobuyuq2026.presets import load_default_inputs
+from condobuyuq2026.sessions import to_deck
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_raw_csv, save_raw_csv, to_monthly_series
@@ -37,8 +39,8 @@ START_YEAR = 1984                  # one year before the intended 1985 fit windo
 END_YEAR = datetime.now().year
 MODEL_NAME = "bls_cpi_all_nsa_1984_1_2026_8"   # saved to <workspace>/data/raw/<MODEL_NAME>.csv and <workspace>/models/<MODEL_NAME>/
 WORKSPACE = Workspace.default()   # $CONDOBUY_WORKSPACE or <repo>/workspace (see workspace.py)
-DECK = load_deck()                  # input_deck.yaml: only run settings are read here
-PROJECTION_HORIZON_MONTHS = get_build_horizon_months(DECK)  # the sweep's longest scenario.horizon_years (run section)
+DECK = to_deck(load_default_inputs())  # the default inputs: only the run settings (section 13) are read here
+PROJECTION_HORIZON_MONTHS = 120   # the sanity plots project 10 years (runs project their own horizons)
 OUTER_CI = get_outer_band(DECK)       # run.outer_band: the wide reference band every plot shows (dashed),
                                     # regardless of report_quantiles -- see plotting.forecast_plots
 # =============================================================================

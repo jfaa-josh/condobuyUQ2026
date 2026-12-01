@@ -18,10 +18,10 @@ cache-and-pair strategy possible -- see that module. reference_id is a plain int
 reference option a future deck revision might add.
 
 NOT the rent branch's invested amount: total_cash_outlay is used ONLY to decide how many distinct
-reference cases are needed (see below), never as a value to invest -- input_deck.yaml's
-capital_markets.initial_investment (which imports acquisition.personal_cash_at_closing -- a
-SEPARATE input from acquisition.compute_acquisition_costs' total_cash_outlay, see both fields' own
-deck comments) is what the capital_markets stage reads (input_deck.get_capital_markets_inputs).
+reference cases are needed (see below), never as a value to invest -- the inputs'
+capital_markets.initial_investment (which points at acquisition.personal_cash_at_closing -- a SEPARATE
+input from acquisition.compute_acquisition_costs' total_cash_outlay; README.md sections 5.4 and 5.11) is what
+the capital_markets stage reads (input_deck.get_capital_markets_inputs).
 
 Buy scenarios that only differ in purchase_price but land on the same total_cash_outlay (e.g. a
 flat acquisition.personal_cash_at_closing/family_loan, as in the current example deck -- every

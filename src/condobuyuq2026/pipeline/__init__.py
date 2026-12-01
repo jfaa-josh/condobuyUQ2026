@@ -1,7 +1,7 @@
 """The run pipeline: every stage declared once (pipeline.stages), run in dependency order (pipeline.run), with run-
 level outputs (pipeline.outputs). Stages S0-S8 of the architecture plan:
 
-    S0 session        the deck (RunContext.from_deck_file; later a saved session)
+    S0 inputs         a saved session or a shipped example (RunContext.from_session / from_example)
     S1 data           API data -- data_sources / run/manual scripts, never during a run (stale check only)
     S2-S4 builds      BUILD_STAGES: founding fits copied in, forecast checks, derived latents, rental priors,
                       manager comparison, carrying-cost priors

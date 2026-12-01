@@ -1,7 +1,7 @@
 """Hierarchical tax jurisdictions: federal -> state -> county -> municipality, each layer its own data
 file under src/condobuyuq2026/jurisdictions/data/ (see that folder's README for the layout and how to add a place).
 
-input_deck.yaml's taxes.jurisdiction turns layers on: {state: CO, county: summit, municipality: keystone}
+The inputs' taxes.jurisdiction turns layers on: {state: CO, county: summit, municipality: keystone}
 loads federal.yaml + CO/state.yaml + CO/summit/county.yaml + CO/summit/keystone/municipality.yaml;
 county/municipality null leaves that layer off (e.g. Denver would be county: denver, municipality: null).
 The scenario's residency_state loads its own <STATE>/state.yaml as the RESIDENCE state (resident income

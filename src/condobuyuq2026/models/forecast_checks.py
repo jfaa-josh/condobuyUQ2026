@@ -1,6 +1,6 @@
 """Distribution checks for the three FOUNDING forecast models (general, home_price, market): does each fitted
 model's assumed distribution describe the data it was fitted from? (User request, 2026-11-28.) Rebuilt
-offline on every run (run/main.py) from the saved fit and workspace/data/raw -- no live API calls. Diagnostics only:
+offline on every run from the saved fit and workspace/data/raw -- no live API calls. Diagnostics only:
 nothing downstream reads them except the run's warnings.
 
 Two plots per model, saved as plot data in the run (owner model:<model_name>), plus the numbers

@@ -47,7 +47,7 @@ export function renderLatents(panel) {
       badge.className = "pill " + (over ? "bad" : "ok");
       badge.textContent = over ? "Σw² = " + s.toFixed(2) + " > 1" : "Σw² = " + s.toFixed(2);
       stack.setAttribute("aria-label", "Variance share: " + DRIVERS.map(([k], i) => k + " " + Math.round(sq[i] * 100) + "%").join(", ") + (over ? "" : ", idiosyncratic " + Math.round((1 - s) * 100) + "%"));
-      legend.textContent = over ? "The sum of squared weights must be ≤ 1. The deck loader rejects this." : "Idiosyncratic share " + Math.round((1 - s) * 100) + "% of variance (weight " + Math.sqrt(1 - s).toFixed(2) + ").";
+      legend.textContent = over ? "The sum of squared weights must be ≤ 1. A run rejects this." : "Idiosyncratic share " + Math.round((1 - s) * 100) + "% of variance (weight " + Math.sqrt(1 - s).toFixed(2) + ").";
     };
     DRIVERS.forEach(([k, label, c]) => {
       const row = el("div", "w");

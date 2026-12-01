@@ -1,6 +1,6 @@
 """Computes `acquisition`'s derived dollar amounts for one scenario -- purchase closing costs, the
-amount financed, and the total cash outlay -- see input_deck.yaml's acquisition section and its
-"COMPOSITE COST FORMULAS" schema-reference note.
+amount financed, and the total cash outlay -- see README.md section 5.4 (acquisition inputs) and 5.0 (two-part
+costs: fixed fees + a fraction of price).
 
 Deliberately NOT part of input_deck.py: that module's job is loading/validating/normalizing the
 deck (see its own docstring), not computing derived business quantities from it. One computation module

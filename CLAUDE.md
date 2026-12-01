@@ -13,8 +13,10 @@
   state. If it looks wrong or inconsistent with something else, say so and ask — don't silently undo it.
 
 ## Verifying changes
-- The check is a full run: `uv run python run/main.py` (offline by default, safe to run).
-- Never pass `--refresh`.
+- The check is a full run of the shipped example (offline, safe to run):
+  `uv run python -c "from condobuyuq2026.pipeline.run import run_example; run_example('summit_county_condo')"`
+  (`run/main.py` was removed 2026-12-01: the GUI's Run never used it).
+- Never pass `refresh=True` (it re-runs the live-API forecast build scripts).
 - There are no tests in this repo (the old `run/tests/` folder and pytest were removed 2026-11-22 at my request):
   don't add tests or suggest writing them unless I ask.
 

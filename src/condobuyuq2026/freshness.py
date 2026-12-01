@@ -1,20 +1,20 @@
 """Checks whether each forecast_models entry's underlying raw data is stale (behind its own
-EXPECTED reporting lag), and if so, re-runs that entry's own run/manual build script to pull fresh
-data and refit -- so run/main.py never silently works off stale market data, without hitting a
-rate-limited API (BLS) on every single run.
+EXPECTED reporting lag). Every run checks and WARNS (it never silently works off stale market data without
+saying so); execute_run(refresh=True) also re-runs a stale entry's own run/manual build script to pull fresh data
+and refit, without hitting a rate-limited API (BLS) on every single run.
 
 MOTIVATION (the user's own words, paraphrased): manual model development (choosing/checking a
 model's STRUCTURE via run/manual/build_*.py) is a deliberate, one-time act; but once a model's
-structure is settled, running run/main.py's simulation shouldn't require a manual re-fetch every
-time, nor should it silently keep using an old fit forever, nor should it hit a rate-limited API 100
-times if main.py is run 100 times in a day. This throttles itself naturally: once a given month's
+structure is settled, running the simulation shouldn't require a manual re-fetch every time, nor should
+it silently keep using an old fit forever, nor should it hit a rate-limited API 100 times if it's run 100
+times in a day. A refresh throttles itself naturally: once a given month's
 data has been pulled, every later run that same month sees it's already current and skips the live
 call entirely -- the live pull only fires again once a new calendar month has fully elapsed.
 
 Each run/manual/build_*.py script (see e.g. build_general_price_model.py) already overwrites its
 own MODEL_NAME's workspace/data/raw/<MODEL_NAME>.csv and workspace/models/<MODEL_NAME>/ IN PLACE on every run --
-MODEL_NAME itself doesn't change -- so re-running one here never requires updating
-input_deck.yaml's forecast_models.<name>.model_name afterward.
+MODEL_NAME itself doesn't change -- so re-running one here never requires updating the inputs'
+forecast_models.<name> afterward.
 
 PER-SOURCE EXPECTED LAG (see EXPECTED_LAG_MONTHS): not every source reports its own just-closed
 month promptly. BLS CPI (general) and yfinance (market) do -- checked against the last FULLY
@@ -108,7 +108,7 @@ def refresh_stale_forecast_models(ctx: RunContext, today: date | None = None) ->
     is_forecast_model_stale) and re-runs its build script (see FORECAST_MODEL_BUILD_SCRIPTS) for
     each one that is -- printing a message either way (see reporting.print_forecast_model_refresh/
     print_forecast_model_up_to_date) so it's visible whether or not a refresh happened.
-    Only reached when run/main.py is given --refresh.
+    Only reached through execute_run(refresh=True) / pipeline.run.run_example(..., refresh=True).
 
     Returns the list of forecast_models keys actually refreshed (empty if everything was already
     current).

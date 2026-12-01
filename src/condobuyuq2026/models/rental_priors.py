@@ -473,7 +473,7 @@ def build_rental_operations_prior_models(ctx: RunContext) -> dict[str, dict[str,
 
 def load_rental_priors(ctx: RunContext) -> dict[str, Any]:
     """Reads the priors models.rental_priors.build_rental_operations_prior_models saved in the run
-    (called by run/main.py before anything else needs them). Returns {"occupancy": {month: fit},
+    (the rental_priors build stage runs before anything needs them). Returns {"occupancy": {month: fit},
     "adr": {month: fit}} -- the same per-month shape fit_rental_priors returns."""
     priors = {}
     for name in ("occupancy", "adr"):

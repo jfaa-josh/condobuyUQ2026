@@ -3,7 +3,7 @@ property_tax_model) builds its own model from its data file's `property_tax` blo
 municipality layers can then adjust it (layers.JurisdictionLayer.adjust_property_tax_model), which is
 the hook for a locality whose levies behave differently. The MILL LEVIES themselves are never stored
 here or in the data files: they're property-specific (set per tax area) and come from
-input_deck.yaml's carrying_costs.property_tax.mill_levy, keyed by the model's own `components`.
+the inputs' carrying_costs.property_tax.mill_levy, keyed by the model's own `components`.
 
 Every model is MONOTONE in market value, so a band on market value (median/lo/hi) maps straight
 through to a band on tax -- see carrying_costs.compute_property_tax_schedule.

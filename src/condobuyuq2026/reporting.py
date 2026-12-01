@@ -1,6 +1,7 @@
 """Shared human-readable print formatting for backend build/compute results -- one function per
-deck-section stage, called by run/main.py (the real build/report pipeline). Keeping all printout
-formatting here, in one place, keeps it out of main.py and the backend modules.
+deck-section stage, called by the pipeline (pipeline.stages / pipeline.run). Keeping all printout formatting
+here, in one place, keeps it out of the backend modules. This is a DEVELOPER log (a GUI run captures it on the Run
+page); user-facing results live in the run database and the GUI.
 """
 
 from __future__ import annotations
@@ -405,8 +406,8 @@ def print_forecast_model_up_to_date(name: str, model_name: str) -> None:
 
 
 def print_stale_forecast_models_warning(stale: list[str]) -> None:
-    """One-line warning that these forecast_models entries are stale but were NOT refreshed (run/main.py
-    without --refresh) -- the run continues on their saved models."""
+    """One-line warning that these forecast_models entries are stale but were NOT refreshed (re-run their
+    run/manual build scripts to refresh) -- the run continues on their saved models."""
     print(
         f"WARNING: stale forecast_models not refreshed ({', '.join(stale)}) -- "
         "using saved models; pass --refresh to update"

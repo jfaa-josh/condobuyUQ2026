@@ -25,7 +25,7 @@ export function section04() {
         { path: "acquisition.initial_furnishing", label: "Initial furnishing", kind: "constant", type: "money", step: 500, hint: "One-time STR setup cost. Kept separate from total cash outlay and not depreciated." }
       ]},
       { title: "Tax basis", fields: [
-        { path: "acquisition.percent_improved", label: "% Improved", kind: "constant", type: "number", unit: "%", step: 1, max: 100, hint: "From the property/listing sheet: the building's share of the value. Only the building is depreciated (section 9). A condo sheet typically shows 100." }
+        { path: "acquisition.percent_improved", label: "% Improved", kind: "constant", type: "number", unit: "%", step: 1, max: 100, hint: "From the property/listing sheet: the building's share of the value. Only the building is depreciated (section 9). A condo sheet typically shows 100; if it gives land and improvement values instead, enter improvement ÷ (land + improvement) × 100." }
       ]}
     ],
     preview: previewAcquisition
