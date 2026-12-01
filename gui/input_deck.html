@@ -4,15 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Condo Input Deck</title>
+<link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
-/* Layout-only prototype of a GUI replacement for input_deck.yaml. Not wired to src/.
-   One narrow column: sticky section nav, then one panel per deck section (1-13 built) and a results placeholder.
-   The ΔW stage (buy vs rent) has no inputs of its own: it reads sections 1-12; its results surface here later.
-   Every section is rendered from the SECTIONS schema in the script below, and all values live in one
-   `deck` object shaped like input_deck.yaml, so a later export/import step can map 1:1. */
+/* The GUI: the inputs for a run, wired to the local API server (src/condobuyuq2026/server.py, run/serve.py).
+   One narrow column: the session bar (save / open / revisions / export / import / server check), a sticky section
+   nav, one panel per deck section (1-13), and Results (the visualization page: any plot type, any saved data).
+   The ΔW stage (buy vs rent) has no inputs of its own: it reads sections 1-12; its results show under Results.
+   Every section is rendered from the SECTIONS schema in the script below, and all values live in one `deck`
+   object in the session format (sessions.py: input_deck.yaml's shape with the wrappers dropped). Opening a
+   session swaps `deck` and rebuilds the sections. Without a server the page still works as an editor. */
 :root {
   --bg: #f3f6f5;
   --surface: #ffffff;
@@ -156,7 +159,7 @@ td.num, th.num { text-align: right; font-family: var(--f-mono); font-variant-num
 td.dim { color: var(--muted); }
 .ids { display: flex; flex-wrap: wrap; gap: 6px; }
 .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; font-family: var(--f-body); white-space: nowrap; }
-.pill.mono { font-family: var(--f-mono); font-weight: 500; }
+.pill.mono { font-family: var(--f-mono); font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 .pill.ok { background: var(--ok-bg); color: var(--ok); }
 .pill.warn { background: var(--warn-bg); color: var(--warn); }
 .pill.bad { background: var(--bad-bg); color: var(--bad); }
@@ -200,6 +203,32 @@ details.debug { font-size: 0.85rem; }
 details.debug summary { cursor: pointer; color: var(--muted); font-family: var(--f-mono); font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; }
 details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; font-family: var(--f-mono); font-size: 0.78rem; }
 
+/* server wiring: session bar, server check, run, results */
+.sess { display: grid; gap: 10px; }
+.sess > .pill { justify-self: start; }
+.sess-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sess-row > input[type="text"], .sess-row > select { flex: 1 1 200px; width: auto; }
+.status-line { font-size: 0.86rem; color: var(--muted); overflow-wrap: anywhere; }
+.status-line:empty { display: none; }
+.btn.small { padding: 5px 11px; font-size: 0.85rem; }
+.btn.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.f-err.srv { font-weight: 500; }
+.f-err.srv::before { content: "Server check: "; font-weight: 600; }
+.nav a .errc { font-family: var(--f-mono); font-size: 0.7rem; font-weight: 600; padding: 0 6px; border-radius: 999px; background: var(--bad-bg); color: var(--bad); }
+.errlist { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 0.85rem; overflow-wrap: anywhere; }
+.errlist a { color: var(--bad); }
+.warnlist li { color: var(--warn); }
+.log { max-height: 280px; overflow: auto; margin: 0; padding: 10px 12px; background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; font-family: var(--f-mono); font-size: 0.74rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+details.sub { display: grid; gap: 10px; min-width: 0; }
+#v-info, #v-frame { min-width: 0; }
+#v-info .tbl-wrap { contain: inline-size; } /* the summary table scrolls inside; its width mustn't widen the page */
+details.sub > summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+details.sub[open] > summary { margin-bottom: 10px; }
+.plot-frame { border: 1px solid var(--line); border-radius: 10px; background: #ffffff; padding: 8px; min-height: 140px; text-align: center; }
+.plot-frame .hint { color: #586964; }
+.plot-frame img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+
 @media (max-width: 480px) {
   h1 { font-size: 1.6rem; }
   .panel { padding: 14px; }
@@ -211,10 +240,12 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
 <body>
 <main class="wrap">
   <header>
-    <div class="eyebrow">condobuyUQ2026 · input deck · layout prototype</div>
+    <div class="eyebrow">condobuyUQ2026 · input deck</div>
     <h1>Buy vs. Rent Input Deck</h1>
-    <p class="lede">The same inputs as <code>input_deck.yaml</code>, one deck section per panel. Sections 1–13 are editable here; the results view is a placeholder. Nothing on this page reads or writes the deck yet, and the derived previews are approximate.</p>
+    <p class="lede">The inputs for a run, one deck section per panel (the same inputs as <code>input_deck.yaml</code>). With the local server running (<code>uv run python run/serve.py</code>, then open <code>http://127.0.0.1:8000/</code>), inputs save and open as sessions, every change is checked by the run's own validators, section 13 runs the model, and Results draws any saved plot. The derived previews are approximate.</p>
   </header>
+
+  <section id="session" aria-labelledby="h-session"></section>
 
   <nav class="nav" aria-label="Deck sections"><ol id="nav"></ol></nav>
 
@@ -729,12 +760,12 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
             hint: "Every run checks each forecast model (section 2) against its own data: how often what actually happened fell inside the model's report band, for the training points and at each horizon in use (plots: forecast_fit_check and forecast_horizon_check). It should match the band's width (80% for 10–90%). Off by more than this, the run warns." }
         ]}
       ],
-      preview: previewRun
+      preview: previewRun,
+      extra: renderRunControls
     },
-    { n: "R", id: "results", title: "Results", soon: true,
-      eyebrow: "Not built yet · a later step, with connecting this page to the model",
-      desc: "Where results will show: a visualization page (with connecting this page to the model). Pick any plot type the code can draw from a list, then pick the saved data for it (a run, a scenario, a model) from the run database, and the plot is drawn on demand. Until then, everything a run produces is in workspace/condobuy.sqlite: results, models, the summary, the run manifest and every plot's data.",
-      keys: ["workspace/condobuy.sqlite", "runs", "stage_results", "plots"] }
+    { n: "R", id: "results", title: "Results",
+      intro: "Every plot the code can draw, from any run saved in workspace/condobuy.sqlite: pick a run, then a plot type, then its saved data (a model, a rent case, a buy scenario, or the whole run), and the plot is drawn on demand (runs save plot data, not pictures). The run's summary and warnings are here too. Needs the server.",
+      custom: renderResults }
   ];
 
   // ---------------------------------------------------------------------------
@@ -2031,60 +2062,709 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
   }
 
   // ---------------------------------------------------------------------------
+  // Server wiring: the local API (src/condobuyuq2026/server.py, started by run/serve.py). Sessions save and load
+  // here, every change is checked by the run's own validators, section 13 starts runs, and Results draws saved
+  // plots. Served by the server, the page talks to its own origin; opened from disk, to the default address.
+  // Without a server the page still works as an editor ("offline").
+  // ---------------------------------------------------------------------------
+  const API = /^https?:$/.test(location.protocol) ? "" : "http://127.0.0.1:8000";
+  const enc = encodeURIComponent;
+
+  async function api(method, path, body) {
+    const opts = { method, headers: {} };
+    if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+    const res = await fetch(API + "/api" + path, opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const d = data.detail;
+      const msg = d == null ? "HTTP " + res.status : typeof d === "string" ? d : d.message
+        || (Array.isArray(d) ? d.map((x) => (x.loc || []).join(".") + ": " + x.msg).join("; ") : JSON.stringify(d));
+      const e = new Error(msg); e.status = res.status; e.detail = d; throw e;
+    }
+    return data;
+  }
+
+  const srv = {
+    online: false,
+    session: null,     // the saved revision the inputs came from: {session_id, revision, name, saved, note, files, revisions}
+    dirty: false,      // the inputs changed since that revision (or were never saved)
+    pendingFiles: {},  // {filename: base64} attached here, saved with the next save
+    errors: [],        // the last server check: [{path, message}]
+    sessions: [],
+    job: null          // the run job being watched (its view)
+  };
+  const viz = { runs: [], types: [], stages: [], runId: null, run: null, summary: null, plots: [], plotType: null, plotId: null, owner: null, stage: null, caseKey: null, devJob: null };
+
+  const fmtTime = (iso) => iso ? String(iso).replace("T", " ").slice(0, 16) : "";
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function button(text, onClick, cls) {
+    const b = el("button", "btn small" + (cls ? " " + cls : ""), text);
+    b.type = "button"; b.addEventListener("click", onClick); return b;
+  }
+  function row(...kids) { const r = el("div", "sess-row"); r.append(...kids); return r; }
+  function say(node, text, bad) { if (!node) return; node.textContent = text || ""; node.style.color = bad ? "var(--bad)" : ""; }
+  function fileInput(accept, onFile) {
+    const i = el("input"); i.type = "file"; i.accept = accept; i.hidden = true;
+    i.addEventListener("change", () => { const f = i.files[0]; i.value = ""; if (f) act(() => onFile(f)); });
+    document.body.append(i); return i;
+  }
+  async function act(fn) {
+    say(sb.msg, "");
+    try { await fn(); } catch (e) { say(sb.msg, e.message, true); }
+  }
+  async function pollJob(jobId, onUpdate) {
+    for (;;) {
+      let j;
+      try { j = await api("GET", "/jobs/" + enc(jobId)); }
+      catch (e) { const lost = { job_id: jobId, status: "lost", error: e.message, log: "" }; onUpdate(lost); return lost; }
+      onUpdate(j);
+      if (j.status === "completed" || j.status === "failed") return j;
+      await sleep(1000);
+    }
+  }
+  const JOB_STATE = { queued: "Queued", running: "Running", completed: "Done", failed: "Failed", lost: "Lost track of the job" };
+  function paintJobView(j, status, log, idle) {
+    if (!status) return;
+    if (!j) { say(status, idle || ""); log.hidden = true; return; }
+    say(status, JOB_STATE[j.status] + ": " + (j.label || "") + (j.run_id ? " → run " + j.run_id : "")
+      + (j.status === "running" && j.created ? " · started " + fmtTime(j.created).slice(11) : "") + (j.error ? " · " + j.error : ""),
+      j.status === "failed" || j.status === "lost");
+    log.hidden = !j.log;
+    log.textContent = (j.log || "").split("\n").slice(-80).join("\n");
+    log.scrollTop = log.scrollHeight;
+  }
+
+  // --- Session bar ------------------------------------------------------------------------------------------
+  const sb = {};
+  function buildSessionBar() {
+    const host = $("#session");
+    const head = el("div", "sec-head");
+    const h = el("h2"); h.id = "h-session"; h.append(el("span", "n", "S"), "Session");
+    sb.conn = el("span", "pill neutral", "connecting…");
+    head.append(h, sb.conn);
+    const panel = el("div", "panel sess"); sb.panel = panel;
+    sb.state = el("p", "status-line");
+    sb.name = el("input"); sb.name.type = "text"; sb.name.placeholder = "session name"; sb.name.setAttribute("aria-label", "Session name");
+    sb.note = el("input"); sb.note.type = "text"; sb.note.placeholder = "note for this revision (optional)"; sb.note.setAttribute("aria-label", "Revision note");
+    sb.save = button("Save revision", () => act(() => save(false)));
+    sb.saveNew = button("Save as new session", () => act(() => save(true)), "ghost");
+    sb.list = el("select"); sb.list.setAttribute("aria-label", "Saved sessions");
+    sb.rev = el("select"); sb.rev.setAttribute("aria-label", "Revision");
+    sb.list.addEventListener("change", () => act(pickSession));
+    sb.rev.addEventListener("change", paintSession);
+    sb.open = button("Open", () => act(() => openSession(sb.list.value, +sb.rev.value || null)), "ghost");
+    sb.delRev = button("Delete revision", () => act(deleteRevision), "danger");
+    sb.delSess = button("Delete session", () => act(deleteWholeSession), "danger");
+    sb.files = el("p", "hint");
+    const attachIn = fileInput(".csv,.txt,text/csv", attachFile);
+    const importIn = fileInput(".json,application/json", importFile);
+    sb.attach = button("Attach input file…", () => attachIn.click(), "ghost");
+    sb.export = button("Export…", () => act(exportSession), "ghost");
+    sb.import = button("Import…", () => importIn.click(), "ghost");
+    sb.fromDeck = button("New session from input_deck.yaml", () => act(importDeck), "ghost");
+    sb.msg = el("p", "status-line"); sb.msg.setAttribute("role", "status");
+    sb.valid = el("div", "sess"); sb.valid.setAttribute("aria-live", "polite");
+    panel.append(sb.state,
+      el("div", "group-title", "Save"), row(sb.name, sb.note), row(sb.save, sb.saveNew),
+      el("div", "group-title", "Open a saved session"), row(sb.list, sb.rev), row(sb.open, sb.delRev, sb.delSess),
+      el("div", "group-title", "Input files & backup"), sb.files,
+      el("p", "hint", "The file-name fields (past reassessments and monthly temperatures, both in section 6) name a file; a session stores those files with each revision. To use a new file, attach it here and type its name in the field. Export saves the open revision (inputs + files) as one JSON file; Import opens such a file as a new session."),
+      row(sb.attach, sb.export, sb.import, sb.fromDeck),
+      el("div", "group-title", "Server check"), sb.valid, sb.msg);
+    host.append(head, panel);
+  }
+
+  function paintSession() {
+    if (!sb.conn) return;
+    sb.conn.className = "pill " + (srv.online ? "ok" : "bad");
+    sb.conn.textContent = srv.online ? "server connected" : "offline";
+    sb.panel.querySelectorAll("button, select, input").forEach((c) => { c.disabled = !srv.online; });
+    const s = srv.session;
+    sb.state.textContent = "";
+    if (!srv.online) {
+      sb.state.append("No server: edits stay on this page and nothing is saved. Start it with ", el("code", null, "uv run python run/serve.py"),
+        " and open ", el("code", null, "http://127.0.0.1:8000/"), ".");
+    } else if (!s) {
+      sb.state.append("These inputs aren't a saved session yet (they start as input_deck.yaml's values). Name them and save, or open a saved session.");
+    } else {
+      sb.state.append(el("b", null, s.name), " · ", el("code", null, s.session_id), " · revision " + s.revision + " · saved " + fmtTime(s.saved) + (s.note ? " · “" + s.note + "”" : ""));
+    }
+    if (srv.dirty) sb.state.append(" ", el("span", "pill warn", "unsaved changes"));
+    if (!srv.online) return;
+    sb.save.disabled = !s;
+    sb.save.title = s ? "Saves the current inputs as revision " + (Math.max(...s.revisions.map((r) => r.revision)) + 1) + " of " + s.session_id : "Nothing to add a revision to yet: save as a new session";
+    sb.export.disabled = !s;
+    const picked = !!sb.list.value;
+    sb.open.disabled = sb.delSess.disabled = !picked;
+    sb.delRev.disabled = !picked || !sb.rev.value;
+    const pend = Object.keys(srv.pendingFiles);
+    sb.files.textContent = (s ? "Input files in this revision: " + (s.files.length ? s.files.join(", ") : "none")
+      : "Input files: taken from workspace/inputs/files when first saved") + (pend.length ? " · attached, saved with the next save: " + pend.join(", ") : "");
+  }
+
+  function setUrl() {
+    try { history.replaceState(null, "", srv.session ? "?session=" + enc(srv.session.session_id) + "&revision=" + srv.session.revision : location.pathname); }
+    catch (e) { /* a page opened from disk may refuse; the URL is only a convenience */ }
+  }
+
+  async function loadSessionList() {
+    srv.sessions = (await api("GET", "/sessions")).sessions;
+    const keep = sb.list.value || (srv.session && srv.session.session_id);
+    sb.list.textContent = "";
+    if (!srv.sessions.length) sb.list.append(new Option("no saved sessions", ""));
+    srv.sessions.forEach((x) => sb.list.append(new Option(x.name + " · " + x.session_id + " · " + x.revisions + (x.revisions === 1 ? " revision" : " revisions"), x.session_id)));
+    if (keep && srv.sessions.some((x) => x.session_id === keep)) sb.list.value = keep;
+    await pickSession();
+  }
+
+  async function pickSession() {
+    const id = sb.list.value;
+    sb.rev.textContent = "";
+    if (id) {
+      const s = await api("GET", "/sessions/" + enc(id));
+      s.revisions.forEach((r) => sb.rev.append(new Option("revision " + r.revision + " · " + fmtTime(r.saved) + (r.note ? " · " + r.note : ""), r.revision)));
+      if (srv.session && srv.session.session_id === id) sb.rev.value = String(srv.session.revision);
+    }
+    paintSession();
+  }
+
+  function applyInputs(inputs) {
+    const before = JSON.parse(JSON.stringify(deck));
+    const swap = (src) => { Object.keys(deck).forEach((k) => delete deck[k]); Object.assign(deck, JSON.parse(JSON.stringify(src))); };
+    swap(inputs);
+    try { buildPage(); }
+    catch (e) { swap(before); buildPage(); throw new Error("This page can't show those inputs (" + e.message + "); kept the current ones."); }
+  }
+
+  async function openSession(id, revision, force) {
+    if (!id) return;
+    if (srv.dirty && !force && !confirm("Open " + id + "? Unsaved changes to the current inputs will be lost.")) return;
+    const s = await api("GET", "/sessions/" + enc(id) + (revision ? "?revision=" + revision : ""));
+    applyInputs(s.inputs);
+    delete s.inputs;
+    srv.session = s; srv.dirty = false; srv.pendingFiles = {};
+    sb.name.value = s.name; sb.note.value = "";
+    sb.list.value = id;
+    setUrl();
+    await loadSessionList();
+    validateNow();
+    say(sb.msg, "Opened " + s.name + ", revision " + s.revision + ".");
+  }
+
+  async function save(asNew) {
+    const s0 = srv.session;
+    const name = sb.name.value.trim() || (s0 ? s0.name : "") || "Untitled session";
+    const body = { name, inputs: deck, note: sb.note.value.trim() || null };
+    if (!asNew && s0) body.session_id = s0.session_id;
+    if (s0) { body.files_from_session = s0.session_id; body.files_from_revision = s0.revision; }
+    if (Object.keys(srv.pendingFiles).length) body.files = srv.pendingFiles;
+    const r = await api("POST", "/sessions", body);
+    const s = await api("GET", "/sessions/" + enc(r.session_id) + "?revision=" + r.revision);
+    delete s.inputs;
+    srv.session = s; srv.dirty = false; srv.pendingFiles = {};
+    sb.name.value = s.name; sb.note.value = "";
+    sb.list.value = "";
+    setUrl();
+    await loadSessionList();
+    say(sb.msg, "Saved " + s.name + " (" + s.session_id + "), revision " + s.revision + ".");
+  }
+
+  async function deleteRevision() {
+    const id = sb.list.value, rev = +sb.rev.value;
+    if (!id || !rev || !confirm("Delete revision " + rev + " of " + id + "? This can't be undone (runs made from it keep their own copy of the inputs).")) return;
+    await api("DELETE", "/sessions/" + enc(id) + "?revision=" + rev);
+    if (srv.session && srv.session.session_id === id && srv.session.revision === rev) { srv.session = null; srv.dirty = true; setUrl(); }
+    else if (srv.session && srv.session.session_id === id) srv.session.revisions = srv.session.revisions.filter((r) => r.revision !== rev);
+    await loadSessionList();
+    say(sb.msg, "Deleted revision " + rev + " of " + id + ".");
+  }
+
+  async function deleteWholeSession() {
+    const id = sb.list.value;
+    if (!id || !confirm("Delete session " + id + " and every revision of it? This can't be undone (runs made from it keep their own copy of the inputs).")) return;
+    await api("DELETE", "/sessions/" + enc(id));
+    if (srv.session && srv.session.session_id === id) { srv.session = null; srv.dirty = true; setUrl(); }
+    sb.list.value = "";
+    await loadSessionList();
+    say(sb.msg, "Deleted session " + id + ".");
+  }
+
+  async function exportSession() {
+    const s = srv.session;
+    if (!s) throw new Error("Save the inputs as a session first: Export saves a saved revision.");
+    const doc = await api("GET", "/sessions/" + enc(s.session_id) + "/export?revision=" + s.revision);
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }));
+    a.download = s.session_id + "-rev" + s.revision + ".json";
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    say(sb.msg, "Exported revision " + s.revision + " of " + s.session_id + (srv.dirty ? " (the saved revision: your unsaved changes aren't in it)." : "."));
+  }
+
+  async function importFile(f) {
+    let doc;
+    try { doc = JSON.parse(await f.text()); } catch (e) { throw new Error(f.name + " isn't a JSON file."); }
+    const r = await api("POST", "/sessions/import", { document: doc });
+    await openSession(r.session_id, r.revision);
+  }
+
+  async function importDeck() {
+    const r = await api("POST", "/sessions/import-deck");
+    await openSession(r.session_id, r.revision);
+  }
+
+  async function attachFile(f) {
+    const b64 = await new Promise((ok, bad) => {
+      const rd = new FileReader();
+      rd.onload = () => ok(String(rd.result).split(",")[1] || "");
+      rd.onerror = () => bad(rd.error);
+      rd.readAsDataURL(f);
+    });
+    srv.pendingFiles[f.name] = b64;
+    srv.dirty = true;
+    paintSession();
+    say(sb.msg, f.name + " attached: it's stored with the next save, if a file-name field names it.");
+  }
+
+  // --- Server check: the run's own validators, shown next to each field ------------------------------------
+  let vTimer = null, vSeq = 0;
+  function inputsChanged() {
+    srv.dirty = true;
+    paintSession();
+    clearTimeout(vTimer);
+    vTimer = setTimeout(validateNow, 500);
+  }
+
+  async function validateNow() {
+    if (!srv.online) return;
+    const seq = ++vSeq;
+    let errors;
+    try { errors = (await api("POST", "/validate", { inputs: deck })).errors; }
+    catch (e) { errors = [{ path: null, message: "The server check itself failed: " + e.message }]; }
+    if (seq === vSeq) { srv.errors = errors; paintErrors(); }
+  }
+
+  // The field an error path belongs to: the longest field path that prefixes it (list indices dropped as a fallback).
+  function fieldFor(path, idx) {
+    let p = String(path);
+    for (;;) {
+      if (idx.has(p)) return idx.get(p);
+      const bare = p.replace(/\[\d+\]/g, "");
+      if (idx.has(bare)) return idx.get(bare);
+      const m = p.match(/^(.*)(\.[^.[\]]+|\[\d+\])$/);
+      if (!m || !m[1]) return null;
+      p = m[1];
+    }
+  }
+
+  function paintErrors() {
+    document.querySelectorAll(".f-err.srv, #nav .errc").forEach((n) => n.remove());
+    if (!sb.valid) return;
+    sb.valid.textContent = "";
+    if (!srv.online) { sb.valid.append(el("p", "hint", "Needs the server.")); return; }
+    const idx = new Map();
+    document.querySelectorAll("#sections .field").forEach((f) => {
+      const k = f.querySelector(":scope > .f-top > .f-key");
+      if (k && !idx.has(k.textContent)) idx.set(k.textContent, f);
+    });
+    const byField = new Map(), perSection = {};
+    const list = el("ul", "errlist");
+    srv.errors.forEach((e) => {
+      const field = e.path ? fieldFor(e.path, idx) : null;
+      const sec = field ? field.closest("section") : (e.path ? document.getElementById(String(e.path).split(/[.[]/)[0]) : null);
+      if (sec && sec.parentElement === $("#sections")) perSection[sec.id] = (perSection[sec.id] || 0) + 1;
+      if (field) {
+        // The validators' messages start with the path; next to the field, its own key is already shown.
+        const key = field.querySelector(":scope > .f-top > .f-key").textContent;
+        if (!byField.has(field)) byField.set(field, []);
+        byField.get(field).push(e.message.startsWith(key + ": ") ? e.message.slice(key.length + 2) : e.message);
+      }
+      const li = el("li");
+      const target = field || sec;
+      if (target) {
+        const a = el("a", null, e.message); a.href = "#" + (sec ? sec.id : "");
+        a.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          target.scrollIntoView({ block: "center" });
+          const c = target.querySelector("input:not([type=hidden]), select, button");
+          if (c) c.focus({ preventScroll: true });
+        });
+        li.append(a);
+      } else li.append(e.message);
+      list.append(li);
+    });
+    byField.forEach((msgs, field) => field.append(el("div", "f-err srv", msgs.join(" · "))));
+    Object.entries(perSection).forEach(([id, n]) => {
+      const a = document.querySelector('#nav a[href="#' + id + '"]');
+      if (a) { const c = el("span", "errc", String(n)); c.title = n + (n === 1 ? " input fails" : " inputs fail") + " the server check"; a.append(c); }
+    });
+    if (!srv.errors.length) sb.valid.append(el("span", "pill ok", "✓ every input passes the run's checks"));
+    else sb.valid.append(el("p", "status-line", srv.errors.length + (srv.errors.length === 1 ? " input fails" : " inputs fail")
+      + " the checks a run makes (shown next to each field too; the section links in the bar above count them):"), list);
+  }
+
+  // --- Section 13: run ---------------------------------------------------------------------------------------
+  function renderRunControls(box) {
+    const head = el("div", "sec-head");
+    head.append(el("h3", null, "Run"), el("span", "eyebrow", "on this computer · one job at a time"));
+    const go = el("button", "btn", "Run this session"); go.type = "button"; go.id = "run-go";
+    go.addEventListener("click", startRun);
+    const show = button("Show its results", () => showRunResults(srv.job && srv.job.run_id), "ghost"); show.id = "run-show"; show.hidden = true;
+    const status = el("p", "status-line"); status.id = "run-status"; status.setAttribute("role", "status");
+    const log = el("pre", "log"); log.id = "run-log"; log.hidden = true;
+    box.append(head,
+      el("p", "hint", "Saves the inputs first if they've changed (a new revision of the open session, or a new session), then runs that saved revision. Everything the run produces lands in workspace/condobuy.sqlite and shows under Results. The log below is the run's developer log."),
+      row(go, show), status, log);
+  }
+
+  function paintJob() {
+    const go = $("#run-go");
+    if (!go) return;
+    const j = srv.job, busy = !!j && (j.status === "queued" || j.status === "running");
+    go.disabled = !srv.online || busy;
+    $("#run-show").hidden = !(j && j.status === "completed" && j.run_id);
+    paintJobView(j, $("#run-status"), $("#run-log"), srv.online ? "" : "Runs need the server (see Session at the top).");
+  }
+
+  async function startRun() {
+    const status = $("#run-status");
+    if (srv.errors.length) { say(status, "Fix the " + srv.errors.length + " failing input" + (srv.errors.length === 1 ? "" : "s") + " first (listed under Session at the top).", true); return; }
+    try {
+      if (!srv.session || srv.dirty) {
+        if (!sb.note.value.trim()) sb.note.value = "saved for a run";
+        await save(false);
+      }
+      const job = await api("POST", "/runs", { session_id: srv.session.session_id, revision: srv.session.revision });
+      watchRun(job);
+    } catch (e) {
+      if (e.detail && e.detail.errors) { srv.errors = e.detail.errors; paintErrors(); }
+      say($("#run-status"), e.message, true);
+    }
+  }
+
+  async function watchRun(job) {
+    srv.job = job; paintJob();
+    const j = await pollJob(job.job_id, (v) => { srv.job = { ...srv.job, ...v }; paintJob(); });
+    if (j.status === "completed") { viz.runId = j.run_id; await loadResultsLists().catch((e) => say($("#v-msg"), e.message, true)); }
+  }
+
+  async function resumeJob() {
+    const live = (await api("GET", "/jobs")).jobs.find((j) => j.kind === "run" && (j.status === "queued" || j.status === "running"));
+    if (live) watchRun(live);
+  }
+
+  function showRunResults(runId) {
+    if (runId) viz.runId = runId;
+    $("#results").scrollIntoView({ block: "start" });
+    loadResultsLists().catch((e) => say($("#v-msg"), e.message, true));
+  }
+
+  // --- Results: the visualization page ------------------------------------------------------------------------
+  const OWNER_GROUPS = { model: "Models (built once per run)", rent: "Rent cases", buy: "Buy scenarios", run: "The whole run" };
+  const RUN_KINDS = { scenario_run: "run", model_build: "model build", stage_run: "stage re-run" };
+  const runLabel = (r) => fmtTime(r.started) + " · " + (RUN_KINDS[r.kind] || r.kind) + " · "
+    + (r.session_id ? r.session_id + " rev " + r.session_revision : r.label || "deck file") + (r.status !== "completed" ? " · " + r.status : "") + " · " + r.run_id;
+  const ownerLabel = (p) => (viz.runId === "all" ? p.run_id + " · " : "") + p.owner.replace(/^[a-z]+:/, "") + (p.title ? " · " + p.title : "");
+  async function vact(fn) {
+    say($("#v-msg"), "");
+    try { await fn(); } catch (e) { say($("#v-msg"), e.message, true); }
+  }
+
+  function renderResults(panel) {
+    const labelled = (text, control, wide) => {
+      const f = el("div", "field" + (wide ? " wide" : ""));
+      const l = el("label", "lbl", text); l.htmlFor = control.id;
+      const top = el("div", "f-top"); top.append(l);
+      f.append(top, control); return f;
+    };
+    const runSel = el("select"); runSel.id = "v-run";
+    runSel.addEventListener("change", () => vact(() => selectRun(runSel.value)));
+    const typeSel = el("select"); typeSel.id = "v-type";
+    typeSel.addEventListener("change", () => { viz.plotType = typeSel.value; pickDefaultPlot(); paintResults(); });
+    const dataSel = el("select"); dataSel.id = "v-data";
+    dataSel.addEventListener("change", () => {
+      viz.plotId = dataSel.value ? +dataSel.value : null;
+      const p = viz.plots.find((x) => x.plot_id === viz.plotId); if (p) viz.owner = p.owner;
+      paintPlot();
+    });
+    const info = el("div"); info.id = "v-info"; info.style.display = "grid"; info.style.gap = "10px";
+    const msg = el("p", "status-line"); msg.id = "v-msg"; msg.setAttribute("role", "status");
+    const frame = el("div", "plot-frame"); frame.id = "v-frame";
+    const open = el("p", "hint"); open.id = "v-open";
+    const typeDesc = el("p", "hint"); typeDesc.id = "v-type-desc";
+
+    const runFields = el("div", "fields"); runFields.append(labelled("Run", runSel, true));
+    const plotFields = el("div", "fields"); plotFields.append(labelled("Plot type", typeSel), labelled("Saved data", dataSel));
+
+    const dev = el("details", "sub"); dev.id = "v-dev";
+    const stageSel = el("select"); stageSel.id = "v-stage";
+    stageSel.addEventListener("change", () => { viz.stage = stageSel.value; paintDev(); });
+    const caseSel = el("select"); caseSel.id = "v-case";
+    caseSel.addEventListener("change", () => { viz.caseKey = caseSel.value; });
+    const devGo = button("Re-run this stage", () => vact(startRerun)); devGo.id = "v-dev-go";
+    const devStatus = el("p", "status-line"); devStatus.id = "v-dev-status";
+    const devLog = el("pre", "log"); devLog.id = "v-dev-log"; devLog.hidden = true;
+    const devFields = el("div", "fields"); devFields.append(labelled("Stage", stageSel), labelled("Case", caseSel));
+    dev.append(el("summary", null, "Developer · re-run one stage from this run"),
+      el("p", "hint", "Re-runs ONE stage in a new run (kind “stage re-run”) from the selected run's saved inputs, models and upstream results; the selected run is untouched. For checking a stage in isolation."),
+      devFields, row(devGo), devStatus, devLog);
+
+    panel.append(el("div", "group-title", "Saved data"), runFields, row(button("Refresh lists", () => vact(loadResultsLists), "ghost")), info,
+      el("div", "group-title", "Plot"), plotFields, typeDesc, frame, open, msg, dev);
+  }
+
+  async function loadResultsLists() {
+    if (!srv.online) { paintResults(); return; }
+    const [runs, types, stages] = await Promise.all([api("GET", "/runs"),
+      viz.types.length ? { plot_types: viz.types } : api("GET", "/plot-types"),
+      viz.stages.length ? { stages: viz.stages } : api("GET", "/stages")]);
+    viz.runs = runs.runs; viz.types = types.plot_types; viz.stages = stages.stages;
+    if (viz.runId !== "all" && !viz.runs.some((r) => r.run_id === viz.runId)) {
+      const pick = viz.runs.find((r) => r.kind === "scenario_run" && r.status === "completed") || viz.runs[0];
+      viz.runId = pick ? pick.run_id : null;
+    }
+    await selectRun(viz.runId);
+  }
+
+  async function selectRun(runId) {
+    viz.runId = runId || null; viz.run = null; viz.summary = null; viz.plots = [];
+    if (viz.runId === "all") viz.plots = (await api("GET", "/plots")).plots;
+    else if (viz.runId) {
+      const [run, plots] = await Promise.all([api("GET", "/runs/" + enc(viz.runId)), api("GET", "/plots?run_id=" + enc(viz.runId))]);
+      viz.run = run; viz.plots = plots.plots;
+      if (run.kind === "scenario_run" && run.status === "completed") viz.summary = await api("GET", "/runs/" + enc(viz.runId) + "/summary").then((r) => r.rows).catch(() => null);
+    }
+    const has = (t) => viz.plots.some((p) => p.plot_type === t);
+    if (!viz.plotType || !has(viz.plotType)) { const t = viz.types.find((x) => has(x.name)) || viz.types[0]; viz.plotType = t ? t.name : null; }
+    pickDefaultPlot();
+    paintResults();
+  }
+
+  function pickDefaultPlot() {
+    const ps = viz.plots.filter((p) => p.plot_type === viz.plotType);
+    const keep = ps.find((p) => p.plot_id === viz.plotId) || ps.find((p) => p.owner === viz.owner) || ps[0];
+    viz.plotId = keep ? keep.plot_id : null;
+    if (keep) viz.owner = keep.owner;
+  }
+
+  function paintResults() {
+    const runSel = $("#v-run");
+    if (!runSel) return;
+    $("#results .panel").querySelectorAll("button, select").forEach((c) => { c.disabled = !srv.online; });
+    runSel.textContent = "";
+    if (!viz.runs.length) runSel.append(new Option(srv.online ? "no runs yet: run a session in section 13" : "offline: needs the server", ""));
+    else {
+      viz.runs.forEach((r) => runSel.append(new Option(runLabel(r), r.run_id)));
+      runSel.append(new Option("All runs (every saved plot)", "all"));
+    }
+    runSel.value = viz.runId || "";
+    paintRunInfo();
+    const typeSel = $("#v-type");
+    typeSel.textContent = "";
+    const counts = {};
+    viz.plots.forEach((p) => { counts[p.plot_type] = (counts[p.plot_type] || 0) + 1; });
+    const kinds = [...Object.keys(OWNER_GROUPS), ...new Set(viz.types.map((t) => t.owner_kind).filter((k) => !(k in OWNER_GROUPS)))];
+    kinds.forEach((k) => {
+      const g = el("optgroup"); g.label = OWNER_GROUPS[k] || k;
+      viz.types.filter((t) => t.owner_kind === k).forEach((t) => g.append(new Option(t.name + (counts[t.name] ? " (" + counts[t.name] + ")" : " (no data here)"), t.name)));
+      if (g.children.length) typeSel.append(g);
+    });
+    if (!viz.types.length) typeSel.append(new Option("—", ""));
+    typeSel.value = viz.plotType || "";
+    const t = viz.types.find((x) => x.name === viz.plotType);
+    $("#v-type-desc").textContent = t ? t.description : "";
+    const dataSel = $("#v-data");
+    dataSel.textContent = "";
+    const ps = viz.plots.filter((p) => p.plot_type === viz.plotType);
+    if (!ps.length) dataSel.append(new Option(viz.runId ? "no saved data for this plot type here" : "—", ""));
+    ps.forEach((p) => dataSel.append(new Option(ownerLabel(p), p.plot_id)));
+    dataSel.value = viz.plotId != null ? String(viz.plotId) : "";
+    paintPlot();
+    paintDev();
+  }
+
+  function paintRunInfo() {
+    const info = $("#v-info");
+    info.textContent = "";
+    if (viz.runId === "all") { info.append(el("p", "hint", "Every saved plot, from every run in the database: the data list names each one's run.")); return; }
+    const r = viz.run;
+    if (!r) return;
+    const m = r.manifest || {};
+    const stats = el("div", "stat-row");
+    [[r.status, (RUN_KINDS[r.kind] || r.kind) + " status"],
+     [m.scenario_count != null ? m.scenario_count + " + " + m.reference_case_count : r.cases.buy.length + " + " + r.cases.rent.length, "buy scenarios + rent cases"],
+     [m.duration_seconds != null ? Math.round(m.duration_seconds) + " s" : "—", "run time"],
+     [r.session_id ? r.session_id + " · " + r.session_revision : "—", "session · revision"]]
+      .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, String(v)), el("small", null, l)); stats.append(d); });
+    info.append(stats, el("p", "hint", "Started " + fmtTime(r.started) + (r.label ? " · " + r.label : "") + " · " + (m.plot_count != null ? m.plot_count : viz.plots.length) + " saved plots"));
+    const warnings = m.warnings || [];
+    if (warnings.length) {
+      const d = el("details", "sub"); d.append(el("summary", null, "Warnings (" + warnings.length + ")"));
+      const ul = el("ul", "errlist warnlist"); warnings.forEach((w) => ul.append(el("li", null, w.where + ": " + w.message))); d.append(ul);
+      info.append(d);
+    }
+    if (viz.summary && viz.summary.length) {
+      const d = el("details", "sub"); d.open = true; d.append(el("summary", null, "Summary across scenarios (" + viz.summary.length + ")"));
+      d.append(summaryTable(viz.summary)); info.append(d);
+    }
+  }
+
+  function summaryTable(rows) {
+    const cols = Object.keys(rows[0]);
+    const fmt = (k, v) => v == null ? "—" : typeof v !== "number" ? String(v)
+      : /^p_|_share$/.test(k) ? pct(v, 1) : /^(delta_w|w_)/.test(k) ? usd.format(v) : String(v);
+    const wrap = el("div", "tbl-wrap"), t = el("table"), thead = el("thead"), hr = el("tr"), tb = el("tbody");
+    cols.forEach((c) => hr.append(el("th", typeof rows[0][c] === "number" ? "num" : null, c.replace(/_/g, " "))));
+    thead.append(hr);
+    rows.forEach((r) => { const tr = el("tr"); cols.forEach((c) => tr.append(el("td", typeof r[c] === "number" ? "num" : null, fmt(c, r[c])))); tb.append(tr); });
+    t.append(thead, tb); wrap.append(t); return wrap;
+  }
+
+  function paintPlot() {
+    const frame = $("#v-frame"), open = $("#v-open");
+    frame.textContent = ""; open.textContent = "";
+    if (viz.plotId == null) {
+      const none = srv.online && viz.runId && viz.runId !== "all" && viz.plotType;
+      frame.append(el("p", "hint", !srv.online ? "Plots need the server." : none
+        ? "This run saved no data for " + viz.plotType + " (each run saves only the plots its stages produce). Pick another type, or “All runs” to see every run's."
+        : "Pick a run, a plot type and its saved data."));
+      return;
+    }
+    const p = viz.plots.find((x) => x.plot_id === viz.plotId);
+    const wait = el("p", "hint", "Drawing…");
+    const img = new Image();
+    img.alt = (p ? p.plot_type + " · " + p.owner : "plot");
+    img.onload = () => wait.remove();
+    img.onerror = () => { img.remove(); wait.textContent = "Couldn't draw this plot (the server's console has the error)."; };
+    img.src = API + "/api/plots/" + viz.plotId + ".png";
+    frame.append(wait, img);
+    const a = el("a", null, "Open the image on its own"); a.href = img.src; a.target = "_blank"; a.rel = "noopener";
+    open.append(a, " · drawn on demand from the saved data, then cached in workspace/cache/plots.");
+  }
+
+  function paintDev() {
+    const stageSel = $("#v-stage");
+    if (!stageSel) return;
+    stageSel.textContent = "";
+    viz.stages.forEach((s) => {
+      const o = new Option((s.scope === "build" ? "build" : s.case_kind) + " · " + s.name, s.scope + "|" + (s.case_kind || "") + "|" + s.name);
+      o.title = s.description || ""; stageSel.append(o);
+    });
+    if (viz.stage && [...stageSel.options].some((o) => o.value === viz.stage)) stageSel.value = viz.stage;
+    viz.stage = stageSel.value;
+    const [scope, kind] = (viz.stage || "||").split("|");
+    const caseSel = $("#v-case");
+    caseSel.textContent = "";
+    const keys = viz.run && scope === "case" ? viz.run.cases[kind] || [] : [];
+    if (scope === "build") caseSel.append(new Option("— (a build stage: no case)", ""));
+    else if (!keys.length) caseSel.append(new Option("no " + kind + " cases in this run", ""));
+    keys.forEach((k) => caseSel.append(new Option(k, k)));
+    if (viz.caseKey && keys.includes(viz.caseKey)) caseSel.value = viz.caseKey;
+    viz.caseKey = caseSel.value;
+    const busy = viz.devJob && (viz.devJob.status === "queued" || viz.devJob.status === "running");
+    const ready = srv.online && viz.run && viz.run.status === "completed" && (scope === "build" || !!viz.caseKey);
+    $("#v-dev-go").disabled = !ready || busy;
+    caseSel.disabled = !srv.online || scope === "build";
+    paintJobView(viz.devJob, $("#v-dev-status"), $("#v-dev-log"), viz.run ? "" : "Pick a single run above.");
+  }
+
+  async function startRerun() {
+    const [scope, kind, name] = viz.stage.split("|");
+    const body = scope === "build" ? { stage: name } : { stage: name, case_key: viz.caseKey, case_kind: kind };
+    const job = await api("POST", "/runs/" + enc(viz.runId) + "/rerun", body);
+    viz.devJob = job; paintDev();
+    const j = await pollJob(job.job_id, (v) => { viz.devJob = { ...viz.devJob, ...v }; paintDev(); });
+    if (j.status === "completed") await loadResultsLists();
+  }
+
+  // ---------------------------------------------------------------------------
   // Build page
   // ---------------------------------------------------------------------------
   const previews = [];
   const repaints = [];
+  let building = false;
   function refresh() {
     previews.forEach(([fn, box]) => { box.textContent = ""; fn(box); });
     repaints.forEach((fn) => fn());
     $("#debug").textContent = JSON.stringify(deck, null, 2);
+    if (!building) inputsChanged();
   }
 
   const nav = $("#nav"), host = $("#sections");
-  SECTIONS.forEach((sec) => {
-    const li = el("li"); const a = el("a", sec.soon ? "soon" : null); a.href = "#" + sec.id;
-    a.append(el("b", null, String(sec.n)), sec.title); li.append(a); nav.append(li);
+  // (Re)builds every section from SECTIONS and the current `deck` (opening a session swaps `deck`, then rebuilds).
+  function buildPage() {
+    building = true;
+    try {
+      nav.textContent = ""; host.textContent = ""; previews.length = 0; repaints.length = 0;
+      const sli = el("li"), sa = el("a"); sa.href = "#session"; sa.append(el("b", null, "S"), "Session"); sli.append(sa); nav.append(sli);
+      SECTIONS.forEach((sec) => {
+        const li = el("li"); const a = el("a", sec.soon ? "soon" : null); a.href = "#" + sec.id;
+        a.append(el("b", null, String(sec.n)), sec.title); li.append(a); nav.append(li);
 
-    const s = el("section"); s.id = sec.id; s.setAttribute("aria-labelledby", "h-" + sec.id);
-    const head = el("div", "sec-head");
-    const h = el("h2"); h.id = "h-" + sec.id; h.append(el("span", "n", String(sec.n)), sec.title);
-    head.append(h, el("code", "eyebrow", sec.id));
-    s.append(head);
+        const s = el("section"); s.id = sec.id; s.setAttribute("aria-labelledby", "h-" + sec.id);
+        const head = el("div", "sec-head");
+        const h = el("h2"); h.id = "h-" + sec.id; h.append(el("span", "n", String(sec.n)), sec.title);
+        head.append(h, el("code", "eyebrow", sec.id));
+        s.append(head);
 
-    if (sec.soon) {
-      const p = el("div", "placeholder");
-      p.append(el("span", "eyebrow", sec.eyebrow || "Not built yet"), el("p", null, sec.desc));
-      const keys = el("div", "keys"); sec.keys.forEach((k) => keys.append(el("span", null, k))); p.append(keys);
-      s.append(p);
-      host.append(s);
-      return;
-    }
+        if (sec.soon) {
+          const p = el("div", "placeholder");
+          p.append(el("span", "eyebrow", sec.eyebrow || "Not built yet"), el("p", null, sec.desc));
+          const keys = el("div", "keys"); sec.keys.forEach((k) => keys.append(el("span", null, k))); p.append(keys);
+          s.append(p);
+          host.append(s);
+          return;
+        }
 
-    s.append(el("p", "sec-intro", sec.intro));
-    const panel = el("div", "panel");
-    if (sec.custom) sec.custom(panel);
-    (sec.groups || []).forEach((g) => {
-      panel.append(el("div", "group-title", g.title));
-      const fields = el("div", "fields");
-      g.fields.forEach((f) => {
-        const node = renderField(f, refresh);
-        if (node._repaint) repaints.push(node._repaint);
-        fields.append(node);
+        s.append(el("p", "sec-intro", sec.intro));
+        const panel = el("div", "panel");
+        if (sec.custom) sec.custom(panel);
+        (sec.groups || []).forEach((g) => {
+          panel.append(el("div", "group-title", g.title));
+          const fields = el("div", "fields");
+          g.fields.forEach((f) => {
+            const node = renderField(f, refresh);
+            if (node._repaint) repaints.push(node._repaint);
+            fields.append(node);
+          });
+          panel.append(fields);
+        });
+        if (sec.preview) {
+          const pv = el("div", "preview");
+          const ph = el("div", "sec-head"); ph.append(el("h3", null, "Derived preview"), el("span", "eyebrow", "approximate · not from src/"));
+          const box = el("div"); box.style.display = "grid"; box.style.gap = "10px";
+          pv.append(ph, box); panel.append(pv);
+          previews.push([sec.preview, box]);
+        }
+        if (sec.extra) { const x = el("div", "preview"); sec.extra(x); panel.append(x); }
+        s.append(panel);
+        host.append(s);
       });
-      panel.append(fields);
-    });
-    if (sec.preview) {
-      const pv = el("div", "preview");
-      const ph = el("div", "sec-head"); ph.append(el("h3", null, "Derived preview"), el("span", "eyebrow", "approximate · not from src/"));
-      const box = el("div"); box.style.display = "grid"; box.style.gap = "10px";
-      pv.append(ph, box); panel.append(pv);
-      previews.push([sec.preview, box]);
+      refresh();
+    } finally {
+      building = false;
     }
-    s.append(panel);
-    host.append(s);
-  });
-  refresh();
+    paintErrors(); paintJob(); paintResults();
+  }
+
+  async function connect() {
+    try { await api("GET", "/health"); srv.online = true; } catch (e) { srv.online = false; }
+    paintSession(); paintErrors(); paintJob(); paintResults();
+    if (!srv.online) return;
+    await act(async () => {
+      await loadSessionList();
+      const q = new URLSearchParams(location.search);
+      if (q.get("session")) await openSession(q.get("session"), +q.get("revision") || null, true);
+      else validateNow();
+    });
+    loadResultsLists().catch((e) => say($("#v-msg"), e.message, true));
+    resumeJob().catch(() => {});
+  }
+
+  window.addEventListener("beforeunload", (e) => { if (srv.online && srv.dirty) { e.preventDefault(); e.returnValue = ""; } });
+  buildSessionBar();
+  buildPage();
+  connect();
 })();
 </script>
 </body>

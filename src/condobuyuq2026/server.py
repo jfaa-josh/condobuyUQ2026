@@ -6,10 +6,11 @@ at /docs.
   GET    /api/deck-defaults                       input_deck.yaml as session inputs (the GUI's starting values)
   POST   /api/validate              {inputs}      every validation error a run would raise, with its field path
   GET    /api/sessions                            saved sessions (latest revision of each)
-  POST   /api/sessions              {name, inputs, session_id?, note?, files?}
+  POST   /api/sessions              {name, inputs, session_id?, note?, files?, files_from_session?, files_from_revision?}
                                                   saves a NEW session, or a new REVISION of session_id; input files
-                                                  (base64) default to the previous revision's / the workspace's
-  GET    /api/sessions/{id}?revision=             one revision: inputs + input file names
+                                                  (base64) default to files_from's (else session_id's latest), then
+                                                  the workspace's
+  GET    /api/sessions/{id}?revision=             one revision: inputs + input file names + the session's revisions
   DELETE /api/sessions/{id}?revision=             one revision, or the whole session
   GET    /api/sessions/{id}/export?revision=      a self-contained JSON document (backup / hand-off)
   POST   /api/sessions/import       {document}    an exported document, saved as a new session
@@ -20,7 +21,9 @@ at /docs.
   GET    /api/runs/{run_id}/summary               the summary across scenarios (rows)
   GET    /api/runs/{run_id}/results/{kind}/{key}/{stage}   one stage result (tagged JSON, serialization.encode)
   POST   /api/runs/{run_id}/rerun   {stage, case_key?, case_kind?}  re-runs ONE stage from that run (background job)
+  GET    /api/jobs                                this server's jobs, newest first (no logs)
   GET    /api/jobs/{job_id}                       a background job: status, run_id when done, its log so far
+  GET    /api/stages                              every pipeline stage (for the GUI's developer re-run)
   GET    /api/plot-types                          every plot type the code can draw (plotting.registry.PLOT_TYPES)
   GET    /api/plots?plot_type=&run_id=            the plot data available (what the visualization page lists)
   GET    /api/plots/{plot_id}.png                 a plot, drawn on demand from its saved data (then cached)
@@ -55,6 +58,7 @@ from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import DECK_PATH
 from condobuyuq2026.paths import REPO_ROOT
 from condobuyuq2026.pipeline.run import execute_run, rerun_stage
+from condobuyuq2026.pipeline.stages import BUILD_STAGES, case_stages, ordered
 from condobuyuq2026.plotting.registry import PLOT_TYPES, render_plot
 from condobuyuq2026.serialization import encode
 from condobuyuq2026.sessions import (
@@ -64,6 +68,7 @@ from condobuyuq2026.sessions import (
     import_deck_file,
     import_session,
     input_file_names,
+    list_revisions,
     list_sessions,
     load_session,
     save_session,
@@ -168,6 +173,8 @@ class SaveSessionBody(BaseModel):
     session_id: str | None = None
     note: str | None = None
     files: dict[str, str] | None = None  # {filename: base64}
+    files_from_session: str | None = None  # take the input files not in `files` from this saved revision
+    files_from_revision: int | None = None  # (default: session_id's latest revision)
 
 
 class ImportBody(BaseModel):
@@ -217,8 +224,10 @@ def sessions_list() -> Response:
 def sessions_save(body: SaveSessionBody) -> Response:
     with _store() as store:
         files = {name: base64.b64decode(content) for name, content in (body.files or {}).items()}
-        if body.session_id is not None:  # inherit unchanged input files from the previous revision
-            previous = load_session(store, body.session_id)["files"]
+        source = body.files_from_session or body.session_id
+        if source is not None:  # inherit unchanged input files from the revision the inputs came from
+            revision = body.files_from_revision if body.files_from_session else None
+            previous = load_session(store, source, revision)["files"]
             files = {**previous, **files}
         for name in input_file_names(body.inputs):
             if name not in files and (WORKSPACE.input_files_dir / name).exists():
@@ -230,7 +239,8 @@ def sessions_save(body: SaveSessionBody) -> Response:
 def sessions_get(session_id: str, revision: int | None = None) -> Response:
     with _store() as store:
         session = load_session(store, session_id, revision)
-        return _json({**{k: v for k, v in session.items() if k != "files"}, "files": sorted(session["files"])})
+        return _json({**{k: v for k, v in session.items() if k != "files"}, "files": sorted(session["files"]),
+                      "revisions": list_revisions(store, session_id)})
 
 
 @app.delete("/api/sessions/{session_id}")
@@ -315,6 +325,23 @@ def runs_rerun(run_id: str, body: RerunBody) -> Response:
         return str(rerun_stage(run_id, body.stage, body.case_key, body.case_kind, WORKSPACE)["run_id"])
     job = _submit("rerun", f"{body.stage} {body.case_kind}:{body.case_key or '-'} from {run_id}", work)
     return _json(job.view())
+
+
+@app.get("/api/jobs")
+def jobs_list() -> Response:
+    """This server process's jobs, newest first, without their logs (the GUI resumes watching an unfinished one)."""
+    with _JOBS_LOCK:
+        jobs = sorted(_JOBS.values(), key=lambda j: j.created, reverse=True)
+    return _json({"jobs": [{k: v for k, v in j.view().items() if k != "log"} for j in jobs]})
+
+
+@app.get("/api/stages")
+def stages_list() -> Response:
+    """Every pipeline stage (what a developer can re-run from a saved run): build stages, then case stages."""
+    return _json({"stages": [{"name": s.name, "scope": "build", "case_kind": None, "description": s.description}
+                             for s in ordered(BUILD_STAGES)]
+                  + [{"name": s.name, "scope": "case", "case_kind": kind, "description": s.description}
+                     for kind in ("rent", "buy") for s in case_stages(kind)]})
 
 
 @app.get("/api/jobs/{job_id}")

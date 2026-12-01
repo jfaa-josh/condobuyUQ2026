@@ -339,6 +339,13 @@ def list_sessions(store: Store) -> list[dict[str, Any]]:
     return [{"session_id": r[0], "name": r[1], "revision": r[2], "saved": r[3], "revisions": r[4]} for r in rows]
 
 
+def list_revisions(store: Store, session_id: str) -> list[dict[str, Any]]:
+    """One session's revisions, newest first: {"revision", "saved", "note"} (what the GUI's revision picker lists)."""
+    rows = store.conn.execute("SELECT revision, saved, note FROM sessions WHERE session_id = ? ORDER BY revision DESC",
+                              (session_id,)).fetchall()
+    return [{"revision": r[0], "saved": r[1], "note": r[2]} for r in rows]
+
+
 def export_session(store: Store, session_id: str, revision: int | None = None) -> dict[str, Any]:
     """One session revision as a self-contained JSON-able document (input files base64-encoded) -- a backup or a
     hand-off; import_session reads it back."""
