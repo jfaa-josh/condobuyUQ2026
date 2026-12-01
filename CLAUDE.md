@@ -5,9 +5,11 @@
 - Python version is pinned in `.python-version` and `pyproject.toml` (`requires-python`); keep them in sync.
 - Dependencies are managed with `uv` (`uv add <pkg>`, `uv add --dev <pkg>`, `uv sync`). Do not use `pip install`.
 - Source code lives in `src/`. Run tools through the project venv (`uv run ...`).
-- The implementation plan for `src/` lives in `.claude/implementation-plan.md` (gitignored, local-only). Read it at
-  the start of any session touching implementation work, and keep it current: update it whenever the plan changes
-  (new decisions, scope changes, completed steps, open questions) rather than letting it go stale.
+- There is no implementation-plan file (`.claude/implementation-plan.md` was folded into memory and deleted
+  2026-12-01). At the start of any session touching implementation work, read the memory files' vision
+  (`project_vision`), and check proposed changes against it and the decision memories. Record new decisions and
+  their rationale in the decision memories, and keep the open-items memory current (new items, completed steps,
+  open questions). `README.md` is the user manual: keep it current with the code.
 - **If a file has changed on disk since it was last read (the user edited it directly, e.g. in the IDE), never
   revert or "clean up" that change on your own initiative.** Treat it as deliberate. Build on it as the current
   state. If it looks wrong or inconsistent with something else, say so and ask — don't silently undo it.

@@ -13,7 +13,7 @@ import pandas as pd
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import DAYS_IN_MONTH
 from condobuyuq2026.input_deck import MONTH_KEYS
-from condobuyuq2026.input_deck import UTILITIES_CALIBRATION_OCCUPANCY_FROM_DECK
+from condobuyuq2026.input_deck import UTILITIES_CALIBRATION_OCCUPANCY_FROM_PLAN
 from condobuyuq2026.input_deck import UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY
 from condobuyuq2026.models.periods import bake_calendar_month_periods
 from scipy.optimize import brentq
@@ -459,8 +459,8 @@ def build_utilities_prior_model(ctx: RunContext, horizon_months: int = 120) -> d
     a personal_use plan sweep moves utilities without refitting.
 
     1. Calibrate (calibrate_utilities) against calibration_occupied_days_by_month ("history" = the previous
-       owner's rented + owner nights; a hand-entered map; or "deck" = the FALLBACK when there's no record of
-       past occupancy: this deck's own expected occupancy under the FIRST personal_use plan, see
+       owner's rented + owner nights; a hand-entered map; or "plan" = the FALLBACK when there's no record of
+       past occupancy: your own expected occupancy under the FIRST personal_use plan, see
        models.rental_priors.expected_occupied_days_by_month), capped at days in month (cap_occupied_days). This includes the GAINS OFFSET (calibrate_gains_offset), which sets
        the occupied/vacant balance points below the thermostat setpoints.
     2. SELF-CHECK: applying the calibration to its own occupancy, without add-ons, must reproduce
@@ -497,7 +497,7 @@ def build_utilities_prior_model(ctx: RunContext, horizon_months: int = 120) -> d
     deck_days, deck_warnings = cap_occupied_days(expected_occupied_days_by_month(ctx, first_plan))
     calibration_warnings: list[str]
     calibration_choice = config["calibration_occupied_days_by_month"]
-    if calibration_choice == UTILITIES_CALIBRATION_OCCUPANCY_FROM_DECK:
+    if calibration_choice == UTILITIES_CALIBRATION_OCCUPANCY_FROM_PLAN:
         calibration_days, calibration_warnings = deck_days, []
         calibration_source = (f"deck occupancy under personal_use plan '{first_plan}' (assumes the previous owner "
                               "used the unit like you will)")

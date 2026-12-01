@@ -1,5 +1,5 @@
 # Colorado state tax layer. Used two ways by src/condobuyuq2026/jurisdictions/ (ColoradoState):
-#   - as the PROPERTY state when input_deck.yaml's taxes.jurisdiction.state is CO: taxes Colorado-source
+#   - as the PROPERTY state when the inputs' taxes.jurisdiction.state is CO: taxes Colorado-source
 #     income (rent, sale gain) for residents and nonresidents alike, and supplies the property-tax model;
 #   - as the RESIDENCE state when scenario.residency_state is CO.
 # Statutory values only; each one's source is listed under `sources`. Update yearly and bump `as_of`.
@@ -39,7 +39,7 @@ property_tax:
   # Colorado's two-step mechanic (see jurisdictions/property_tax.py, ColoradoResidentialPropertyTax):
   # each component's assessed value = (actual value - its value reduction) x its assessment rate; tax =
   # assessed value x that component's mill levy. The mill levies themselves are property-specific
-  # (set per tax area, printed on the parcel's tax bill) and entered in input_deck.yaml's
+  # (set per tax area, printed on the parcel's tax bill) and entered in the inputs'
   # carrying_costs.property_tax.mill_levy, keyed by the component names below.
   model: colorado_residential
   # Only residential exists in current law for an STR condo: no Colorado law ties property-tax

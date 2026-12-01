@@ -446,7 +446,7 @@ def get_personal_use_plans(deck: dict[str, Any]) -> list[dict[str, Any]]:
     their names, user 2026-11-30). Returns a list of {"name", "personal_use_days_by_month" ({month: days},
     each 0..days in that month, no leap-day February)}. Names: lowercase letters, digits and _ (they go into
     results folder names). The FIRST plan is the default for deck-wide figures that need one occupancy (the
-    rental fit report, the manager comparison, utilities' `deck` calibration choice)."""
+    rental fit report, the manager comparison, utilities' `plan` calibration choice)."""
 
     raw_plans = deck["personal_use"].get("plans")
     if not isinstance(raw_plans, list) or not raw_plans:
@@ -724,7 +724,9 @@ MONTH_KEYS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oc
 DAYS_IN_MONTH = dict(zip(MONTH_KEYS, (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), strict=True))
 UTILITY_COMPONENTS = ("electric", "gas", "water", "sewer", "trash", "internet")
 UTILITY_BILL_KINDS = ("history", "estimate")
-UTILITIES_CALIBRATION_OCCUPANCY_FROM_DECK = "deck"
+UTILITIES_CALIBRATION_OCCUPANCY_FROM_PLAN = "plan"
+# The same option's name before 2026-12-01 (kept readable so OLD runs' stored inputs still re-run).
+UTILITIES_CALIBRATION_OCCUPANCY_LEGACY_PLAN = "deck"
 UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY = "history"
 
 
@@ -739,8 +741,8 @@ def get_utilities_prior_config(deck: dict[str, Any]) -> dict[str, Any]:
 
     Returns {"bills" (every entry, included or not: {"label", "include", "kind" (history | estimate),
     "year", "average_monthly_cost"} in that year's dollars -- combined into one closing-date average by
-    models.utilities.combine_utility_bills), "calibration_occupied_days_by_month" ("deck",
-    "history" or a {month: days} dict), "components" ({name: {"weight", "occupancy_fraction"}}, every name in
+    models.utilities.combine_utility_bills), "calibration_occupied_days_by_month" ("plan",
+    "history" or a {month: days} dict; the old name "deck" is read as "plan"), "components" ({name: {"weight", "occupancy_fraction"}}, every name in
     UTILITY_COMPONENTS, missing ones filled with zeros), "heating_type", "heating_share",
     "occupied_setpoint_f", "vacant_setpoint_f", "daily_temperature_std_f", "additional_flat_monthly" (list of {"label",
     "amount_usd"}), "seasonal_data_source", "latent"}."""
@@ -774,10 +776,12 @@ def get_utilities_prior_config(deck: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"{where}.bills: at least one entry must have include: true")
 
     calibration = entry["calibration_occupied_days_by_month"]
-    if calibration not in (UTILITIES_CALIBRATION_OCCUPANCY_FROM_DECK, UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY):
+    if calibration == UTILITIES_CALIBRATION_OCCUPANCY_LEGACY_PLAN:
+        calibration = UTILITIES_CALIBRATION_OCCUPANCY_FROM_PLAN
+    if calibration not in (UTILITIES_CALIBRATION_OCCUPANCY_FROM_PLAN, UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY):
         if not isinstance(calibration, dict) or set(calibration) != set(MONTH_KEYS):
             raise ValueError(
-                f"{where}.calibration_occupied_days_by_month must be 'deck', 'history' or a map of all 12 months "
+                f"{where}.calibration_occupied_days_by_month must be 'plan', 'history' or a map of all 12 months "
                 f"({', '.join(MONTH_KEYS)}), got {calibration!r}"
             )
         bad = {m: d for m, d in calibration.items() if not _is_number(d) or d < 0}

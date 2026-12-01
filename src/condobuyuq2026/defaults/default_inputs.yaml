@@ -3,7 +3,7 @@
 # Change it on the GUI's Developer page ("Update the default inputs") or by hand. What each field means:
 # README.md, section 5 ("Input reference"). Worked, realistic inputs: src/condobuyuq2026/examples/.
 
-format_version: 1
+format_version: 2
 inputs:
   scenario:
     reference: rent
@@ -60,7 +60,7 @@ inputs:
     utilities:
       bills:
         - {label: bill_1, include: true, kind: estimate, year: 2026, average_monthly_cost: 0}
-      calibration_occupied_days_by_month: deck
+      calibration_occupied_days_by_month: plan
       components:
         electric: {weight: 0.0, occupancy_fraction: 0.0}
         gas: {weight: 0.0, occupancy_fraction: 0.0}

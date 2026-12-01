@@ -1,7 +1,7 @@
 # Federal (United States) tax layer. ALWAYS ON: every run uses it, whatever state/county/municipality
-# input_deck.yaml's taxes.jurisdiction selects. Read by src/condobuyuq2026/jurisdictions/ (FederalLayer).
+# the inputs' taxes.jurisdiction selects. Read by src/condobuyuq2026/jurisdictions/ (FederalLayer).
 #
-# Statutory values only (the law), never household facts: those live in input_deck.yaml's taxes section.
+# Statutory values only (the law), never household facts: those are inputs (taxes section).
 # Every value names its source under `sources` (keyed by field). Update this file when the law or the
 # yearly inflation tables change, and bump `as_of`.
 #

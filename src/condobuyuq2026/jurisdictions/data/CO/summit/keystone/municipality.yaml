@@ -1,5 +1,5 @@
 # Town of Keystone, Colorado (Summit County): municipality tax layer (under CO/summit/). Read by
-# src/condobuyuq2026/jurisdictions/ (MunicipalityLayer). Turn it on with input_deck.yaml's
+# src/condobuyuq2026/jurisdictions/ (MunicipalityLayer). Turn it on with the inputs'
 # taxes.jurisdiction.municipality: keystone. Incorporated 2024.
 # Statutory values only; each one's source is listed under `sources`. Bump `as_of` when updated.
 

@@ -99,7 +99,7 @@ export function renderCalibration(wrap, onChange, err) {
   const u = deck.carrying_costs.utilities;
   const s = el("select"); s.setAttribute("aria-label", "Calibration occupancy");
   [["history", "history · the previous owner's real nights (section 7 history sources with owner nights)"],
-   ["deck", "deck · assume the previous owner used it like you will"],
+   ["plan", "plan · assume the previous owner used it like you will (your first personal-use plan)"],
    ["map", "12-month map · enter occupied days yourself"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; s.append(o); });
   s.value = typeof u.calibration_occupied_days_by_month === "string" ? u.calibration_occupied_days_by_month : "map";
   const gridBox = el("div");
@@ -118,7 +118,7 @@ export function renderCalibration(wrap, onChange, err) {
     note.textContent = c === "history"
       ? (hist.length ? "Uses: " + hist.map((x) => x.label).join("; ") + "." + (mismatch ? " Warning: history bills are from " + billYears.join(", ") + " but this occupancy is from " + histYears.join(", ") + "; the years should match." : "")
         : "No included history source has owner nights yet. The run will stop with an error until one does.")
-      : c === "deck" ? "Your own predicted rented nights plus your personal use." : "Occupied days (rented + owner) in each calendar month.";
+      : c === "plan" ? "Your own predicted rented nights plus your personal use under the first personal-use plan." : "Occupied days (rented + owner) in each calendar month.";
   };
   s.addEventListener("change", () => {
     u.calibration_occupied_days_by_month = s.value === "map" ? Object.fromEntries(MONTH_KEYS.map((m) => [m, 10])) : s.value;

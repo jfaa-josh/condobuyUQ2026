@@ -31,9 +31,20 @@ from typing import Any
 from condobuyuq2026.input_deck import validate_deck
 from condobuyuq2026.store import Store
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 # Upgraders for stored inputs: {old format version: function(inputs) -> inputs at old version + 1}.
-MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {}
+
+
+def _v1_to_v2(inputs: dict[str, Any]) -> dict[str, Any]:
+    """2026-12-01: carrying_costs.utilities.calibration_occupied_days_by_month's option "deck" renamed "plan"."""
+    inputs = copy.deepcopy(inputs)
+    utilities = (inputs.get("carrying_costs") or {}).get("utilities")
+    if isinstance(utilities, dict) and utilities.get("calibration_occupied_days_by_month") == "deck":
+        utilities["calibration_occupied_days_by_month"] = "plan"
+    return inputs
+
+
+MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _v1_to_v2}
 
 
 def migrate_inputs(inputs: dict[str, Any], version: Any) -> dict[str, Any]:

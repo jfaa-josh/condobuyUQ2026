@@ -1,5 +1,5 @@
 # Summit County, Colorado: county tax layer (under CO/). Read by src/condobuyuq2026/jurisdictions/
-# (CountyLayer). Turn it on with input_deck.yaml's taxes.jurisdiction.county: summit.
+# (CountyLayer). Turn it on with the inputs' taxes.jurisdiction.county: summit.
 # Statutory values only; each one's source is listed under `sources`. Bump `as_of` when updated.
 
 name: Summit County
