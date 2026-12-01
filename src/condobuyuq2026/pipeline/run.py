@@ -1,5 +1,6 @@
 """Running the pipeline (stages from pipeline.stages, in dependency order).
 
+execute_run(ctx)  a complete run (freshness check, a new run in the database, run_pipeline) -- main.py and the API.
 run_pipeline(ctx)  a full run: every build stage, the scenario set, every rent case and buy scenario stage by stage
                    (each result kept on the case and saved in the run database, with its plot data), then the
                    run-level outputs. ctx must have a run attached (store.Store.start_run).
@@ -10,11 +11,17 @@ rerun_stage(...)   ONE stage, for one case (or a build stage), re-run in a NEW r
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from datetime import datetime
 from typing import Any
 
 from condobuyuq2026.context import RunContext
+from condobuyuq2026.freshness import (
+    FORECAST_MODEL_BUILD_SCRIPTS,
+    is_forecast_model_stale,
+    refresh_stale_forecast_models,
+)
 from condobuyuq2026.pipeline.outputs import collect_warnings, finish_run, summary_table
 from condobuyuq2026.pipeline.stages import BUILD_STAGES, Case, CaseStage, case_stages, find_stage, ordered
 from condobuyuq2026.reporting import (
@@ -23,6 +30,7 @@ from condobuyuq2026.reporting import (
     print_reference_report,
     print_run_manifest_report,
     print_run_summary_report,
+    print_stale_forecast_models_warning,
 )
 from condobuyuq2026.results import reference_label, save_run_summary, scenario_label
 from condobuyuq2026.scenarios import get_scenario_set
@@ -100,6 +108,32 @@ def run_pipeline(ctx: RunContext, stale_forecasts: list[str], started: datetime)
     manifest = finish_run(run, ctx, started, warnings)
     print_run_manifest_report(manifest, len(warnings), ctx.require_run().store.path)
     return manifest
+
+
+def execute_run(ctx: RunContext, refresh: bool = False) -> dict[str, Any]:
+    """A complete run from a context WITHOUT a run attached (RunContext.from_deck_file / from_session): the
+    forecast-data freshness check (warning only; refresh=True re-runs stale run/manual scripts -- live API calls),
+    a new "scenario_run" in the run database (inputs snapshot = the deck; session recorded if any), run_pipeline,
+    and "failed" status on any exception. Returns the manifest. Used by run/main.py and the API server."""
+    started = datetime.now().astimezone()
+    if refresh:
+        refresh_stale_forecast_models(ctx)
+    stale_forecasts = [
+        name for name in FORECAST_MODEL_BUILD_SCRIPTS
+        if is_forecast_model_stale(name, ctx.deck["forecast_models"][name]["model_name"], ctx.workspace)
+    ]
+    if stale_forecasts and not refresh:
+        print_stale_forecast_models_warning(stale_forecasts)
+    with Store(ctx.workspace) as store:
+        run = store.start_run("scenario_run", inputs_json=json.dumps(ctx.deck),
+                              session_id=ctx.session[0] if ctx.session else None,
+                              session_revision=ctx.session[1] if ctx.session else None)
+        ctx = dataclasses.replace(ctx, run=run)
+        try:
+            return run_pipeline(ctx, stale_forecasts, started)
+        except BaseException:
+            run.finish("failed")
+            raise
 
 
 def _closure(stage: CaseStage) -> tuple[set[str], set[str]]:

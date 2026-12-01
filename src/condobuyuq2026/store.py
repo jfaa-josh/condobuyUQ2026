@@ -8,6 +8,8 @@ Tables (see SCHEMA):
   models         every fitted model a run used or built, by name (a per-run snapshot: models are small)
   cases          the run's buy scenarios and rent cases (kind buy | rent, key = their readable label, fields)
   stage_results  each stage's result for a case (or the run itself: case kind "run"), exact and compressed
+  sessions       the inputs store (sessions.py): every saved revision of every session (inputs in the GUI's shape)
+  session_files  the input files each session revision names
   plots          plot data: one row per plot a run COULD draw -- plot type (see plotting.registry), owner (what it
                  belongs to: "model:<name>", "buy:<label>", "rent:<label>", "run"), title, the draw function's
                  arguments. A plot is drawn on demand (plotting.registry.render_plot); runs draw nothing.
@@ -46,6 +48,14 @@ CREATE TABLE IF NOT EXISTS plots (
     plot_id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, plot_type TEXT NOT NULL,
     owner TEXT NOT NULL, title TEXT, payload BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT NOT NULL, revision INTEGER NOT NULL, name TEXT NOT NULL, saved TEXT NOT NULL,
+    format_version INTEGER NOT NULL, inputs_json TEXT NOT NULL, note TEXT, PRIMARY KEY (session_id, revision)
+);
+CREATE TABLE IF NOT EXISTS session_files (
+    session_id TEXT NOT NULL, revision INTEGER NOT NULL, filename TEXT NOT NULL, content BLOB NOT NULL,
+    PRIMARY KEY (session_id, revision, filename)
+);
 CREATE INDEX IF NOT EXISTS plots_by_type ON plots (plot_type, run_id);
 CREATE INDEX IF NOT EXISTS plots_by_run ON plots (run_id, owner);
 """
@@ -64,6 +74,15 @@ class Store:
         self.conn = sqlite3.connect(self.path)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Adds columns introduced after a database was created (SQLite's CREATE IF NOT EXISTS won't)."""
+        columns = {row[1] for row in self.conn.execute("PRAGMA table_info(runs)")}
+        with self.conn:
+            for column, kind in (("session_id", "TEXT"), ("session_revision", "INTEGER")):
+                if column not in columns:
+                    self.conn.execute(f"ALTER TABLE runs ADD COLUMN {column} {kind}")
 
     def __enter__(self) -> Store:
         return self
@@ -74,13 +93,16 @@ class Store:
     def close(self) -> None:
         self.conn.close()
 
-    def start_run(self, kind: str, label: str | None = None, inputs_json: str | None = None) -> RunHandle:
-        """A new run (status "running"); its id is the UTC start time plus a short random suffix."""
+    def start_run(self, kind: str, label: str | None = None, inputs_json: str | None = None,
+                  session_id: str | None = None, session_revision: int | None = None) -> RunHandle:
+        """A new run (status "running"); its id is the UTC start time plus a short random suffix. session_id /
+        session_revision record which saved session (sessions.py) the inputs came from, if any."""
         run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(2)
         with self.conn:
             self.conn.execute(
-                "INSERT INTO runs (run_id, kind, label, started, status, inputs_json) VALUES (?, ?, ?, ?, ?, ?)",
-                (run_id, kind, label, _now(), "running", inputs_json),
+                "INSERT INTO runs (run_id, kind, label, started, status, inputs_json, session_id, session_revision) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (run_id, kind, label, _now(), "running", inputs_json, session_id, session_revision),
             )
         return RunHandle(self, run_id)
 
@@ -99,8 +121,10 @@ class Store:
 
     def list_runs(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(
-            "SELECT run_id, kind, label, started, finished, status FROM runs ORDER BY started DESC").fetchall()
-        return [dict(zip(("run_id", "kind", "label", "started", "finished", "status"), row, strict=True)) for row in rows]
+            "SELECT run_id, kind, label, started, finished, status, session_id, session_revision FROM runs "
+            "ORDER BY started DESC").fetchall()
+        keys = ("run_id", "kind", "label", "started", "finished", "status", "session_id", "session_revision")
+        return [dict(zip(keys, row, strict=True)) for row in rows]
 
     def list_plots(self, plot_type: str | None = None, run_id: str | None = None) -> list[dict[str, Any]]:
         """Plot data available (no payloads): what the visualization page offers for a plot type."""

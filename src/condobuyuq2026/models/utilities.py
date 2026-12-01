@@ -4,6 +4,8 @@ costs scenarios multiply by their own predicted occupied/vacant days (FORECAST).
 
 from __future__ import annotations
 
+import io
+
 from typing import Any
 
 import pandas as pd
@@ -134,7 +136,9 @@ def load_temperature_seasonal_data(filename: str, ctx: RunContext) -> dict[str, 
     """Loads the input file <workspace>/inputs/files/<filename> (columns "month","avg_temp_f" -- see
     carrying_costs.utilities.seasonal_data_source's deck comment) into {month: avg_temp_f}. Raises ValueError
     unless the rows are exactly MONTH_KEYS, in order -- every month-keyed dict here relies on that order."""
-    df = pd.read_csv(ctx.workspace.input_file(filename))
+    content = ctx.read_input_file(filename)
+    assert content is not None
+    df = pd.read_csv(io.BytesIO(content))
     temperatures = dict(zip(df["month"], df["avg_temp_f"].astype(float), strict=True))
     if tuple(temperatures) != MONTH_KEYS:
         raise ValueError(f"input file {filename}: months must be exactly {MONTH_KEYS} in order, got {tuple(temperatures)}")

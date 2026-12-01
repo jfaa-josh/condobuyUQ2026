@@ -4,6 +4,8 @@ Denver-to-Keystone linear calibration against the property's known reassessments
 
 from __future__ import annotations
 
+import io
+
 from typing import Any, cast
 
 import numpy as np
@@ -427,9 +429,9 @@ def load_market_value_history(ctx: RunContext) -> list[dict[str, Any]]:
 
     filename = config["validation_data_source"]
     if filename:
-        path = ctx.workspace.input_file(filename)
-        if path.exists():
-            df = pd.read_csv(path)
+        content = ctx.read_input_file(filename, required=False)
+        if content is not None:
+            df = pd.read_csv(io.BytesIO(content))
             records.extend(
                 {
                     "effective_year": int(row["effective_year"]),

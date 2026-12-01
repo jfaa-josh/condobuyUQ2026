@@ -141,6 +141,7 @@ def run_manifest(run: dict[str, Any], ctx: RunContext, started: datetime,
         "code": {"git_commit": _git("rev-parse", "HEAD"),
                  "uncommitted_changes": None if status is None else bool(status)},
         "deck": _deck_record(ctx),
+        "session": {"session_id": ctx.session[0], "revision": ctx.session[1]} if ctx.session else None,
         "workspace": ctx.workspace.root.as_posix(),
         "run_settings": {
             "report_quantiles": get_report_quantiles(deck),
