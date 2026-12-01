@@ -37,13 +37,11 @@ from typing import Any, cast
 import yaml
 
 from condobuyuq2026.paths import REPO_ROOT
-from condobuyuq2026.utils.ou_fitting import load_fit
 
 if TYPE_CHECKING:
-    from condobuyuq2026.context import RunContext
+    pass
 
 DECK_PATH = REPO_ROOT / "input_deck.yaml"
-_OU_FIT_KEYS = frozenset({"alpha", "beta", "i_inf", "tau", "sig", "i0", "phi_monthly"})
 DERIVED_LATENT_COMPONENTS = ("market", "home_price", "general")
 
 
@@ -499,7 +497,7 @@ def get_hoa_dues_config(deck: dict[str, Any]) -> dict[str, Any]:
     see that field's own deck comment for the full reasoning). Two separate REAL truth inputs --
     `initial_annual_dues` (the regular monthly-billed dues, annualized) and
     `initial_annual_association_dues` (a separate once-a-year special charge) -- are COMBINED into
-    ONE value (utils.prior_utils.build_hoa_dues_prior_model) that gets grown/uncertain TOGETHER via
+    ONE value (models.carrying_cost_priors.build_hoa_dues_prior_model) that gets grown/uncertain TOGETHER via
     `latent` (construction_cost)'s own fitted OU process: the user's own explicit call, so the
     association charge shares in the same growth and uncertainty as the rest instead of being frozen
     at today's dollar amount forever. No hand-elicited cv (0% uncertain at h=0, same role as
@@ -526,7 +524,7 @@ def get_insurance_config(deck: dict[str, Any]) -> dict[str, Any]:
     about it too). `initial_guess_premium` is a genuine hand-elicited guess; its own point-uncertainty
     is DERIVED from `latent`'s own fitted process rather than a separately hand-picked cv -- see
     get_maintenance_config's own docstring for the exact reasoning, shared identically here (both
-    built by utils.prior_utils's shared _build_guess_plus_growth_model). Returns
+    built by models.carrying_cost_priors's shared _build_guess_plus_growth_model). Returns
     {"initial_guess_premium", "latent"}."""
 
     entry = deck["carrying_costs"]["insurance_annual"]
@@ -538,7 +536,7 @@ def get_maintenance_config(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps carrying_costs.maintenance_annual's GUESS+GROWTH shape: there's no real truth data for
     TODAY's maintenance cost -- `initial_guess_mean` is a genuine hand-elicited guess, so there IS
     real point-in-time uncertainty about it. Rather than a separately hand-picked cv, that
-    point-uncertainty is DERIVED from `latent`'s own fitted process (see utils.prior_utils.
+    point-uncertainty is DERIVED from `latent`'s own fitted process (see models.carrying_cost_priors.
     _build_guess_plus_growth_model for the exact formula: the OU process's own marginal/stationary
     rate variance, sig^2*tau/2, applied as a CONSTANT extra_log_variance -- i.e. "how uncertain is a
     plausible guess about the level right now," not "how much does this compound over a 10-year
@@ -558,8 +556,8 @@ def get_market_value_config(deck: dict[str, Any]) -> dict[str, Any]:
     "first_reassessment_year" (an int -- 1 = the January immediately after closing_year, see that
     field's own deck comment), "latent", "validation_data_source" (a filename under workspace/inputs/files/, or
     None if the field is absent/blank -- see that field's own deck comment; used by
-    utils.prior_utils.load_market_value_history)}. Used by carrying_costs.project_market_value_schedule
-    and utils.prior_utils.build_market_value_change_magnitude."""
+    models.market_value.load_market_value_history)}. Used by carrying_costs.project_market_value_schedule
+    and models.market_value.build_market_value_change_magnitude."""
 
     entry = deck["carrying_costs"]["property_tax"]["market_value"]
     _expect_kind(entry, "market_value_schedule", "carrying_costs.property_tax.market_value")
@@ -659,15 +657,15 @@ def _is_number(value: Any) -> bool:
 def get_utilities_prior_config(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps and VALIDATES carrying_costs.utilities' THREE-CATEGORY shape (redesigned 2026-11-22,
     replacing the temperature-sine seasonal shape -- see the deck comment and
-    utils.prior_utils.build_utilities_prior_model). Validated here because every bad value below
+    models.utilities.build_utilities_prior_model). Validated here because every bad value below
     would otherwise yield a silently wrong calibration rather than a crash (e.g. weights not summing
     to 1 would make year 1 no longer match the observed bill). heating_type itself is checked by
-    carrying_costs.resolve_heating_type, next to the HEATING_TYPES table it indexes (that table
+    models.utilities.resolve_heating_type, next to the HEATING_TYPES table it indexes (that table
     can't live here: carrying_costs imports this module, not the other way around).
 
     Returns {"bills" (every entry, included or not: {"label", "include", "kind" (history | estimate),
     "year", "average_monthly_cost"} in that year's dollars -- combined into one closing-date average by
-    utils.prior_utils.combine_utility_bills), "calibration_occupied_days_by_month" ("deck",
+    models.utilities.combine_utility_bills), "calibration_occupied_days_by_month" ("deck",
     "history" or a {month: days} dict), "components" ({name: {"weight", "occupancy_fraction"}}, every name in
     UTILITY_COMPONENTS, missing ones filled with zeros), "heating_type", "heating_share",
     "occupied_setpoint_f", "vacant_setpoint_f", "daily_temperature_std_f", "additional_flat_monthly" (list of {"label",
@@ -986,82 +984,15 @@ def get_build_horizon_months(deck: dict[str, Any]) -> int:
     return 12 * max(horizons)
 
 
-def snapshot_forecast_model_fits(ctx: RunContext) -> list[str]:
-    """Copies each forecast_models entry's founding fit -- <workspace>/models/<model_name>/fit.json, written by
-    its run/manual/build_*.py script (live API data) -- into the current run's model snapshot, so the run is
-    self-contained and every later read comes from the run. Returns the model names copied."""
-    names = []
-    for name in DERIVED_LATENT_COMPONENTS:
-        model_name = get_forecast_model_name(name, ctx.deck)
-        path = ctx.workspace.model_dir(model_name) / "fit.json"
-        if not path.exists() or path.stat().st_size == 0:
-            raise FileNotFoundError(
-                f"forecast_models.{name} names model {model_name!r}, but {path} doesn't exist or is empty -- run its "
-                "build script (run/manual/build_general_price_model.py, build_co_home_price_model.py or "
-                "build_market_model.py) first."
-            )
-        ctx.require_run().save_model(model_name, load_fit(path))
-        names.append(model_name)
-    return names
-
-
-def _load_checked_fit(model_name: str, ctx: RunContext) -> dict[str, float]:
-    """Loads OU fit `model_name` from the current run's model snapshot (store.RunHandle.load_model: a founding
-    fit copied in at run start by snapshot_forecast_model_fits, or a derived latent built this run) and checks
-    it's well-formed enough to use as a process: it has every key fit_annual_ou produces, and phi_monthly is a
-    valid AR(1) persistence (0 < phi < 1 -- outside that range the fit isn't a proper mean-reverting process;
-    see utils.ou_fitting.fit_annual_ou).
-    """
-    fit = ctx.require_run().load_model(model_name)
-    missing = _OU_FIT_KEYS - fit.keys()
-    if missing:
-        raise ValueError(f"Fit for model {model_name!r} is missing keys: {sorted(missing)}.")
-    if not (0 < fit["phi_monthly"] < 1):
-        raise ValueError(
-            f"Fit for model {model_name!r} has phi_monthly={fit['phi_monthly']!r}, outside (0, 1) -- "
-            "not a valid mean-reverting process."
-        )
-    return fit
-
-
 def get_forecast_model_name(name: str, deck: dict[str, Any]) -> str:
     """Returns forecast_models.<name>.model_name (e.g. "fred_denver_homes_1987_1_2026_8" for
     "home_price") -- the raw string identifying which model this founding process resolves to, for
     a caller that needs to locate that model's raw historical data (workspace/data/raw/<model_name>.csv, see
-    manual_utils.raw_csv_path) rather than its fitted OU parameters (see get_fitted_forecast_model
+    data_sources.raw_csv_path) rather than its fitted OU parameters (see get_fitted_forecast_model
     for that). name must be one of DERIVED_LATENT_COMPONENTS -- a derived_latents entry has no raw
     data of its own (it's a synthetic weighted combination, not fetched from anywhere)."""
 
     return deck["forecast_models"][name]["model_name"]
-
-
-def get_fitted_forecast_model(name: str, ctx: RunContext) -> dict[str, float]:
-    """Resolves forecast_models.<name> -- an entry that just names a model fit (model_name) rather
-    than holding hand-elicited distribution parameters inline (no `kind` at all -- see the deck's
-    schema reference) -- to its checked, loaded fit (see _load_checked_fit). Callers use the fit
-    as-is (e.g. via utils.ou_fitting.project_term_structure/project_monthly_rate, or
-    fit["phi_monthly"] directly) -- no conversion into some other shape needed.
-    """
-    deck = ctx.deck
-    return _load_checked_fit(deck["forecast_models"][name]["model_name"], ctx)
-
-
-def get_forecast_model_general(ctx: RunContext) -> dict[str, float]:
-    """Resolves forecast_models.general -- see get_fitted_forecast_model. Fit built by
-    run/manual/build_general_price_model.py."""
-    return get_fitted_forecast_model("general", ctx)
-
-
-def get_forecast_model_home_price(ctx: RunContext) -> dict[str, float]:
-    """Resolves forecast_models.home_price -- see get_fitted_forecast_model. Fit built by
-    run/manual/build_co_home_price_model.py."""
-    return get_fitted_forecast_model("home_price", ctx)
-
-
-def get_forecast_model_market(ctx: RunContext) -> dict[str, float]:
-    """Resolves forecast_models.market -- see get_fitted_forecast_model. Fit built by
-    run/manual/build_market_model.py."""
-    return get_fitted_forecast_model("market", ctx)
 
 
 def get_derived_latents(deck: dict[str, Any]) -> dict[str, dict[str, float]]:
@@ -1084,27 +1015,3 @@ def get_derived_latents(deck: dict[str, Any]) -> dict[str, dict[str, float]]:
             )
         result[name] = weights
     return result
-
-
-def get_derived_latent_fit(name: str, ctx: RunContext) -> dict[str, float]:
-    """Resolves derived_latents.<name>'s own BUILT fit (workspace/models/derived_variables/<name>/fit.json --
-    see manual_utils.build_derived_latent_model) to its checked, loaded fit (see
-    _load_checked_fit -- the same validation get_fitted_forecast_model uses for forecast_models, at
-    a different path). name must be an actual derived_latents entry (construction_cost/insurance/
-    maintenance/adr/utilities) -- for a `growth.latent` that might instead name one of the three
-    FOUNDING processes (general/home_price/market, e.g. carrying_costs.property_tax.market_value's
-    own growth), use get_growth_fit instead, which dispatches to whichever this actually is."""
-    return _load_checked_fit(f"derived_variables/{name}", ctx)
-
-
-def get_growth_fit(name: str, ctx: RunContext) -> dict[str, float]:
-    """Resolves a `growth.latent` reference to its fitted OU model, whichever kind of process it
-    names: one of the three FOUNDING processes (DERIVED_LATENT_COMPONENTS: general/home_price/
-    market -- e.g. carrying_costs.property_tax.market_value's own growth, via
-    get_fitted_forecast_model) or a derived_latents entry (construction_cost/insurance/maintenance/
-    adr/utilities -- e.g. hoa_dues_annual's, via get_derived_latent_fit). Prefer this over calling
-    either directly when the caller doesn't already know which kind a given `growth.latent` name is
-    -- every utils.prior_utils.build_* carrying-cost-prior function does."""
-    if name in DERIVED_LATENT_COMPONENTS:
-        return get_fitted_forecast_model(name, ctx)
-    return get_derived_latent_fit(name, ctx)

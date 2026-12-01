@@ -12,7 +12,7 @@ reference cases it should actually be compared against, and skimming the list ga
 buy cases, but only 3 distinct reference cases are actually needed."
 
 Now: each buy scenario carries "reference_id" (e.g. 2), a key into a SEPARATE reference_cases dict
-returned alongside it. This is what makes runner.run_scenarios' run-once-per-distinct-reference /
+returned alongside it. This is what makes pipeline.run.run_cases' run-once-per-distinct-reference /
 cache-and-pair strategy possible -- see that module. reference_id is a plain integer, not "rent_2"
 -- "rent" is scenario.reference's value TODAY, but nothing here should assume it's the only
 reference option a future deck revision might add.
@@ -53,9 +53,9 @@ def get_scenario_set(
     - scenarios: input_deck.get_scenarios' buy-side sweep, each dict carrying "reference_id" (one
       of reference_cases' own keys) in place of a bare, always-"rent" "reference" field -- look its
       matching reference case up via reference_cases[scenario["reference_id"]] (see
-      runner.run_scenarios). Also carries "acquisition" (acquisition.compute_acquisition_costs'
+      pipeline.run.run_cases). Also carries "acquisition" (acquisition.compute_acquisition_costs'
       full result) -- computed here anyway to read total_cash_outlay for dedup, so it's stored
-      rather than thrown away; runner.run_scenarios reuses it instead of recomputing.
+      rather than thrown away; pipeline.run.run_cases reuses it instead of recomputing.
     """
     deck = ctx.deck
     buy_scenarios = get_scenarios(deck)

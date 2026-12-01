@@ -137,7 +137,7 @@ def plot_rental_prior(
 
 
 def plot_manager_comparison(payload: dict[str, Any], save_path: Path) -> Path:
-    """utils.rental_prior_utils.build_manager_comparison's net_by_manager.png. Left: year-1 GROSS rent --
+    """models.manager_comparison.build_manager_comparison's manager_comparison plot. Left: year-1 GROSS rent --
     the fitted prior (bar: expected, whiskers: report band solid / outer band dashed) and each source on its
     own (dots). Right: year-1 NET rent you keep under each manager's fees -- the fitted prior's expected net
     (bar + whiskers) and each source's own net (dots; big filled dot = the source tagged with THAT manager,

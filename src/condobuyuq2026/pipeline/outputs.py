@@ -38,7 +38,7 @@ SWEPT_FIELDS = ("alternative", "horizon_years", "residency_state", "purchase_pri
 
 
 def summary_table(run: dict[str, Any], ctx: RunContext) -> pd.DataFrame:
-    """One row per buy scenario (runner.run_scenarios' result): its label (results.scenario_label), the swept
+    """One row per buy scenario (pipeline.run.run_cases' result): its label (results.scenario_label), the swept
     values, its reference case, and the ΔW headline numbers (see the module docstring)."""
     rows = []
     for scenario in run["scenarios"]:

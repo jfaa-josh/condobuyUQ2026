@@ -27,13 +27,13 @@ from condobuyuq2026.input_deck import (
     get_rental_manager,
 )
 from condobuyuq2026.jurisdictions import load_federal_layer
-from condobuyuq2026.rental_operations import rented_nights_by_month
+from condobuyuq2026.models.rental_priors import rented_nights_by_month
 
 
 def get_annual_rented_days(ctx: RunContext, plan: str | None = None) -> float:
     """Annual rented days for the day-count rules: the fitted MEDIAN rented nights per month (capped at
     the nights you leave available under personal_use plan `plan`; None -> the first), summed -- a threshold
-    rule, so the median, not the mean (see rental_operations.rented_nights_by_month). Uncertain occupancy
+    rule, so the median, not the mean (see models.rental_priors.rented_nights_by_month). Uncertain occupancy
     could flip the class in a given year; not modeled."""
     return sum(rented_nights_by_month(ctx, "median", plan=plan).values())
 

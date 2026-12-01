@@ -10,7 +10,7 @@ from typing import Any
 
 
 def print_rental_operations_prior_build_report(results: dict[str, dict[str, Any]]) -> None:
-    """Prints the rental_operations prior build (utils.rental_prior_utils.build_rental_operations_prior_models):
+    """Prints the rental_operations prior build (models.rental_priors.build_rental_operations_prior_models):
     where each prior was saved, its fitted annual median and band, your annual rented nights, and any fit
     warnings."""
     print("\nSaving rental_operations priors to the run (models rental_operations_priors/*)...")
@@ -30,7 +30,7 @@ def print_rental_operations_prior_build_report(results: dict[str, dict[str, Any]
 
 def print_derived_latent_build_report(results: dict[str, dict[str, Any]]) -> None:
     """Prints one line per derived_latents entry build result -- results as returned by
-    utils.manual_utils.build_all_derived_latent_models (name -> {"model", "plots"})."""
+    models.derived_latents.build_all_derived_latent_models (name -> {"model", "plots"})."""
     print("\nSaving derived variables to the run (models derived_variables/*)...")
     for name, result in results.items():
         print(f"{name}: saved model {result['model']} + {len(result['plots'])} plot(s) of data")
@@ -38,10 +38,10 @@ def print_derived_latent_build_report(results: dict[str, dict[str, Any]]) -> Non
 
 def print_carrying_cost_prior_build_report(results: dict[str, dict[str, Any]]) -> None:
     """Prints one line per carrying_costs prior build result -- results as returned by
-    utils.prior_utils.build_all_carrying_cost_prior_models (name -> {"model", "plots", ...}).
-    For market_value (the one INFORMED entry, see carrying_costs.INFORMED_CARRYING_COST_PRIORS), if
+    models.carrying_cost_priors.build_all_carrying_cost_prior_models (name -> {"model", "plots", ...}).
+    For market_value (the one INFORMED entry, see models.prior_store.INFORMED_CARRYING_COST_PRIORS), if
     at least 2 real observations exist, also prints the fitted Denver-to-Keystone calibration line
-    (utils.prior_utils.fit_market_value_calibration's own slope/intercept) plus one line per
+    (models.market_value.fit_market_value_calibration's own slope/intercept) plus one line per
     observation showing how far the fitted line's own prediction is from what was actually recorded
     -- so it's visible on every run how well the line fits the known data, not just in the saved
     plot."""
@@ -66,7 +66,7 @@ def print_carrying_cost_prior_build_report(results: dict[str, dict[str, Any]]) -
 
 
 def print_utilities_build_report(report: dict[str, Any]) -> None:
-    """Prints utilities' three-category build details (utils.prior_utils.build_utilities_prior_model):
+    """Prints utilities' three-category build details (models.utilities.build_utilities_prior_model):
     the RESOLVED heating type (so a wrong heating_type code is obvious on every run), the three
     calibrated pools and their rates, year 1 excluding add-ons (which the build already checked equals
     12 x the observed average) with the add-on total reported SEPARATELY (add-ons intentionally raise
@@ -101,7 +101,7 @@ def print_utilities_build_report(report: dict[str, Any]) -> None:
     jan, jul = daily["jan"], daily["jul"]
     print(f"  utilities daily costs (closing-date $, before growth; what scenarios multiply by their own days): "
           f"jan vacant ${jan['vacant']:,.2f} / occupied ${jan['occupied']:,.2f}, "
-          f"jul vacant ${jul['vacant']:,.2f} / occupied ${jul['occupied']:,.2f} (all months in fit.json)")
+          f"jul vacant ${jul['vacant']:,.2f} / occupied ${jul['occupied']:,.2f} (all months in the saved utilities model)")
     print(
         f"  utilities year 1 (before growth): ${report['year_1_total_excluding_add_ons']:,.0f} excluding add-ons, "
         f"+ ${report['year_1_add_ons_total']:,.0f} add-ons (new costs on top of the previous owner's bill)"
@@ -366,7 +366,7 @@ def print_rent_reference_report(rent_reference: dict[str, Any]) -> None:
 
 def print_reference_cache_hit(reference_id: int) -> None:
     """Prints that reference_id's result is being reused rather than run again -- see
-    runner.run_scenarios, which runs each distinct reference case only once even though multiple
+    pipeline.run.run_cases, which runs each distinct reference case only once even though multiple
     buy scenarios may share it."""
     print(f"reference_id={reference_id}: reusing already-run result (not re-run)")
 
@@ -419,13 +419,13 @@ def print_run_summary_report(scenario_count: int) -> None:
 
 
 def print_run_manifest_report(manifest: dict[str, Any], warning_count: int, db_path: Path) -> None:
-    """One developer line: the run finished and where it lives (run_outputs.finish_run)."""
+    """One developer line: the run finished and where it lives (pipeline.outputs.finish_run)."""
     print(f"run {manifest['run_id']} completed: {manifest['scenario_count']} scenario(s), {len(manifest['models'])} "
           f"model(s), {manifest['plot_count']} plot(s) of data, {warning_count} warning(s)/note(s) -> {db_path}")
 
 
 def print_forecast_model_check_report(results: dict[str, dict[str, Any]]) -> None:
-    """utils.distribution_checks: one developer line per founding model (where its check plots went, and how often
+    """models.forecast_checks: one developer line per founding model (where its check plots went, and how often
     actual outcomes fell inside the report band at each horizon), then its coverage warnings."""
     print("\nChecking forecast models against their own data (plot data forecast_fit_check, forecast_horizon_check)...")
     for name, r in results.items():
@@ -440,7 +440,7 @@ def print_forecast_model_check_report(results: dict[str, dict[str, Any]]) -> Non
 
 
 def print_manager_comparison_report(result: dict[str, Any]) -> None:
-    """utils.rental_prior_utils.build_manager_comparison: where it went, and each manager's expected year-1 net."""
+    """models.manager_comparison.build_manager_comparison: where it went, and each manager's expected year-1 net."""
     nets = ", ".join(f"{m['name']} ${m['net_mean']:,.0f} (keeps {m['keep_fraction']:.1%})" for m in result["managers"])
     print(f"manager comparison: saved model {result['model']} + {result['plots']} plot(s) of data")
     print(f"  year 1 expected gross ${result['gross_mean']:,.0f}; net by manager: {nets}")

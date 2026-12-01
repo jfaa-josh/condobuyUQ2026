@@ -83,20 +83,15 @@ import pandas as pd
 from scipy.stats import norm
 
 from condobuyuq2026.context import RunContext
-from condobuyuq2026.carrying_costs import (
-    load_carrying_cost_prior_fit,
-    utilities_scenario_periods,
-    load_market_value_change_magnitude,
-    market_value_periods_to_tax_periods,
-    resolve_period,
-)
+from condobuyuq2026.models.prior_store import load_carrying_cost_prior_fit, load_market_value_change_magnitude
+from condobuyuq2026.carrying_costs import utilities_scenario_periods, market_value_periods_to_tax_periods
+from condobuyuq2026.models.periods import resolve_period
 from condobuyuq2026.input_deck import (
     DERIVED_LATENT_COMPONENTS,
     MONTH_KEYS,
     get_capital_markets_inputs,
     get_closing_date,
     get_derived_latents,
-    get_growth_fit,
     get_outer_band,
     get_personal_use_inputs,
     get_rent_reference_inputs,
@@ -104,6 +99,7 @@ from condobuyuq2026.input_deck import (
     get_report_quantiles,
     get_taxes_inputs,
 )
+from condobuyuq2026.models.fits import get_growth_fit
 from condobuyuq2026.rent_reference import LEASE_RENEWAL_MONTHS
 from condobuyuq2026.taxes import (
     INVESTMENT_ITEMS,
@@ -113,7 +109,7 @@ from condobuyuq2026.taxes import (
     owner_sale_tax_function,
     tax_effect,
 )
-from condobuyuq2026.utils.ou_fitting import project_term_structure
+from condobuyuq2026.models.ou import project_term_structure
 
 MARKET_LATENT = "market"
 RENT, BUY = 1, -1  # fund holder: +1 = the rent household, -1 = the buy household

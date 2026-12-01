@@ -3,7 +3,7 @@ mechanic from the selected tax jurisdiction -- for Colorado the two-step assessm
 system, local AND school components separately; see jurisdictions/property_tax.py and
 src/condobuyuq2026/jurisdictions/data/CO/state.yaml -- with the parcel's own mill levies from the deck), plus HOA dues,
 insurance, maintenance, and utilities -- each projected from its own pre-built carrying_cost_prior
-model (see utils.prior_utils.build_all_carrying_cost_prior_models, wired into run/main.py's build
+model (see models.carrying_cost_priors.build_all_carrying_cost_prior_models, wired into run/main.py's build
 stage, the same way derived_latents are). Special assessments get their own separate frequency x
 size model (compute_special_assessment) that is NEVER part of any carrying-cost total.
 
@@ -14,11 +14,11 @@ only-periodically-updated determination used for property tax specifically) -- s
 own docstring for why they're different.
 
 RUNTIME ONLY: this module is per-scenario load-and-scale logic, never fitting/building. Every
-carrying_cost_prior (including market_value) is built and saved UNSCALED by utils.prior_utils --
+carrying_cost_prior (including market_value) is built and saved UNSCALED by models.carrying_cost_priors --
 see that module's own docstring for why prior-BUILDING lives there, not here, and for
 INFORMED_CARRYING_COST_PRIORS/carrying_cost_prior_path below, which market_value's own build step
 also uses to know where to save (a single source of truth for the read/write path scheme, shared
-between the two modules without a circular import -- prior_utils.py imports FROM here, not the
+between the two modules without a circular import -- models.carrying_cost_priors.py imports FROM here, not the
 other way around).
 
 Deliberately NOT part of input_deck.py (deck loading/validation only) -- this is the section's own
@@ -34,127 +34,34 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm, poisson
+from scipy.stats import norm
 
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     DAYS_IN_MONTH,
     MONTH_KEYS,
     get_closing_date,
-    get_forecast_model_home_price,
-    get_growth_fit,
     get_outer_band,
     get_property_tax_inputs,
     get_report_quantiles,
     get_tax_jurisdiction_selection,
 )
+from condobuyuq2026.models.fits import get_forecast_model_home_price, get_growth_fit
 from condobuyuq2026.jurisdictions import load_tax_jurisdiction
-from condobuyuq2026.rental_operations import expected_occupied_days_by_month, rented_nights_by_month
-from condobuyuq2026.utils.ou_fitting import project_term_structure
-
-# Heating systems for carrying_costs.utilities.heating_type (2026-11-22). Hardcoded reference data, not
-# deck fields: these are equipment physics, not property-specific inputs. `carrier` is the utility
-# component whose bill holds the heating cost; `cop` (coefficient of performance: heat delivered per unit
-# of electricity) scales an electric-resistance-equivalent heating_share down for heat pumps.
-#   1: electric resistance converts electricity to heat 1:1 by definition (COP 1.0).
-#   2: cold-climate heat pumps: NEEP's ccASHP specification requires COP >= 1.75 at 5°F; 2.0 is a
-#      conservative SEASONAL average for a high-altitude Colorado winter (much of it far colder than the
-#      mild-climate ratings, ~3+).
-#   3: a standard heat pump leaning on resistance backup in deep cold averages well below its rating:
-#      1.5 sits between pure resistance (1.0) and the cold-climate unit above.
-#   4: gas furnace/boiler: the gas bill carries the heat (heating_share applies to it directly), plus
-#      the blower fan's electricity -- NYSERDA measured ~5-9 kWh of blower electricity per MMBtu of
-#      furnace heat; modeled simply as GAS_FURNACE_BLOWER_ELECTRIC_SHARE of the ELECTRIC bill (user
-#      decision 2026-11-22: avoids needing gas/electric prices to convert).
-#   0: heat supplied by the HOA/common system -- nothing on this unit's own bill.
-HEATING_TYPES: dict[int, dict[str, Any]] = {
-    0: {"name": "HOA/common heat", "carrier": None, "cop": None},
-    1: {"name": "electric resistance (baseboard/wall/radiant)", "carrier": "electric", "cop": 1.0},
-    2: {"name": "cold-climate heat pump", "carrier": "electric", "cop": 2.0},
-    3: {"name": "standard heat pump with resistance backup", "carrier": "electric", "cop": 1.5},
-    4: {"name": "gas furnace/boiler", "carrier": "gas", "cop": None},
-}
-GAS_FURNACE_BLOWER_ELECTRIC_SHARE = 0.05
-
-
-def resolve_heating_type(heating_type: int, heating_share: float, components: dict[str, dict[str, float]]) -> dict[str, Any]:
-    """Resolves carrying_costs.utilities' heating_type code + heating_share into how much of each
-    component's bill is space heating. Raises ValueError for an unknown code, or a heating carrier
-    whose weight is 0 (e.g. code 4 with gas weight 0 -- the heat would have nowhere to come from).
-
-    For electric codes (1-3), heating_share S is stated as if heated by electric RESISTANCE, so a heat
-    pump with coefficient of performance COP uses S/COP for the same heat while the non-heating
-    1 - S is unchanged. Re-expressed as a share of the (smaller) actual electric bill:
-        effective share s = (S/COP) / (S/COP + 1 - S)
-    For gas (code 4): s = S of the gas bill, plus GAS_FURNACE_BLOWER_ELECTRIC_SHARE of the electric bill.
-
-    Returns {"heating_type", "name", "carrier", "cop", "heating_share" (as entered),
-    "heating_fraction_by_component" ({component: share of THAT component's bill that is heating})}."""
-    if heating_type not in HEATING_TYPES:
-        raise ValueError(
-            f"carrying_costs.utilities.heating_type must be one of {sorted(HEATING_TYPES)}, got {heating_type!r}"
-        )
-    spec = HEATING_TYPES[heating_type]
-    carrier, cop = spec["carrier"], spec["cop"]
-    fractions = {name: 0.0 for name in components}
-    if carrier is not None:
-        if components[carrier]["weight"] == 0:
-            raise ValueError(
-                f"carrying_costs.utilities.heating_type {heating_type} ({spec['name']}) heats with {carrier}, "
-                f"but components.{carrier}.weight is 0 -- give {carrier} a weight or pick another heating_type"
-            )
-        if cop is None:  # gas furnace/boiler
-            fractions[carrier] = heating_share
-            fractions["electric"] = GAS_FURNACE_BLOWER_ELECTRIC_SHARE
-        else:
-            per_cop = heating_share / cop
-            fractions[carrier] = per_cop / (per_cop + 1 - heating_share)
-    return {
-        "heating_type": heating_type,
-        "name": spec["name"],
-        "carrier": carrier,
-        "cop": cop,
-        "heating_share": heating_share,
-        "heating_fraction_by_component": fractions,
-    }
-
-
-# Which carrying_cost_prior entries are "informed" (checked against REAL historical data for that
-# specific variable, not just a pure growth/derived-latent extrapolation -- see
-# utils.prior_utils.build_market_value_informed_model) vs "uninformed" (everything else: a
-# hand-elicited level scaled by a growth latent, no variable-specific real data behind it).
-INFORMED_CARRYING_COST_PRIORS = frozenset({"market_value"})
-
-
-def carrying_cost_prior_path(name: str) -> str:
-    """workspace/models/carrying_cost_priors/<category>/<name> -- category is "informed" or "uninformed" (see
-    INFORMED_CARRYING_COST_PRIORS). Single source of truth for this path scheme, shared between the
-    read side here (_load_carrying_cost_prior_fit) and the write side (utils.prior_utils's own
-    build_* functions) so they can never drift apart."""
-    category = "informed" if name in INFORMED_CARRYING_COST_PRIORS else "uninformed"
-    return f"carrying_cost_priors/{category}/{name}"
-
-
-def resolve_period(periods: list[dict[str, Any]], h_months: int) -> dict[str, Any]:
-    """Finds the period ({"start_month", "end_month", "known_value", "projected_value",
-    "growth_sigma"} -- see utils.prior_utils.build_market_value_change_magnitude for the shape every
-    carrying_cost_prior's own saved `periods` list now uses) covering h_months. Public (not
-    `_`-prefixed), and generic over ANY prior's periods (not just market_value's, despite the name of
-    the concept it originated from -- renamed from resolve_market_value_period 2026-09-29 once every
-    carrying_cost_prior started saving this same shape): every `_project_*` read-side function below,
-    plus results.py's own per-year distribution plot, resolves periods this exact same way."""
-    for period in periods:
-        if h_months >= period["start_month"] and (period["end_month"] is None or h_months < period["end_month"]):
-            return period
-    raise ValueError(
-        f"h_months={h_months} isn't covered by any precomputed period -- rebuild via "
-        "utils.prior_utils.build_all_carrying_cost_prior_models with a larger horizon_months."
-    )
+from condobuyuq2026.models.rental_priors import expected_occupied_days_by_month, rented_nights_by_month
+from condobuyuq2026.models.ou import project_term_structure
+from condobuyuq2026.models.prior_store import _load_carrying_cost_prior_fit
+from condobuyuq2026.models.periods import bake_calendar_month_periods
+from condobuyuq2026.models.prior_store import load_market_value_change_magnitude
+from condobuyuq2026.models.periods import resolve_period
+from condobuyuq2026.models.carrying_cost_priors import special_assessment_count_probabilities
+from condobuyuq2026.models.carrying_cost_priors import special_assessment_folded_tail_probability
+from condobuyuq2026.models.utilities import utilities_year1_from_daily_costs
 
 
 def project_sale_price(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """The condo's sale price at the horizon (month 12 x horizon_years) as a LOGNORMAL: purchase_price grown
-    by forecast_models.home_price's fit (ou_fitting.project_term_structure with p0 = purchase_price),
+    by forecast_models.home_price's fit (models.ou.project_term_structure with p0 = purchase_price),
     proportionally -- the user chose this (2026-11-25) over reusing the property-tax market_value line
     calibration (fitted from only 2 points). Returns {"mu", "sigma"} (log scale), "median", "mean", "sd",
     and the report bands "lo"/"hi" (report_quantiles) and "lo_outer"/"hi_outer" (run.outer_band), plus
@@ -198,8 +105,8 @@ def project_market_value_schedule(scenario: dict[str, Any], ctx: RunContext) -> 
       only gets ~20% of a fully-projected window's uncertainty.
 
     All of the actual computation (real-data lookups, OU projections, the historical/projected
-    blend, and the Denver-to-Keystone dollar calibration -- see utils.prior_utils.
-    fit_market_value_calibration) happens ONCE at BUILD time (utils.prior_utils.
+    blend, and the Denver-to-Keystone dollar calibration -- see models.carrying_cost_priors.
+    fit_market_value_calibration) happens ONCE at BUILD time (models.carrying_cost_priors.
     build_market_value_informed_model -> build_market_value_change_magnitude) -- this function just
     loads that saved result, ALREADY IN USD, and does two cheap things per requested year: find
     which precomputed period it falls in, and apply the deck's CURRENT report_quantiles (read live,
@@ -261,7 +168,7 @@ def property_tax_for_value(
 def market_value_periods_to_tax_periods(
     periods: list[dict[str, Any]], ctx: RunContext
 ) -> list[dict[str, Any]]:
-    """Rescales market_value's own saved periods (see utils.prior_utils.
+    """Rescales market_value's own saved periods (see models.carrying_cost_priors.
     build_market_value_change_magnitude) into property_tax dollar terms. Each period's known_value/
     projected_value is scaled by its EFFECTIVE tax rate (tax / value at the period's median value, in
     the calendar year the period starts); growth_sigma is a unitless log-space ratio, untouched. Exact
@@ -309,28 +216,6 @@ def compute_property_tax_schedule(scenario: dict[str, Any], ctx: RunContext) -> 
     return pd.DataFrame(columns, index=market_value_schedule.index)
 
 
-def load_carrying_cost_prior_fit(name: str, ctx: RunContext) -> dict[str, Any]:
-    """Public wrapper around _load_carrying_cost_prior_fit -- for a caller (e.g. results.py's own
-    per-scenario plots) that needs one of the six carrying_cost_priors' saved `periods`/config
-    directly, not just this module's own per-scenario Series/DataFrame projection of them."""
-    return _load_carrying_cost_prior_fit(name, ctx)
-
-
-def load_market_value_change_magnitude(ctx: RunContext) -> dict[str, Any]:
-    """Public wrapper around load_carrying_cost_prior_fit("market_value", ctx) -- kept as its own named
-    function since market_value's own callers (project_market_value_schedule's own docstring,
-    results.py) read more naturally this way than the generic name."""
-    return load_carrying_cost_prior_fit("market_value", ctx)
-
-
-def _load_carrying_cost_prior_fit(name: str, ctx: RunContext) -> dict[str, Any]:
-    """Loads carrying-cost prior `name` from the current run's model snapshot, under its model name
-    carrying_cost_prior_path(name) (utils.prior_utils's build_* functions save it) -- a plain resolved-config
-    dict, not an OU fit itself (no new fitting happens when these are built -- see those functions' own
-    docstrings), so this doesn't reuse input_deck._load_checked_fit's OU-key validation."""
-    return ctx.require_run().load_model(carrying_cost_prior_path(name))
-
-
 def _period_value(period: dict[str, Any], statistic: str) -> float:
     """A saved period's median (known + projected) or mean (known + projected x exp(sigma^2 / 2)): its lognormal
     part's median is `projected`."""
@@ -344,7 +229,7 @@ def _project_carrying_cost_prior(
 ) -> pd.Series:
     """Projects insurance_annual/maintenance_annual to a per-year Series (1..horizon_years) -- a pure
     LOOKUP against its saved FULL-MONTHLY-RESOLUTION `periods` (see
-    utils.prior_utils.bake_monthly_periods), no re-projection at scenario-run time (standardized
+    models.periods.bake_monthly_periods), no re-projection at scenario-run time (standardized
     2026-09-29, matching project_market_value_schedule's own "build once, read many times"
     convention). Each of these represents a CONTINUOUSLY-evolving annual-cost estimate (not a real
     monthly bill), so a single lookup at the year's own end is the right annual figure -- unlike
@@ -359,7 +244,7 @@ def _project_carrying_cost_prior(
 
 def _project_hoa_dues_annual(horizon_years: int, ctx: RunContext, statistic: str = "median") -> pd.Series:
     """Annual HOA total = sum of the 12 MONTHLY periods falling in that year (see
-    utils.prior_utils.bake_hoa_monthly_periods -- each month's own payment, including January's
+    models.periods.bake_hoa_monthly_periods -- each month's own payment, including January's
     association-fee spike, already correctly split) -- hoa_dues_annual is a genuine monthly bill, so
     (like utilities) its annual total needs a SUM, not the single year-end lookup
     _project_carrying_cost_prior uses for insurance_annual/maintenance_annual's own continuously-
@@ -377,37 +262,6 @@ def _project_hoa_dues_annual(horizon_years: int, ctx: RunContext, statistic: str
     return pd.Series(totals, index=pd.Index(range(1, horizon_years + 1)), name="hoa_dues")
 
 
-def special_assessment_count_probabilities(annual_rate: float, horizon_years: int, k_max: int) -> pd.Series:
-    """P(N = k) for k = 0..k_max, where N ~ Poisson(annual_rate x horizon_years) is the number of
-    special assessments over the horizon.
-
-    THE CUTOFF, IN PLAIN ENGLISH: only the outcomes 0, 1, ..., k_max are listed. The small chance of
-    MORE than k_max assessments is not dropped -- it's FOLDED INTO the k_max entry, so the last entry
-    means "k_max OR MORE" (P(N >= k_max)). That keeps the probabilities summing to exactly 1, at the
-    cost of slightly understating the cost in those rare cases (e.g. 4 assessments get costed as 3).
-    See special_assessment_folded_tail_probability for how big that folded-in chance is, which
-    reporting.print_special_assessment_report warns about above run.warning_thresholds.special_assessment_tail.
-
-    Shared by the per-scenario model (compute_special_assessment) and the build-time model.png
-    (utils.prior_utils.build_special_assessment_prior_model), so both always agree."""
-    expected_count = annual_rate * horizon_years
-    k = np.arange(k_max + 1)
-    if expected_count == 0:
-        probabilities = np.zeros(k_max + 1)
-        probabilities[0] = 1.0
-    else:
-        probabilities = poisson.pmf(k, expected_count)
-        probabilities[-1] = poisson.sf(k_max - 1, expected_count)  # P(N >= k_max): the fold-in
-    return pd.Series(probabilities, index=pd.Index(k, name="k"), name="probability")
-
-
-def special_assessment_folded_tail_probability(annual_rate: float, horizon_years: int, k_max: int) -> float:
-    """P(N > k_max): the chance of MORE assessments than the model lists separately -- the amount
-    folded into the k_max outcome (see special_assessment_count_probabilities)."""
-    expected_count = annual_rate * horizon_years
-    return 0.0 if expected_count == 0 else float(poisson.sf(k_max, expected_count))
-
-
 def _special_assessment_size_multiplier(size_growth_multiplier: list[float], timing: str, horizon_months: int) -> float:
     """How much ONE assessment's today's-dollar size grows by the time it's paid, given `timing`:
     - "worst_case_year1": paid right at closing (month 0), so no growth: 1.0.
@@ -418,13 +272,13 @@ def _special_assessment_size_multiplier(size_growth_multiplier: list[float], tim
       growth over a 1-10 year horizon is small next to the size_scenarios' own spread, so the effect
       on the distribution's shape is minor.
     `size_growth_multiplier` is the latent's median growth path from today, one value per month
-    (see utils.prior_utils.build_special_assessment_prior_model)."""
+    (see models.carrying_cost_priors.build_special_assessment_prior_model)."""
     if timing == "worst_case_year1":
         return 1.0
     if horizon_months > len(size_growth_multiplier):
         raise ValueError(
             f"horizon_months={horizon_months} exceeds the saved special_assessment growth path -- rebuild via "
-            "utils.prior_utils.build_all_carrying_cost_prior_models with a larger horizon_months."
+            "models.carrying_cost_priors.build_all_carrying_cost_prior_models with a larger horizon_months."
         )
     return float(np.mean(size_growth_multiplier[:horizon_months]))
 
@@ -433,7 +287,7 @@ def compute_special_assessment(scenario: dict[str, Any], ctx: RunContext) -> dic
     """One scenario's special-assessment model: how many assessments (N ~ Poisson(annual_rate x
     horizon_years), see special_assessment_count_probabilities) and the resulting EXACT discrete
     distribution of their total cost, in nominal dollars at payment time (sizes grown per `timing`,
-    see _special_assessment_size_multiplier). Reads the saved build (fit.json), not the deck, same as
+    see _special_assessment_size_multiplier). Reads the saved build (saved model), not the deck, same as
     every other carrying cost here.
 
     DELIBERATELY KEPT OUT OF EVERY CARRYING-COST TOTAL: compute_carrying_costs stores this under its
@@ -508,103 +362,15 @@ def compute_special_assessment(scenario: dict[str, Any], ctx: RunContext) -> dic
     }
 
 
-def bake_calendar_month_periods(
-    latent_fit: dict[str, float],
-    medians_by_month: dict[str, float],
-    ci: tuple[float, float],
-    horizon_months: int,
-    closing_month: int,
-    extra_log_variance: float = 0.0,
-) -> list[dict[str, Any]]:
-    """(Moved here from utils.prior_utils 2026-11-30 so scenarios can bake their own utilities periods.)
-    Bakes utilities' own 12-calendar-month costs into MONTHLY periods, one period per absolute
-    month 0..horizon_months (each 1 month wide, `known_value` always 0.0) -- the standardized periods
-    shape (see bake_annual_periods), at MONTHLY rather than annual granularity since utilities is the
-    one entry with real seasonal (month-to-month) structure to preserve.
-
-    CALENDAR ALIGNMENT (fixed 2026-11-22): absolute month h is calendar month
-    MONTH_KEYS[(closing_month - 1 + h) % 12] -- month 0 is the CLOSING month (scenario.closing_month,
-    TIMESTEP 0 for every month-indexed model), the same anchoring property tax already used (see
-    months_to_first_reassessment). Before this fix, month 0 was always treated as January, so e.g. an
-    October closing billed January's heating-season cost in October. medians_by_month must hold all
-    12 MONTH_KEYS.
-
-    Each absolute month is sampled from ITS calendar month's own independent OU trajectory (seeded at
-    that month's year-1 cost) at h = the END of the absolute month's own scenario YEAR (year*12) --
-    every month within a given year is evaluated at the SAME year-end horizon. extra_log_variance
-    defaults to 0.0: each month's current value is treated as KNOWN (it's calibrated from a single
-    real observed average bill), all uncertainty coming from the latent's own growth process.
-    """
-    z_hi = norm.ppf(ci[1])
-    month_projections = {
-        month: project_term_structure(
-            latent_fit,
-            p0=medians_by_month[month],
-            horizon_months=horizon_months,
-            ci=ci,
-            extra_log_variance=extra_log_variance,
-        )
-        for month in MONTH_KEYS
-    }
-    periods = []
-    for absolute_month in range(horizon_months):
-        month_name = MONTH_KEYS[(closing_month - 1 + absolute_month) % 12]
-        h = (absolute_month // 12 + 1) * 12
-        projection = month_projections[month_name]
-        median = projection.loc[h, "median"]
-        hi = projection.loc[h, "hi"]
-        sigma = float(np.log(hi / median) / z_hi) if hi > median else 0.0
-        periods.append(
-            {
-                "start_month": absolute_month,
-                "end_month": absolute_month + 1,
-                "calendar_month": month_name,
-                "known_value": 0.0,
-                "projected_value": float(median),
-                "growth_sigma": sigma,
-            }
-        )
-    return periods
-
-
 # ---------------------------------------------------------------------------------------------------
 # Utilities: daily costs -> each scenario's own periods (user, 2026-11-30)
 # ---------------------------------------------------------------------------------------------------
 #
-# The utilities MODEL (utils.prior_utils.build_utilities_prior_model) learns from HISTORY (the bills and the
+# The utilities MODEL (models.utilities.build_utilities_prior_model) learns from HISTORY (the bills and the
 # occupancy they were run up under) and saves DAILY COSTS: per calendar month, the cost of one vacant and
 # one occupied day. Each scenario then PREDICTS: its own expected occupied days (rented nights + its
 # personal_use plan's days) x those costs, grown by the utilities latent. Exactly the same math as
 # apply_utilities, rearranged (cost_m = flat + add-ons + u x occ_m + k x (occ_m x hddO_m + vac_m x hddV_m)).
-
-
-def utilities_daily_costs(calibration: dict[str, Any], add_ons_monthly: float) -> dict[str, dict[str, float]]:
-    """{month: {"vacant", "occupied"}}: closing-date $ for one vacant / one occupied day, before growth.
-    The month's flat cost and add-ons are spread evenly over its days (so vacant x vacant days + occupied x
-    occupied days always adds back to the full month); heating uses the calibrated vacant/occupied HDD per
-    day; an occupied day also adds the per-occupied-day cost."""
-    k = calibration["cost_per_heating_degree_day"]
-    u = calibration["cost_per_occupied_day"]
-    out = {}
-    for month in MONTH_KEYS:
-        fixed_per_day = (calibration["flat_monthly"] + add_ons_monthly) / DAYS_IN_MONTH[month]
-        hdd = calibration["hdd_per_day"][month]
-        out[month] = {
-            "vacant": fixed_per_day + k * hdd["vacant"],
-            "occupied": fixed_per_day + u + k * hdd["occupied"],
-        }
-    return out
-
-
-def utilities_year1_from_daily_costs(
-    daily_costs: dict[str, dict[str, float]], occupied_days: dict[str, float]
-) -> dict[str, float]:
-    """{month: year-1 cost} = occupied days x occupied-day cost + vacant days x vacant-day cost."""
-    return {
-        month: occupied_days[month] * daily_costs[month]["occupied"]
-        + (DAYS_IN_MONTH[month] - occupied_days[month]) * daily_costs[month]["vacant"]
-        for month in MONTH_KEYS
-    }
 
 
 def utilities_forecast_readout(scenario: dict[str, Any], ctx: RunContext) -> pd.DataFrame:

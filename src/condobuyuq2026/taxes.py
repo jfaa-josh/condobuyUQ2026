@@ -75,7 +75,7 @@ from typing import Any
 import pandas as pd
 
 from condobuyuq2026.context import RunContext
-from condobuyuq2026.carrying_costs import compute_carrying_costs_schedule, project_sale_price
+from condobuyuq2026.carrying_costs import project_sale_price
 from condobuyuq2026.input_deck import (
     get_acquisition_inputs,
     get_closing_date,
@@ -84,7 +84,6 @@ from condobuyuq2026.input_deck import (
     get_taxes_inputs,
 )
 from condobuyuq2026.jurisdictions import TaxJurisdiction, load_tax_jurisdiction
-from condobuyuq2026.rental_operations import compute_rental_operations
 
 NO_PROPERTY: dict[str, float] = {
     "rental_income": 0.0,
@@ -112,8 +111,8 @@ def get_scenario_tax_jurisdiction(scenario: dict[str, Any], ctx: RunContext) -> 
 
 def gross_rent_by_year(scenario: dict[str, Any], ctx: RunContext) -> pd.Series:
     """Expected (mean) gross rental revenue per scenario year, pre-lodging-tax, from
-    scenario["rental_operations"] (computed here if runner hasn't stored it yet)."""
-    rental_operations = scenario.get("rental_operations") or compute_rental_operations(scenario, ctx)
+    scenario["rental_operations"] (must have run)."""
+    rental_operations = scenario["rental_operations"]
     return rental_operations["annual"]["gross_mean"]
 
 
@@ -271,11 +270,8 @@ def compute_owner_tax_schedule(
     r = rules["rental_share"]
     annual_depr_full = rules["annual_depreciation_full"]
 
-    # carrying_costs.py already computed this (runner.run_scenarios stores it before taxes runs).
-    carrying_costs = scenario.get("carrying_costs")
-    carrying_costs_schedule = (
-        carrying_costs["annual_schedule"] if carrying_costs else compute_carrying_costs_schedule(scenario, ctx)
-    )
+    # The carrying_costs stage's schedule (it runs before taxes: see pipeline.stages).
+    carrying_costs_schedule = scenario["carrying_costs"]["annual_schedule"]
     # EXPECTED (mean) costs, like gross rent (2026-11-28; the schedule's plain columns are medians).
     property_tax_by_year = carrying_costs_schedule["property_tax_mean"]
     # Special assessments are deliberately NOT here (2026-11-22): they're excluded from every
@@ -477,7 +473,7 @@ def compute_owner_sale_tax(
 
 def compute_owner_taxes(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """Top-level entry point for a BUY scenario (tenure=OWN). Requires scenario["acquisition"],
-    scenario["classification"], scenario["financing"] to already be set (see runner.run_scenarios'
+    scenario["classification"], scenario["financing"] to already be set (see pipeline.run.run_cases'
     ordering). Returns {"annual_schedule" (see compute_owner_tax_schedule), "sale" (see
     compute_owner_sale_tax), "total_tax" (annual "tax" summed + the sale's), "rules" (see
     tax_rules_applied), "jurisdiction" (the composed TaxJurisdiction), "flags" (e.g. the property

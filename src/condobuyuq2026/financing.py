@@ -16,8 +16,6 @@ from typing import Any
 import pandas as pd
 
 from condobuyuq2026.context import RunContext
-from condobuyuq2026.acquisition import compute_acquisition_costs
-from condobuyuq2026.classification import get_loan_occupancy_class
 from condobuyuq2026.input_deck import get_financing_inputs
 
 
@@ -76,9 +74,8 @@ def amortize_loan(
 
 
 def compute_financing(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
-    """Computes one scenario's financing-stage results: reuses scenario["classification"]'s
-    loan_occupancy_class if runner.run_scenarios already set it, otherwise resolves it fresh (see
-    classification.get_loan_occupancy_class); either way, resolves the applicable mortgage_rate
+    """Computes one scenario's financing-stage results: takes scenario["classification"]'s
+    loan_occupancy_class (the classification stage runs first), resolves the applicable mortgage_rate
     (see get_mortgage_rate), then amortizes acquisition.compute_acquisition_costs' loan_amount over
     that scenario's own horizon_years (see amortize_loan).
 
@@ -95,11 +92,10 @@ def compute_financing(scenario: dict[str, Any], ctx: RunContext) -> dict[str, An
     """
     deck = ctx.deck
     inputs = get_financing_inputs(deck)
-    classification = scenario.get("classification") or {}
-    loan_occupancy_class = classification.get("loan_occupancy_class") or get_loan_occupancy_class(scenario, ctx)
+    loan_occupancy_class = scenario["classification"]["loan_occupancy_class"]
     mortgage_rate = get_mortgage_rate(loan_occupancy_class, ctx)
 
-    acquisition = scenario.get("acquisition") or compute_acquisition_costs(scenario, ctx)
+    acquisition = scenario["acquisition"]
     loan_amount = acquisition["loan_amount"]
     amortization_schedule = amortize_loan(
         loan_amount, mortgage_rate, inputs["loan_term_years"], scenario["horizon_years"]

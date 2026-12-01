@@ -72,7 +72,7 @@ class Workspace:
         return self.raw_data_dir / f"{model_name}.csv"
 
     def model_dir(self, model_name: str) -> Path:
-        """<root>/models/<model_name> -- one model's build outputs (fit.json, plots/, ...)."""
+        """<root>/models/<model_name> -- one founding model's files (fit.json, written by its run/manual script)."""
         return self.models_dir / model_name
 
     def model_fit_path(self, model_name: str) -> Path:

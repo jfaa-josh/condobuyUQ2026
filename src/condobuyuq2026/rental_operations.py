@@ -1,4 +1,4 @@
-"""rental_operations runtime: turns the fitted occupancy/ADR priors (utils.rental_prior_utils) into
+"""rental_operations runtime: turns the fitted occupancy/ADR priors (models.rental_priors) into
 nights rented and revenue for THIS deck's own personal use.
 
 BUILD STATUS (2026-11-22): steps 1-3 of the section 7 plan. Built so far: reading the saved priors
@@ -24,93 +24,18 @@ from scipy.stats import norm
 
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
-    DAYS_IN_MONTH,
     MONTH_KEYS,
     get_closing_date,
-    get_growth_fit,
     get_outer_band,
-    get_personal_use_days_by_month,
     get_rental_manager,
     get_rental_operations_inputs,
     get_report_quantiles,
 )
-from condobuyuq2026.utils.ou_fitting import project_term_structure
-
-
-def load_rental_priors(ctx: RunContext) -> dict[str, Any]:
-    """Reads the priors utils.rental_prior_utils.build_rental_operations_prior_models saved in the run
-    (called by run/main.py before anything else needs them). Returns {"occupancy": {month: fit},
-    "adr": {month: fit}} -- the same per-month shape fit_rental_priors returns."""
-    priors = {}
-    for name in ("occupancy", "adr"):
-        priors[name] = ctx.require_run().load_model(f"rental_operations_priors/{name}")["months"]
-    return priors
-
-
-def load_history_occupied_days(ctx: RunContext) -> dict[str, Any] | None:
-    """The previous owner's occupied days per calendar month, as saved in the occupancy prior by
-    utils.rental_prior_utils.history_occupied_days_by_month ({"days", "sources"}, or None if no history
-    source gives owner nights)."""
-    return ctx.require_run().load_model("rental_operations_priors/occupancy").get("history_occupied_days_by_month")
-
-
-def rentable_nights_by_month(ctx: RunContext, plan: str | None = None) -> dict[str, float]:
-    """Nights YOU leave available to rent per calendar month: days in month - personal_use days, under
-    personal_use.plans' `plan` (a scenario's personal_use_plan; None -> the first listed plan)."""
-    personal = get_personal_use_days_by_month(ctx.deck, plan)
-    return {m: DAYS_IN_MONTH[m] - personal[m] for m in MONTH_KEYS}
-
-
-def capped_lognormal_moments(median: float, sigma_log: float, cap: float) -> tuple[float, float]:
-    """(E[min(O, cap)], E[min(O, cap)^2]) for O ~ lognormal(ln median, sigma_log), exactly:
-    E[min] = E[O] Phi((ln c - mu - s^2)/s) + c (1 - Phi((ln c - mu)/s)),
-    E[min^2] = e^(2mu + 2s^2) Phi((ln c - mu - 2s^2)/s) + c^2 (1 - Phi((ln c - mu)/s)).
-    sigma_log = 0 (or median 0) -> the deterministic min(median, cap)."""
-    if median <= 0 or cap <= 0:
-        return 0.0, 0.0
-    if sigma_log == 0:
-        value = min(median, cap)
-        return value, value**2
-    mu, s = math.log(median), sigma_log
-    z = (math.log(cap) - mu) / s
-    above = 1 - norm.cdf(z)
-    first = math.exp(mu + s**2 / 2) * norm.cdf(z - s) + cap * above
-    second = math.exp(2 * mu + 2 * s**2) * norm.cdf(z - 2 * s) + cap**2 * above
-    return first, second
-
-
-def rented_nights_by_month(
-    ctx: RunContext, statistic: str = "mean", fit: dict[str, Any] | None = None,
-    plan: str | None = None,
-) -> dict[str, float]:
-    """Rented nights per calendar month for YEAR 1 (no growth applies to nights), under personal_use plan
-    `plan` (None -> the first listed plan). statistic: "mean" (capped expectation -- for anything LINEAR in nights, e.g.
-    utilities) or "median" (min(median, cap) -- for threshold rules, e.g. tax classification).
-    Uses the PREDICTIVE lognormal (year-to-year + persistent spread, centered so that before the cap
-    its mean is the sources' plain average) -- the same one compute_rental_operations uses."""
-    fit = fit if fit is not None else load_rental_priors(ctx)
-    rentable = rentable_nights_by_month(ctx, plan)
-    nights = {}
-    for m in MONTH_KEYS:
-        month_fit = fit["occupancy"][m]
-        median = month_fit["predictive_median"] * rentable[m]
-        if statistic == "median":
-            nights[m] = min(median, rentable[m])
-        elif statistic == "mean":
-            nights[m] = capped_lognormal_moments(median, month_fit["predictive_sigma"], rentable[m])[0]
-        else:
-            raise ValueError(f"statistic must be 'mean' or 'median', got {statistic!r}")
-    return nights
-
-
-def expected_occupied_days_by_month(ctx: RunContext, plan: str | None = None) -> dict[str, float]:
-    """EXPECTED occupied days per calendar month = expected (capped) rented nights + your personal-use
-    days, under personal_use plan `plan` (None -> the first listed plan). Utilities' forward occupancy
-    (linear in occupied days, so the mean is the right statistic)."""
-    deck = ctx.deck
-    personal = get_personal_use_days_by_month(deck, plan)
-    rented = rented_nights_by_month(ctx, "mean", plan=plan)
-    return {m: rented[m] + personal[m] for m in MONTH_KEYS}
+from condobuyuq2026.models.fits import get_growth_fit
+from condobuyuq2026.models.ou import project_term_structure
+from condobuyuq2026.models.rental_priors import capped_lognormal_moments
+from condobuyuq2026.models.rental_priors import load_rental_priors
+from condobuyuq2026.models.rental_priors import rentable_nights_by_month
 
 
 # ---------------------------------------------------------------------------------------------------

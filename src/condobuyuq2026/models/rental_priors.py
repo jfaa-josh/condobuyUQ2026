@@ -1,4 +1,5 @@
-"""Fits rental_operations' two priors -- occupancy (a RATE of nights available to rent) and ADR (USD
+"""The rental priors (pipeline stage S4) and the occupancy math every stage shares: fits rental_operations' two
+priors -- occupancy (a RATE of nights available to rent) and ADR (USD
 per rented night, in closing-date dollars) -- per calendar month, from the deck's `sources` (see that
 field's deck comment for what the user enters).
 
@@ -25,6 +26,10 @@ THE FIT (user's spec, 2026-11-22):
 UPGRADE PATH (not built): a hurdle model -- P(no bookings in the month) + a lognormal for booked
 months -- if tail probabilities (e.g. "chance April earns nothing") are ever needed. Moment matching
 preserves each month's mean and variance only.
+
+Also here, because they ARE this prior applied to a personal-use plan: load_rental_priors / load_history_occupied_days
+(read the run's model snapshot), rentable_nights_by_month, capped_lognormal_moments, rented_nights_by_month and
+expected_occupied_days_by_month -- used by classification, utilities, taxes and rental_operations alike.
 """
 
 from __future__ import annotations
@@ -48,6 +53,7 @@ from condobuyuq2026.input_deck import (
 )
 from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_monthly_series
+from condobuyuq2026.input_deck import get_personal_use_days_by_month
 
 
 def cpi_restatement_factors(
@@ -276,15 +282,15 @@ def history_occupied_days_by_month(
 
 
 # ---------------------------------------------------------------------------------------------------
-# Build: fit.json + model-folder plots (section 7 plan, build step 2)
+# Build: saved model + model-folder plots (section 7 plan, build step 2)
 # ---------------------------------------------------------------------------------------------------
 
 RENTAL_PRIOR_NAMES = ("occupancy", "adr")
 
 
 def rental_prior_path(name: str) -> str:
-    """workspace/models/rental_operations_priors/<name> (name: occupancy | adr). Shared by this build side and
-    rental_operations.load_rental_priors (the read side)."""
+    """The model name rental_operations_priors/<name> (name: occupancy | adr) in the run. Shared by this build side and
+    models.rental_priors.load_rental_priors (the read side)."""
     return f"rental_operations_priors/{name}"
 
 
@@ -322,15 +328,15 @@ def _weighted_annual_band(bands: dict[str, list[float]], weights: dict[str, floa
 
 def build_rental_operations_prior_models(ctx: RunContext) -> dict[str, dict[str, Any]]:
     """Fits (fit_rental_priors) and saves rental_operations' two priors:
-    workspace/models/rental_operations_priors/{occupancy,adr}/fit.json + plots/model.png. fit.json holds the raw
+    models rental_operations_priors/{occupancy,adr} in the run + their rental_prior plot data. The model holds the raw
     sources exactly as entered (included or not), the observations actually fitted (ADR CPI-restated,
     annual sources spread by season), the seasonal patterns, each month's fit (n, mean, std, cv, median,
     sigma_log = year-to-year, level_sigma_log = persistent, hard_zero, pooled_cv_used), year-1 bands,
-    and warnings. Occupancy's fit.json also holds YOUR rentable and rented nights by month under the FIRST
+    and warnings. Occupancy's saved model also holds YOUR rentable and rented nights by month under the FIRST
     personal_use plan (scenarios use their own plan's; the fit itself doesn't depend on personal use). Returns {name: {"model",
     "plots", ...summary}} for reporting.print_rental_operations_prior_build_report."""
-    # Imported here: rental_operations reads the fit.json this function writes.
-    from condobuyuq2026.rental_operations import rentable_nights_by_month, rented_nights_by_month
+    # Imported here: rental_operations reads the saved model this function writes.
+    pass  # (import moved here)
 
     deck = ctx.deck
     fit = fit_rental_priors(ctx)
@@ -386,7 +392,7 @@ def build_rental_operations_prior_models(ctx: RunContext) -> dict[str, dict[str,
     rented_median = rented_nights_by_month(ctx, "median", fit, first_plan)
     rented_mean = rented_nights_by_month(ctx, "mean", fit, first_plan)
 
-    # ---- fit.json ----
+    # ---- saved model ----
     common_json = {
         "sources_as_entered": all_sources,
         "observations_fitted": fit["observations"],
@@ -465,84 +471,77 @@ def build_rental_operations_prior_models(ctx: RunContext) -> dict[str, dict[str,
     return results
 
 
-def _source_year1_gross(source: dict[str, Any], fitted: dict[str, Any] | None, factor: float,
-                        rentable: dict[str, float]) -> float:
-    """One source's own year-1 gross rent under YOUR personal use: sum over months of its occupancy x the
-    nights you leave available x its ADR (closing-date dollars, no growth). Included sources use their
-    fitted observation (annual ones spread by season); an excluded annual source uses its flat annual
-    occupancy and ADR (no seasonal spread)."""
-    if fitted is not None:
-        months = fitted["months"]
-    elif source["resolution"] == "monthly":
-        months = {m: {"occupancy": v["occupancy"], "adr": v["adr"] * factor if v["adr"] is not None else None}
-                  for m, v in source["months"].items()}
-    else:
-        adr = source["adr"] * factor if source["adr"] is not None else None
-        months = {m: {"occupancy": source["occupancy"], "adr": adr} for m in MONTH_KEYS}
-    return sum(v["occupancy"] * rentable[m] * v["adr"] for m, v in months.items() if v["adr"] is not None)
+def load_rental_priors(ctx: RunContext) -> dict[str, Any]:
+    """Reads the priors models.rental_priors.build_rental_operations_prior_models saved in the run
+    (called by run/main.py before anything else needs them). Returns {"occupancy": {month: fit},
+    "adr": {month: fit}} -- the same per-month shape fit_rental_priors returns."""
+    priors = {}
+    for name in ("occupancy", "adr"):
+        priors[name] = ctx.require_run().load_model(f"rental_operations_priors/{name}")["months"]
+    return priors
 
 
-def build_manager_comparison(ctx: RunContext) -> dict[str, Any]:
-    """Compares the rental_operations.managers fee options (user, 2026-11-30: "the 25% manager's projection
-    vs Vail's real year at its 50/50 split"). Needs the rental priors (build_rental_operations_prior_models) and
-    the `adr` derived latent in the run. Saves model "rental_operations_priors/manager_comparison" and its plot
-    data ("manager_comparison"):
-      - year-1 gross rent from the FITTED prior (all included sources; rental_operations.compute_rental_
-        operations for a 1-year horizon, so the same numbers a scenario's year 1 shows) and each manager's
-        net = gross x that manager's keep fraction;
-      - each source ON ITS OWN (its own occupancy and ADR, your personal use, closing-date $, no growth) and
-        what it nets under every manager; a source tagged `manager:` is highlighted under that manager;
-      - break-even: manager B nets more than manager A whenever B's gross >= keep_A / keep_B x A's gross.
-    Returns {"model", "plots", "managers": [{name, keep_fraction, net_mean}], "gross_mean"}."""
-    from condobuyuq2026.input_deck import get_rental_managers
-    from condobuyuq2026.rental_operations import compute_rental_operations, rentable_nights_by_month
+def load_history_occupied_days(ctx: RunContext) -> dict[str, Any] | None:
+    """The previous owner's occupied days per calendar month, as saved in the occupancy prior by
+    models.rental_priors.history_occupied_days_by_month ({"days", "sources"}, or None if no history
+    source gives owner nights)."""
+    return ctx.require_run().load_model("rental_operations_priors/occupancy").get("history_occupied_days_by_month")
 
-    deck = ctx.deck
-    managers = get_rental_managers(deck)
-    sources = get_rental_operations_sources(deck)
-    factors, _ = cpi_restatement_factors({s["year"] for s in sources}, ctx)
-    fitted = {o["label"]: o for o in fit_rental_priors(ctx)["observations"]}
-    plan = get_personal_use_plans(deck)[0]["name"]  # deck-wide figure: the first personal_use plan
+
+def rentable_nights_by_month(ctx: RunContext, plan: str | None = None) -> dict[str, float]:
+    """Nights YOU leave available to rent per calendar month: days in month - personal_use days, under
+    personal_use.plans' `plan` (a scenario's personal_use_plan; None -> the first listed plan)."""
+    personal = get_personal_use_days_by_month(ctx.deck, plan)
+    return {m: DAYS_IN_MONTH[m] - personal[m] for m in MONTH_KEYS}
+
+
+def capped_lognormal_moments(median: float, sigma_log: float, cap: float) -> tuple[float, float]:
+    """(E[min(O, cap)], E[min(O, cap)^2]) for O ~ lognormal(ln median, sigma_log), exactly:
+    E[min] = E[O] Phi((ln c - mu - s^2)/s) + c (1 - Phi((ln c - mu)/s)),
+    E[min^2] = e^(2mu + 2s^2) Phi((ln c - mu - 2s^2)/s) + c^2 (1 - Phi((ln c - mu)/s)).
+    sigma_log = 0 (or median 0) -> the deterministic min(median, cap)."""
+    if median <= 0 or cap <= 0:
+        return 0.0, 0.0
+    if sigma_log == 0:
+        value = min(median, cap)
+        return value, value**2
+    mu, s = math.log(median), sigma_log
+    z = (math.log(cap) - mu) / s
+    above = 1 - norm.cdf(z)
+    first = math.exp(mu + s**2 / 2) * norm.cdf(z - s) + cap * above
+    second = math.exp(2 * mu + 2 * s**2) * norm.cdf(z - 2 * s) + cap**2 * above
+    return first, second
+
+
+def rented_nights_by_month(
+    ctx: RunContext, statistic: str = "mean", fit: dict[str, Any] | None = None,
+    plan: str | None = None,
+) -> dict[str, float]:
+    """Rented nights per calendar month for YEAR 1 (no growth applies to nights), under personal_use plan
+    `plan` (None -> the first listed plan). statistic: "mean" (capped expectation -- for anything LINEAR in nights, e.g.
+    utilities) or "median" (min(median, cap) -- for threshold rules, e.g. tax classification).
+    Uses the PREDICTIVE lognormal (year-to-year + persistent spread, centered so that before the cap
+    its mean is the sources' plain average) -- the same one compute_rental_operations uses."""
+    fit = fit if fit is not None else load_rental_priors(ctx)
     rentable = rentable_nights_by_month(ctx, plan)
+    nights = {}
+    for m in MONTH_KEYS:
+        month_fit = fit["occupancy"][m]
+        median = month_fit["predictive_median"] * rentable[m]
+        if statistic == "median":
+            nights[m] = min(median, rentable[m])
+        elif statistic == "mean":
+            nights[m] = capped_lognormal_moments(median, month_fit["predictive_sigma"], rentable[m])[0]
+        else:
+            raise ValueError(f"statistic must be 'mean' or 'median', got {statistic!r}")
+    return nights
 
-    year_1 = compute_rental_operations(
-        {"horizon_years": 1, "rental_manager": managers[0]["name"], "personal_use_plan": plan}, ctx
-    )["annual"].loc[1]
-    bands = ("median", "lo", "hi", "lo_outer", "hi_outer")
-    pooled_gross = {"mean": float(year_1["gross_mean"]), **{b: float(year_1[f"gross_{b}"]) for b in bands}}
-    source_rows = []
-    for index, source in enumerate(sources):
-        gross = _source_year1_gross(source, fitted.get(source["label"]) if source["include"] else None,
-                                    factors[source["year"]], rentable)
-        source_rows.append({
-            "label": source["label"], "index": index, "include": source["include"], "kind": source["kind"],
-            "year": source["year"], "manager": source["manager"], "gross": gross,
-            "net_by_manager": {m["name"]: gross * m["keep_fraction"] for m in managers},
-        })
-    break_even = [
-        {"manager": b["name"], "versus": a["name"],
-         "gross_ratio_needed": a["keep_fraction"] / b["keep_fraction"]}
-        for a in managers for b in managers if a is not b and b["keep_fraction"] > a["keep_fraction"]
-    ]
-    payload: dict[str, Any] = {
-        "what": ("Year-1 rental income under each rental_operations.managers fee option. Fitted: the prior from "
-                 "all included sources (same as a scenario's year 1, incl. a year of ADR growth). Sources: each "
-                 "one on its own, under your personal use, closing-date dollars, no growth."),
-        "caveat": ("The model uses ONE occupancy/ADR prior for every manager: only fees and the loan class change "
-                   "with the manager. A source tagged with a manager shows what THAT manager's own numbers imply."),
-        "personal_use_plan": plan,
-        "managers": [{**m, "net_mean": pooled_gross["mean"] * m["keep_fraction"],
-                      "net_bands": {b: pooled_gross[b] * m["keep_fraction"] for b in bands}} for m in managers],
-        "fitted_gross_year1": pooled_gross,
-        "sources": source_rows,
-        "break_even": break_even,
-        "ci": [get_report_quantiles(deck)[0], get_report_quantiles(deck)[-1]],
-        "outer_band": list(get_outer_band(deck)),
-    }
-    name = "rental_operations_priors/manager_comparison"
-    ctx.require_run().save_model(name, payload)
-    save_plot(ctx, "manager_comparison", f"model:{name}", payload)
-    return {"model": name, "plots": 1, "gross_mean": pooled_gross["mean"],
-            "managers": [{"name": m["name"], "keep_fraction": m["keep_fraction"], "net_mean": m["net_mean"]}
-                         for m in payload["managers"]],
-            "break_even": break_even}
+
+def expected_occupied_days_by_month(ctx: RunContext, plan: str | None = None) -> dict[str, float]:
+    """EXPECTED occupied days per calendar month = expected (capped) rented nights + your personal-use
+    days, under personal_use plan `plan` (None -> the first listed plan). Utilities' forward occupancy
+    (linear in occupied days, so the mean is the right statistic)."""
+    deck = ctx.deck
+    personal = get_personal_use_days_by_month(deck, plan)
+    rented = rented_nights_by_month(ctx, "mean", plan=plan)
+    return {m: rented[m] + personal[m] for m in MONTH_KEYS}

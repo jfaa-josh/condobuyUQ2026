@@ -45,14 +45,14 @@ from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     get_capital_markets_inputs,
     get_closing_date,
-    get_growth_fit,
     get_outer_band,
     get_report_quantiles,
     get_taxes_inputs,
 )
+from condobuyuq2026.models.fits import get_growth_fit
 from condobuyuq2026.rental_operations import _lognormal_from_moments, _lognormal_quantiles, _sum_moments
 from condobuyuq2026.taxes import get_scenario_tax_jurisdiction, investment_income_tax, investment_sale_tax
-from condobuyuq2026.utils.ou_fitting import project_term_structure
+from condobuyuq2026.models.ou import project_term_structure
 
 MARKET_LATENT = "market"
 

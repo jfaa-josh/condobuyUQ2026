@@ -2,7 +2,7 @@
 produces, instead of result folders and image files (user, 2026-11-30: plots are drawn on demand from saved data).
 
 Tables (see SCHEMA):
-  runs           one row per run: id, kind (scenario_run | model_build), label, times, status, the inputs
+  runs           one row per run: id, kind (scenario_run | model_build | stage_run), label, times, status, the inputs
                  snapshot (the deck as JSON -- enough to rerun it exactly), the manifest (code version, settings,
                  data dates, warnings, counts)
   models         every fitted model a run used or built, by name (a per-run snapshot: models are small)
@@ -90,6 +90,13 @@ class Store:
             raise KeyError(f"no run {run_id!r} in {self.path}")
         return RunHandle(self, run_id)
 
+    def run_inputs_json(self, run_id: str) -> str:
+        """The run's inputs snapshot (the deck, as JSON)."""
+        row = self.conn.execute("SELECT inputs_json FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+        if row is None or row[0] is None:
+            raise KeyError(f"run {run_id!r} has no inputs snapshot")
+        return str(row[0])
+
     def list_runs(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT run_id, kind, label, started, finished, status FROM runs ORDER BY started DESC").fetchall()
@@ -145,6 +152,14 @@ class RunHandle:
         return self._conn.execute("SELECT 1 FROM models WHERE run_id = ? AND name = ?",
                                   (self.run_id, name)).fetchone() is not None
 
+    def copy_models_from(self, run_id: str) -> int:
+        """Copies every model of run `run_id` into this run (byte for byte). Returns how many."""
+        with self._conn:
+            cursor = self._conn.execute(
+                "INSERT OR REPLACE INTO models (run_id, name, payload) SELECT ?, name, payload FROM models WHERE run_id = ?",
+                (self.run_id, run_id))
+        return cursor.rowcount
+
     def model_names(self) -> list[str]:
         return [r[0] for r in self._conn.execute("SELECT name FROM models WHERE run_id = ? ORDER BY name",
                                                   (self.run_id,))]
@@ -154,6 +169,17 @@ class RunHandle:
         with self._conn:
             self._conn.execute("INSERT OR REPLACE INTO cases (run_id, case_kind, case_key, fields) VALUES (?, ?, ?, ?)",
                                (self.run_id, case_kind, case_key, pack(fields)))
+
+    def load_case(self, case_kind: str, case_key: str) -> dict[str, Any]:
+        row = self._conn.execute("SELECT fields FROM cases WHERE run_id = ? AND case_kind = ? AND case_key = ?",
+                                 (self.run_id, case_kind, case_key)).fetchone()
+        if row is None:
+            raise KeyError(f"no {case_kind} case {case_key!r} in run {self.run_id}")
+        return dict(unpack(row[0]))
+
+    def case_keys(self, case_kind: str) -> list[str]:
+        return [r[0] for r in self._conn.execute(
+            "SELECT case_key FROM cases WHERE run_id = ? AND case_kind = ? ORDER BY case_key", (self.run_id, case_kind))]
 
     def save_stage_result(self, case_kind: str, case_key: str, stage: str, result: Any,
                           exclude: tuple[str, ...] = ()) -> None:

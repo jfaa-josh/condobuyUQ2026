@@ -1,10 +1,7 @@
-"""Low-level storage/parsing for a founding process's raw historical data (<workspace>/data/raw/<model_name>.csv)
--- split out of utils/manual_utils.py so that carrying_costs.py (which needs to read raw home_price
-history for market_value's own pre-closing averaging window, see that module's docstring) can import
-this without a circular import back through manual_utils.py (which itself imports FROM
-carrying_costs.py for the reassessment-scheduling helpers). Kept separate from utils/manual_utils.py's
-own fetch_<source>_* functions, which are genuinely manual-script-only (talk to external APIs) --
-this module is just data already on disk.
+"""Raw-data storage and parsing: a founding forecast model's raw historical data on disk
+(<workspace>/data/raw/<model_name>.csv), written by the run/manual scripts (data_sources' fetchers) and read
+by runs (market value's pre-closing averaging window, CPI restatement, the forecast checks). Just data already on
+disk -- never an API call.
 """
 
 from __future__ import annotations
@@ -54,7 +51,7 @@ def parse_numeric_value(raw: str) -> float:
 
 def to_monthly_series(data_points: list[dict[str, Any]]) -> pd.Series:
     """Converts monthly data points (year/period/value dicts, from any fetch_<source>_* function
-    -- see utils.manual_utils's module docstring) into a float pandas Series indexed by month-start
+    -- see data_sources's module docstring) into a float pandas Series indexed by month-start
     Timestamps, reindexed to a *complete* monthly calendar via asfreq("MS"). Any suppressed/missing
     value (parsed to NaN, see parse_numeric_value) and any real gap month the reindex inserts both
     come back as NaN.

@@ -36,9 +36,9 @@ def plot_term_structure(
     history: pd.Series, projection: pd.DataFrame, outer_projection: pd.DataFrame, title: str, save_path: Path,
     *, outer_band: tuple[float, float],
 ) -> Path:
-    """Plots history (a monthly-indexed Series, e.g. from manual_utils.to_monthly_series) as a
+    """Plots history (a monthly-indexed Series, e.g. from raw_data.to_monthly_series) as a
     scatter, and projection (an h_months-indexed DataFrame with "median"/"lo"/"hi" columns, e.g.
-    from ou_fitting.project_term_structure) as a median line with a shaded confidence band,
+    from models.ou.project_term_structure) as a median line with a shaded confidence band,
     starting from history's last observed month, plus outer_projection (same shape, wider CI --
     see module docstring) as a dashed reference band. Saves to save_path (creating parent
     directories as needed) and returns the path written.
@@ -77,12 +77,12 @@ def plot_derived_latent_model(
     outer_band: tuple[float, float],
 ) -> Path:
     """Plots each named component's own REAL-UNIT monthly-rate projection (e.g. from
-    ou_fitting.project_monthly_rate -- the same curve as that component's own monthly_rate.png,
+    models.ou.project_monthly_rate -- the same curve as that component's own forecast_monthly_rate plot,
     UNWEIGHTED) as a median line + shaded band, at an alpha proportional to
     component_weights[label] -- not the curve's VALUE scaled by weight, just its visual
     prominence: a 0-weight component doesn't show up at all, a high-weight one is clearly visible,
-    and each stays directly comparable to its own monthly_rate.png. Superimposes the combined
-    derived-latent model (see manual_utils.build_derived_latent_model) as a fully-opaque thick
+    and each stays directly comparable to its own forecast_monthly_rate plot. Superimposes the combined
+    derived-latent model (see models.derived_latents.build_derived_latent_model) as a fully-opaque thick
     black line + band, drawn on top so it's always the most readable, plus
     combined_outer_projection as a dashed reference band (see module docstring). No scatter/
     history -- like plot_monthly_rate, a pure model-shape view. Components won't necessarily "line
@@ -133,7 +133,7 @@ def plot_price_level_projection(
     projection: pd.DataFrame, outer_projection: pd.DataFrame, title: str, save_path: Path, ylabel: str = "USD",
     *, outer_band: tuple[float, float],
 ) -> Path:
-    """Plots a projected price LEVEL (e.g. from ou_fitting.project_term_structure) as a median line
+    """Plots a projected price LEVEL (e.g. from models.ou.project_term_structure) as a median line
     with a shaded confidence band, x-axis in months-ahead, plus outer_projection as a dashed
     reference band (see module docstring). No history/scatter -- unlike plot_term_structure, this
     is for a hand-elicited level prior (carrying_costs.py's hoa_dues_annual/insurance_annual/
@@ -175,10 +175,10 @@ def _draw_periods_stairstep(
     dues+association total, held flat for a year then jumping) rather than drifting continuously.
 
     A period's own median/lo/hi at a given z-score: median = known_value + projected_value, lo/hi =
-    known_value + projected_value*exp(z*sigma) -- see utils.prior_utils.bake_annual_periods for the
+    known_value + projected_value*exp(z*sigma) -- see models.periods.bake_annual_periods for the
     derivation. Factored out of plot_periods_stairstep so plot_market_value_correction_diagnostic can
     draw the same stair-step on one of its own subplot Axes, and so hoa_dues_annual's own monthly
-    periods (utils.prior_utils.bake_hoa_monthly_periods) can reuse this exact same drawing.
+    periods (models.periods.bake_hoa_monthly_periods) can reuse this exact same drawing.
     """
     z_lo, z_hi = norm.ppf(ci)
     z_lo_outer, z_hi_outer = norm.ppf(outer_ci)
@@ -231,7 +231,7 @@ def plot_periods_stairstep(
 
 
 def plot_market_value_calibration(calibration: dict[str, Any], title: str, save_path: Path) -> Path:
-    """Plots the Denver-to-Keystone calibration (utils.prior_utils.fit_market_value_calibration) as
+    """Plots the Denver-to-Keystone calibration (models.market_value.fit_market_value_calibration) as
     a scatter of the real (Denver window average, Keystone actual value) observations that informed
     it, with the fitted line (slope*x + intercept) drawn across their range -- the natural way to
     show a linear fit, generalizing cleanly whether there are 2 observations (the line passes through
@@ -289,8 +289,8 @@ def plot_market_value_correction_diagnostic(
     at closing -- i.e. what the model would say if fit_market_value_calibration's intercept were
     forced to 0 (a pure unit conversion). Right: the ACTUAL saved, linearly-calibrated stair-step
     model (same drawing as plot_periods_stairstep). Both panels overlay the SAME real known
-    reassessment values (utils.prior_utils.load_market_value_history, annotated with
-    utils.prior_utils.annotate_observation_timing) as a scatter, at each observation's own averaging
+    reassessment values (models.market_value.load_market_value_history, annotated with
+    models.market_value.annotate_observation_timing) as a scatter, at each observation's own averaging
     window MIDPOINT -- so it's visible at a glance whether the naive, intercept-free reference
     actually passes near the real data, or whether (as here) it systematically misses it, which is
     the whole reason fit_market_value_calibration fits a line instead of a plain ratio. Not a claim
@@ -372,10 +372,10 @@ def plot_periods_projection(
     ylabel: str = "USD",
     zoom_months: int | None = None,
 ) -> Path:
-    """Plots a prior's own saved MONTHLY periods (see utils.prior_utils.bake_monthly_periods/
+    """Plots a prior's own saved MONTHLY periods (see models.periods.bake_monthly_periods/
     bake_calendar_month_periods) as a CONTINUOUS median+confidence-band line, one point per saved
-    period -- DIRECTLY from the saved data, never a fresh ou_fitting.project_term_structure
-    recomputation, so this is guaranteed to show exactly what fit.json holds. For an entry with real
+    period -- DIRECTLY from the saved data, never a fresh models.ou.project_term_structure
+    recomputation, so this is guaranteed to show exactly what saved model holds. For an entry with real
     seasonal structure (utilities), this shows the genuine month-to-month oscillation; for a smoothly
     -evolving continuous estimate (insurance_annual/maintenance_annual/special_assessment), it looks
     like a normal drifting-and-widening band, just sampled at full monthly resolution instead of only
@@ -433,7 +433,7 @@ def plot_periods_projection(
 
 
 def plot_utilities_year1_breakdown(year_1: pd.DataFrame, title: str, save_path: Path, driver_title: str | None = None) -> Path:
-    """Two-panel view of utilities' three-category model (utils.prior_utils.build_utilities_prior_model),
+    """Two-panel view of utilities' three-category model (models.utilities.build_utilities_prior_model),
     year 1, calendar order Jan..Dec, before growth.
     TOP: stacked monthly cost bars -- flat / occupancy-driven / heating (occupied days) / heating
     (vacant days, thermostat setback) / add-ons -- so it's visible which category drives each month's
@@ -444,7 +444,7 @@ def plot_utilities_year1_breakdown(year_1: pd.DataFrame, title: str, save_path: 
     chart's spare axis made it unreadable.
     year_1: DataFrame indexed by month key with columns flat, occupancy, heating_occupied,
     heating_vacant, add_ons, occupied_days, hdd_occupied_per_day, hdd_vacant_per_day (see
-    utils.prior_utils.apply_utilities). driver_title (optional): caption over the BOTTOM panel -- used
+    models.utilities.apply_utilities). driver_title (optional): caption over the BOTTOM panel -- used
     for the calibrated balance points, which explain the HDD lines drawn there."""
     save_path = Path(save_path)
     save_path.parent.mkdir(parents=True, exist_ok=True)
@@ -502,7 +502,7 @@ def plot_utilities_year1_breakdown(year_1: pd.DataFrame, title: str, save_path: 
 
 def plot_monthly_rate(projection: pd.DataFrame, outer_projection: pd.DataFrame, title: str, save_path: Path, *,
                       outer_band: tuple[float, float]) -> Path:
-    """Plots a projected monthly fractional rate (e.g. from ou_fitting.project_monthly_rate) as a
+    """Plots a projected monthly fractional rate (e.g. from models.ou.project_monthly_rate) as a
     median line with a shaded confidence band, x-axis in months-ahead, plus outer_projection as a
     dashed reference band (see module docstring). No history/p0 to anchor it to -- a rate doesn't
     need a starting price level, unlike plot_term_structure."""
@@ -532,14 +532,14 @@ SPECIAL_ASSESSMENT_PLOT_SUBTITLE = "Excluded from total carrying costs — appli
 
 def _count_label(k: int, k_max: int) -> str:
     """"2" for an ordinary count, "3+" for the k_max entry, which also holds the folded-in chance of
-    more than k_max assessments (see carrying_costs.special_assessment_count_probabilities)."""
+    more than k_max assessments (see models.carrying_cost_priors.special_assessment_count_probabilities)."""
     return f"{k}+" if k == k_max else str(k)
 
 
 def plot_special_assessment_count_by_horizon(
     count_table: pd.DataFrame, k_max: int, annual_rate: float, title: str, save_path: Path
 ) -> Path:
-    """Build-time model.png for carrying_costs.special_assessment: P(N = k) against horizon length,
+    """Build-time model plot for carrying_costs.special_assessment: P(N = k) against horizon length,
     one line per k. The model itself doesn't depend on any one scenario (only annual_rate and k_max
     from the deck), so this shows every horizon at once; each scenario's own single-horizon view is
     saved by results.py. count_table: index = horizon years, columns = k (0..k_max), values = P(N=k)."""
@@ -612,7 +612,7 @@ def plot_fit_check(
     title: str,
     save_path: Path,
 ) -> Path:
-    """utils.distribution_checks' fit_check.png: every training point (the 12-month change the fit predicts,
+    """models.forecast_checks' forecast_fit_check plot: every training point (the 12-month change the fit predicts,
     dated at its end) as a dot over the fit's assumed Normal(predicted, resid_sd) distribution for it (shaded:
     the report band; dashed: the outer band; line: the predicted median), then the standardized residuals as a
     histogram against the standard normal and a QQ plot."""
@@ -677,7 +677,7 @@ def plot_horizon_check(
     title: str,
     save_path: Path,
 ) -> Path:
-    """utils.distribution_checks' horizon_check.png: one time panel per horizon. x = the start month; shaded =
+    """models.forecast_checks' forecast_horizon_check plot: one time panel per horizon. x = the start month; shaded =
     the model's projected distribution of the change over the next h years from that start (report band, outer
     band dashed, median line); solid line = what actually happened."""
     save_path = Path(save_path)

@@ -21,7 +21,7 @@ from scipy.stats import norm
 def fit_annual_ou(index_series: pd.Series) -> dict[str, float]:
     """Fits a continuous-time OU model to index_series' annual log growth rate.
 
-    index_series must be a monthly-frequency Series (see manual_utils.to_monthly_series) with no
+    index_series must be a monthly-frequency Series (see raw_data.to_monthly_series) with no
     calendar gaps -- gaps silently misalign the lag-12 comparisons below.
 
     Method: let a_t = log(index_t / index_(t-12)), the annual log growth rate as of month t

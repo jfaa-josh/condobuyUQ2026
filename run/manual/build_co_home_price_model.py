@@ -3,11 +3,11 @@ real FRED data.
 
 Pulls the S&P/Case-Shiller Denver-Metro Home Price Index (NSA) from FRED, saves it to workspace/data/raw/,
 then fits a continuous-time OU (mean-reverting) model to its annual log growth rate and saves it
-to workspace/models/<MODEL_NAME>/fit.json for reuse (see condobuyuq2026.utils.ou_fitting.fit_annual_ou for
+to workspace/models/<MODEL_NAME>/fit.json for reuse (see condobuyuq2026.models.ou.fit_annual_ou for
 the fitting method -- same one build_general_price_model.py uses; nothing about it is
 CPI-specific). Also saves two sanity-check plots: the projected price-level term structure (needs
 a starting price, p0) and the projected monthly growth-rate path (doesn't -- see
-ou_fitting.project_monthly_rate for why these are different shapes).
+models.ou.project_monthly_rate for why these are different shapes).
 
 NOTE ON THE SERIES: DNXRNSA is a Denver METRO index, not Summit County/Keystone specifically --
 there's no dedicated mountain-resort-town Case-Shiller index. Treated as the best available proxy
@@ -24,8 +24,8 @@ from condobuyuq2026.input_deck import get_build_horizon_months, get_outer_band, 
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_raw_csv, save_raw_csv, to_monthly_series
-from condobuyuq2026.utils.manual_utils import fetch_fred_series, filter_monthly
-from condobuyuq2026.utils.ou_fitting import fit_annual_ou, project_monthly_rate, project_term_structure, save_fit
+from condobuyuq2026.data_sources import fetch_fred_series, filter_monthly
+from condobuyuq2026.models.ou import fit_annual_ou, project_monthly_rate, project_term_structure, save_fit
 from condobuyuq2026.store import Store
 from condobuyuq2026.workspace import Workspace
 

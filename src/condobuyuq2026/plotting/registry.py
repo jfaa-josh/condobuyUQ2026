@@ -43,7 +43,7 @@ class PlotType:
 
 _FP = "condobuyuq2026.plotting.forecast_plots"
 _RP = "condobuyuq2026.plotting.rental_plots"
-_RS = "condobuyuq2026.results"
+_RS = "condobuyuq2026.plotting.result_plots"
 
 PLOT_TYPES: dict[str, PlotType] = {
     # --- models (built once per run; owner "model:<name>") ---
@@ -78,18 +78,18 @@ PLOT_TYPES: dict[str, PlotType] = {
     "manager_comparison": PlotType(f"{_RP}:plot_manager_comparison",
                                    "Rental managers: year-1 gross and the net you keep under each", "model"),
     # --- buy scenarios (owner "buy:<label>") ---
-    "carrying_cost_projection": PlotType(f"{_RS}:_plot_annual_projection_with_final_distribution",
+    "carrying_cost_projection": PlotType(f"{_RS}:draw_carrying_cost_projection",
                                          "Carrying cost over the horizon + final-year distribution", "buy"),
     "hoa_dues": PlotType(f"{_FP}:plot_periods_stairstep", "HOA dues per month over the horizon", "buy"),
-    "property_tax": PlotType(f"{_RS}:_plot_period_distributions", "Property tax distribution by year", "buy"),
+    "property_tax": PlotType(f"{_RS}:draw_property_tax_distributions", "Property tax distribution by year", "buy"),
     "special_assessment_cost": PlotType(f"{_FP}:plot_special_assessment_cost",
                                         "Special assessments: total cost distribution over the horizon", "buy"),
-    "total_carrying_costs": PlotType(f"{_RS}:_plot_total_carrying_costs",
+    "total_carrying_costs": PlotType(f"{_RS}:draw_total_carrying_costs",
                                      "Total carrying costs per month (special assessments excluded)", "buy"),
-    "monthly_projection": PlotType(f"{_RS}:_plot_rental_monthly",
+    "monthly_projection": PlotType(f"{_RS}:draw_monthly_projection",
                                    "A monthly quantity over the horizon (rented nights, ADR, gross rent, lodging, lease)",
                                    "buy"),
-    "net_rental_income": PlotType(f"{_RS}:_plot_net_rental_income",
+    "net_rental_income": PlotType(f"{_RS}:draw_net_rental_income",
                                   "Net rental income per year: gross split into net + each deduction", "buy"),
     "tax_effects_by_year": PlotType(f"{_RS}:draw_tax_effects_by_year",
                                     "The condo's income-tax effect each year and at the sale", "buy"),

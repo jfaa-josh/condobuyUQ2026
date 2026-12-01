@@ -26,7 +26,7 @@ last Tuesday of September 2026. Net effect: a given month's data isn't expected 
 after that month, i.e. checked against 3 months behind today's own month, not 1 -- using the
 default 1-month check against home_price would flag it "stale" (and re-trigger a live FRED pull)
 on almost every run, since FRED's own data is always exactly this far behind by design, not because
-anything is actually wrong. (FRED has no rate limit -- see manual_utils.fetch_fred_series's own
+anything is actually wrong. (FRED has no rate limit -- see data_sources.fetch_fred_series's own
 docstring -- so this was harmless, just wasteful; now fixed.)
 """
 
@@ -87,7 +87,7 @@ def latest_data_month(model_name: str, workspace: Workspace) -> tuple[int, int]:
 
 def is_forecast_model_stale(name: str, model_name: str, workspace: Workspace, today: date | None = None) -> bool:
     """True if forecast_models.<name>'s raw data (workspace/data/raw/<model_name>.csv, see
-    manual_utils.load_raw_csv -- already sorted chronologically ascending, so its last row is the
+    raw_data.load_raw_csv -- already sorted chronologically ascending, so its last row is the
     latest observation) doesn't yet reach that source's own expected latest month (see
     expected_latest_month) -- i.e. its build script hasn't been (re-)run since new data should have
     become available."""

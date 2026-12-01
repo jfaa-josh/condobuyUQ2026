@@ -205,7 +205,7 @@ forecast_models:
     #
     # This one and home_price below are FITTED from real data rather than hand-elicited: model_name
     # just names a fit already built and saved by run/manual/build_general_price_model.py to
-    # workspace/models/<model_name>/fit.json (see input_deck.py's get_forecast_model_general and
+    # workspace/models/<model_name>/fit.json (see models.fits' get_forecast_model_general and
     # .claude/implementation-plan.md's Earmarks for how the fit's OU parameters map onto this
     # model). No kind/dist/mean/sd/monthly_change here -- they come from the fit, not the deck.
     model_name: bls_cpi_all_nsa_1984_1_2026_8
@@ -402,26 +402,26 @@ financing:
 # Every entry below except special_assessment starts from a single STARTING VALUE and grows it
 # forward via a `growth: {latent: ...}` block naming ONLY a `latent:` (construction_cost/insurance/
 # maintenance/utilities, per entry), never a separate growth `dist`/`median`/`cv`. The named latent's
-# own fit (workspace/models/derived_variables/<latent>/fit.json, already built) supplies BOTH the mean growth
+# own fit (model derived_variables/<latent> in the run, built every run) supplies BOTH the mean growth
 # AND how its own uncertainty widens over the horizon, via the exact closed-form machinery
-# forecast_models already uses (ou_fitting.project_term_structure, p0 = the starting value above).
+# forecast_models already uses (models.ou.project_term_structure, p0 = the starting value above).
 # Two kinds of starting value:
 # - KNOWN (hoa_dues_annual, utilities): a real, currently-billed truth number -- 0% uncertain at
 #   closing, the same role market_value.initial_price plays. No separate spread parameter at all --
 #   ALL uncertainty comes purely from the latent's own growth process, which correctly starts at 0 at
 #   h=0 and grows from there (an earlier design added a hand-picked `cv` as a CONSTANT extra
 #   log-variance on top, which never actually shrank to 0 at h=0 the way the growth process itself
-#   does -- see utils.prior_utils.build_hoa_dues_prior_model's own docstring for the full story).
+#   does -- see models.carrying_cost_priors.build_hoa_dues_prior_model's own docstring for the full story).
 # - GUESS (insurance_annual, maintenance_annual -- REDESIGNED 2026-09-30 to move insurance_annual
 #   from KNOWN to this: a real current premium turned out to be an ESTIMATE too, not known truth data
 #   the way HOA dues are): a genuine hand-elicited guess, since there's no real truth data for either.
 #   Its own point-in-time uncertainty is DERIVED from the latent's own marginal/stationary rate
-#   variance (see utils.prior_utils._build_guess_plus_growth_model) rather than a separately
+#   variance (see models.carrying_cost_priors._build_guess_plus_growth_model) rather than a separately
 #   hand-picked cv -- a CONSTANT term, not compounding with horizon.
 #
 # Built the same way `derived_latents` are (see that section) -- NOT read directly from the deck at
-# runtime: utils.prior_utils.build_all_carrying_cost_prior_models combines each entry's starting value
-# + growth latent into a saved projection (workspace/models/carrying_cost_priors/<name>/fit.json + plot),
+# runtime: models.carrying_cost_priors.build_all_carrying_cost_prior_models combines each entry's starting value
+# + growth latent into a saved projection (model carrying_cost_priors/<name> in the run + its plot data),
 # rebuilt automatically every time run/main.py runs (so an edit here always takes effect on the next
 # run, without needing a separate manual step) -- carrying_costs.py then just loads the result.
 carrying_costs:
@@ -477,7 +477,7 @@ carrying_costs:
       #     that's e.g. 80% already-recorded history only gets ~20% of a fully-projected window's
       #     uncertainty.
       #
-      # FITTING/VALIDATION APPROACH (short version -- see utils.prior_utils.
+      # FITTING/VALIDATION APPROACH (short version -- see models.carrying_cost_priors.
       # fit_market_value_calibration for the full one): the Denver-metro home_price index supplies
       # the underlying TREND and its uncertainty (fit from real Denver data); a separate line
       # (slope + intercept, least squares) then CALIBRATES that Denver trend into actual Keystone
@@ -510,7 +510,7 @@ carrying_costs:
                                       # cycle -- effective_year, the averaging window it was based on,
                                       # and the dollar amount (currently one row: the 2023-2024 cycle,
                                       # $523,800). Hand-collected, so it can't be re-fetched if lost.
-                                      # Used to fit the calibration line above (utils.prior_utils.
+                                      # Used to fit the calibration line above (models.carrying_cost_priors.
                                       # fit_market_value_calibration). The model ALSO automatically
                                       # includes a record for the CURRENT cycle, built from
                                       # initial_price/first_reassessment_year/
@@ -538,7 +538,7 @@ carrying_costs:
     # KNOWN-VALUE+GROWTH. initial_annual_dues and initial_annual_association_dues are both REAL truth
     # values -- what this property's HOA actually bills right now, not hand-tuned guesses -- so
     # there's 0% uncertainty about either at closing, exactly like market_value.initial_price. They're
-    # COMBINED into one starting value (utils.prior_utils.build_hoa_dues_prior_model) that's projected
+    # COMBINED into one starting value (models.carrying_cost_priors.build_hoa_dues_prior_model) that's projected
     # as a SINGLE draw from construction_cost's own fitted OU process, so the association charge
     # shares in the same growth and uncertainty as the rest, rather than being frozen at today's
     # dollar amount forever. No separate cv (a hand-picked cv would have been added as a CONSTANT
@@ -624,7 +624,7 @@ carrying_costs:
     # initial_guess_premium is a best guess at this property's current premium (an STR-rated policy,
     # not a standard homeowner's policy); its own point-uncertainty is DERIVED from `latent`'s own
     # fitted process rather than a separately hand-picked cv (see
-    # utils.prior_utils._build_guess_plus_growth_model). No floor/no-decrease assumption here (unlike
+    # models.carrying_cost_priors._build_guess_plus_growth_model). No floor/no-decrease assumption here (unlike
     # hoa_dues_annual): insurance premiums genuinely can fall, e.g. a real market softening.
     kind: guess_plus_growth
     initial_guess_premium: 1200      # example -- your best guess at this property's current annual
@@ -661,14 +661,14 @@ carrying_costs:
     # one year of bills (before growth) adds up to EXACTLY 12 x the combined bill (`bills` below).
     # Then each month's cost = flat + (cost per occupied day x occupied days) + (cost per heating
     # degree-day x that month's heating weight) + additional_flat_monthly, grown by `growth.latent`.
-    # See utils.prior_utils.build_utilities_prior_model for the exact formulas.
+    # See models.utilities.build_utilities_prior_model for the exact formulas.
     #
     # MONTHS ARE REAL CALENDAR MONTHS, anchored to scenario.closing_month: scenario month 0 is the
     # closing month (fixed 2026-11-22 -- utilities used to treat month 0 as January regardless).
     #
     # HISTORY vs FORECAST: the bills and calibration_occupied_days_by_month are HISTORY -- they
     # teach the model what a VACANT day and an OCCUPIED day cost in each calendar month (saved in the
-    # utilities fit.json as daily costs, closing-date $). The FORECAST is separate: each scenario
+    # utilities saved model as daily costs, closing-date $). The FORECAST is separate: each scenario
     # multiplies those daily costs by ITS OWN predicted days -- occupied = EXPECTED rented nights (the
     # mean of rental_operations' fitted occupancy prior, capped at the nights you leave available)
     # + that scenario's personal_use plan; vacant = the rest of the month -- and grows them by
@@ -687,7 +687,7 @@ carrying_costs:
       # HOW THEY COMBINE: each entry is restated from its own year's dollars to closing-date dollars
       # with the `general` CPI (forecast_models.general -- the same restatement rental ADR gets), then
       # the included entries are averaged. That ONE average is the observed bill the three categories
-      # are calibrated to. The spread between entries is shown in the utilities fit.json, not added as
+      # are calibrated to. The spread between entries is shown in the utilities saved model, not added as
       # uncertainty. With calibration_occupied_days_by_month: history, history bills should come from
       # the same years as the rental history sources (the run warns if they don't).
       - label: previous owner's bills
@@ -777,7 +777,7 @@ carrying_costs:
     # other entries). Because it's a guess, not a truth value, there IS real point-in-time
     # uncertainty about it -- but rather than a separately hand-picked cv, that uncertainty is now
     # DERIVED directly from `latent`'s own fitted process (its own marginal/stationary rate variance,
-    # sig^2*tau/2 -- see utils.prior_utils.build_maintenance_prior_model's own docstring for why this
+    # sig^2*tau/2 -- see models.carrying_cost_priors.build_maintenance_prior_model's own docstring for why this
     # is a reasonable stand-in for "how uncertain is a plausible guess about the level right now").
     # That derived uncertainty is a CONSTANT (doesn't compound with horizon) -- uncertainty in the
     # level NOW, not uncertainty further inflated by extrapolating over a long horizon.
@@ -805,7 +805,7 @@ carrying_costs:
 #   - A month with only one observation borrows the average cv of the other months (with a warning).
 #   - The fitted spread is treated as year-to-year variation; the uncertainty in the fitted typical
 #     value itself (spread / sqrt(number of observations)) is treated as persistent.
-#   See workspace/models/rental_operations_priors/ for the fit and plots of it against your
+#   See the rental_prior plots (drawn from the run database) for the fit against your
 #   raw source values.
 #
 # YOUR OWN USE IS NOT ENTERED HERE: predictions use YOUR personal use (the scenario's personal_use
@@ -848,7 +848,7 @@ rental_operations:
     # WHAT CHANGES WITH THE MANAGER: only the fees and the loan class. Occupancy and ADR come from ALL
     # the included `sources` below, whichever manager runs it (the model has no way to know one
     # manager would book more nights than another). To see what each source implies under each
-    # manager's fees, see workspace/models/rental_operations_priors/manager_comparison/ (and tag a source with
+    # manager's fees, see the manager_comparison plot (and tag a source with
     # its `manager` below).
     - name: vail_properties
       managed_by: company

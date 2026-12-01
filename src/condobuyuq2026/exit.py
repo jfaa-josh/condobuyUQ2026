@@ -34,14 +34,14 @@ import numpy as np
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.carrying_costs import project_sale_price
 from condobuyuq2026.input_deck import get_acquisition_inputs, get_exit_inputs, get_solver_settings
-from condobuyuq2026.taxes import compute_owner_taxes, owner_sale_tax_function
+from condobuyuq2026.taxes import owner_sale_tax_function
 
 BAND_NAMES = ("median", "lo", "hi", "lo_outer", "hi_outer")
 
 
 def compute_exit(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """The buy branch's net equity at the sale (see the module docstring). Needs scenario["acquisition"],
-    ["classification"], ["financing"] and ["taxes"] (compute_owner_taxes, computed here if missing).
+    ["classification"], ["financing"] and ["taxes"] (compute_owner_taxes; must have run).
     Returns:
       "sale_price": project_sale_price's result (mu, sigma, median, mean, sd, bands);
       "selling_costs": at the expected price; "mortgage_payoff", "family_loan_repaid": known;
@@ -52,7 +52,7 @@ def compute_exit(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
       "net_equity": {"mean", "sd", <band>} with the same bands as sale_price (exact);
       "linear": {"a", "b"} (net equity ~ a x P + b, for ΔW)."""
     deck = ctx.deck
-    taxes = scenario.get("taxes") or compute_owner_taxes(scenario, ctx)
+    taxes = scenario["taxes"]
     exit_inputs = get_exit_inputs(deck)
     fixed, pct = exit_inputs["selling_costs_fixed_fees"], exit_inputs["selling_costs_percent_of_price"]
     sale_tax = owner_sale_tax_function(scenario, taxes["annual_schedule"], ctx)

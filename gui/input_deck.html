@@ -592,7 +592,7 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
       groups: [
         { title: "Managers · the fee options section 1 sweeps over", fields: [
           { path: "rental_operations.managers", label: "Managers", kind: "constant", type: "custom", render: renderManagers, wide: true,
-            hint: "Commissions: Airbnb/VRBO/agent fees passed through to you, taken off gross first (0 if the fee covers them). Fee: the manager's share of what's left, covering cleaning and platform costs. managed_by sets the loan class in section 5 (company → investment, self → second home). Names go into the results folder names. The run's workspace/models/rental_operations_priors/manager_comparison/ plot shows what each source nets under each manager." }
+            hint: "Commissions: Airbnb/VRBO/agent fees passed through to you, taken off gross first (0 if the fee covers them). Fee: the manager's share of what's left, covering cleaning and platform costs. managed_by sets the loan class in section 5 (company → investment, self → second home). Names go into the scenario names results are stored under. The run's manager_comparison plot shows what each source nets under each manager." }
         ]},
         { title: "Model settings", fields: [
           { path: "rental_operations.adr_growth_latent", label: "ADR growth driver", kind: "constant", type: "select", options: LATENT_OPTIONS, hint: "ADR's level comes from the sources; this only grows it over the horizon." },
@@ -1900,12 +1900,12 @@ details.debug pre { margin: 10px 0 0; padding: 12px; background: var(--surface);
     box.append(stats,
       el("p", "hint", "Net rent you keep, year 1, by manager:"),
       table([["Manager"], ["Managed by"], ["You keep", 1], ["Net, year 1", 1], ["In the run"]], mgrRows),
-      el("p", "hint", (breakEven.length ? "Break-even: " + breakEven.join("; ") + ". " : "") + "Each source on its own under each manager's fees: workspace/models/rental_operations_priors/manager_comparison/ (written by the run)."),
+      el("p", "hint", (breakEven.length ? "Break-even: " + breakEven.join("; ") + ". " : "") + "Each source on its own under each manager's fees: the run's manager_comparison plot."),
       el("p", "hint", "Each source's year:"),
       table([["Source"], ["Included"], ["Kind"], ["Year", 1], ["Resolution"], ["Occupancy", 1], ["ADR", 1]], perSource),
       el("p", "hint", "Fitted by calendar month (plain mean and spread across the included sources, zeros included; ADR from booked months only), applied to the nights you leave available:"),
       table([["Month"], ["Obs", 1], ["Occupancy", 1], ["cv", 1], ["ADR", 1], ["Available", 1], ["Nights", 1], ["Gross", 1]], rows),
-      el("p", "hint", "Approximate: no CPI restatement, no growth, and no lognormal/cap adjustment of the mean. The run's fit (workspace/models/rental_operations_priors/) and projection are the real numbers. Nights you leave available come from section 8's first plan (" + deck.personal_use.plans[0].name + "); each scenario uses its own plan."));
+      el("p", "hint", "Approximate: no CPI restatement, no growth, and no lognormal/cap adjustment of the mean. The run's fit (the rental_prior plots) and projection are the real numbers. Nights you leave available come from section 8's first plan (" + deck.personal_use.plans[0].name + "); each scenario uses its own plan."));
   }
 
   // ---------------------------------------------------------------------------

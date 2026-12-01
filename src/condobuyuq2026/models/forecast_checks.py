@@ -7,14 +7,14 @@ Two plots per model, saved as plot data in the run (owner model:<model_name>), p
 (model distribution_check/<model_name> in the run):
 
 1. forecast_fit_check -- EVERY TRAINING POINT over the distribution the fit assumes for it. The fit
-   (utils.ou_fitting.fit_annual_ou) regresses each 12-month log growth a_(t+12) on the one a year earlier,
+   (models.ou.fit_annual_ou) regresses each 12-month log growth a_(t+12) on the one a year earlier,
    a_(t+12) = alpha + beta x a_t + Gaussian residual (sd = the residual sd). So each point's assumed
    distribution is Normal(alpha + beta x a_t, resid_sd): drawn as a shaded band under the dots. Below: the
    standardized residuals as a histogram against the standard normal, and a QQ plot (straight line = Gaussian).
 
 2. forecast_horizon_check -- THE PROJECTION against history, one time panel per horizon in use (1 year plus every
    scenario.horizon_years). From every historical month t with h years of data after it, the model's own
-   projection (ou_fitting.project_term_structure, started from the growth rate observed at t, a_t) gives a
+   projection (models.ou.project_term_structure, started from the growth rate observed at t, a_t) gives a
    median and bands for the change over the next h years; the line is what actually happened. Reported:
    the share of actual outcomes inside the report band (nominal = its width, e.g. 80%) and the outer band
    (e.g. 98%), and the actual / model spread ratio (sd of the standardized outcomes; 1 = matches).
@@ -42,15 +42,15 @@ from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     DERIVED_LATENT_COMPONENTS,
     _sweep,
-    get_fitted_forecast_model,
     get_forecast_model_name,
     get_outer_band,
     get_report_band,
     get_warning_thresholds,
 )
+from condobuyuq2026.models.fits import get_fitted_forecast_model
 from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_monthly_series
-from condobuyuq2026.utils.ou_fitting import project_term_structure
+from condobuyuq2026.models.ou import project_term_structure
 
 ONE_SD = (float(norm.cdf(-1.0)), float(norm.cdf(1.0)))
 
