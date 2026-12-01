@@ -19,11 +19,15 @@ at /docs.
                                                   session_id's latest) or files_from_example, then the workspace
   GET    /api/sessions/{id}?revision=             one revision: inputs + input file names + the session's revisions
   DELETE /api/sessions/{id}?revision=             one revision, or the whole session
+  POST   /api/sessions/delete    {session_ids}   deletes whole sessions (every revision), then compacts the database
   GET    /api/sessions/{id}/export?revision=      a self-contained JSON document (backup / hand-off)
   POST   /api/sessions/import       {document}    an exported document, saved as a new session
   POST   /api/runs                  {session_id, revision?}       starts a run (background job); 422 + every
                                                   problem (pipeline.run.preflight) if it can't run
-  GET    /api/runs                                every run in the database
+  GET    /api/runs                                every run in the database (`deletable`: not a run in progress)
+  POST   /api/runs/delete        {run_ids}       deletes runs (everything saved under them, their cached plot
+                                                  images), then compacts the database (409 for a run in progress)
+  GET    /api/storage                             the database's and the plot cache's sizes, and the cache's limits
   GET    /api/runs/{run_id}                       one run: status, manifest, cases
   GET    /api/runs/{run_id}/summary               the summary across scenarios (rows)
   GET    /api/runs/{run_id}/results/{kind}/{key}/{stage}   one stage result (tagged JSON, serialization.encode)
@@ -37,9 +41,11 @@ at /docs.
   GET    /api/plots?plot_type=&run_id=            the plot data available (what the visualization page lists)
   GET    /api/plots/{plot_id}.png                 a plot, drawn on demand from its saved data (then cached)
   GET    /                                        the GUI (gui/index.html; its modules and styles under /gui/)
+  GET    /favicon.ico                             the GUI's icon (gui/favicon.svg)
 
 Runs execute one at a time in a background thread (a run prints its developer log, which the job captures); request
-handlers never print. The GUI is served by this server, so it is same-origin: no cross-origin access is allowed
+handlers never print. Storage looks after itself (user, 2026-12-02): at start the server trims the plot cache
+(plotting.cache) and compacts the database if deletions left free space (a delete during a run defers it to then). The GUI is served by this server, so it is same-origin: no cross-origin access is allowed
 (no CORS middleware).
 """
 
@@ -49,9 +55,11 @@ import base64
 import contextlib
 import io
 import json
+import logging
 import math
 import threading
 import uuid
+from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -74,6 +82,7 @@ from condobuyuq2026.presets import (
     save_default_inputs,
     save_example,
 )
+from condobuyuq2026.plotting.cache import MAX_AGE_DAYS, MAX_BYTES, cache_size, cached_plot, prune, remove_plots
 from condobuyuq2026.plotting.registry import PLOT_TYPES, render_plot
 from condobuyuq2026.serialization import encode
 from condobuyuq2026.sessions import (
@@ -93,7 +102,27 @@ from condobuyuq2026.workspace import Workspace
 GUI_DIR = REPO_ROOT / "gui"
 WORKSPACE = Workspace.default()
 
-app = FastAPI(title="condobuyUQ2026", description="Local API for the condobuyUQ2026 GUI.")
+
+
+def _maintain_storage() -> None:
+    """At start: trim the plot cache, and compact the database if deletions left free space in it. Never stops the
+    server from starting."""
+    try:
+        prune(WORKSPACE.plot_cache_dir)
+        with Store(WORKSPACE) as store:
+            if store.reclaimable():
+                store.compact()
+    except Exception as error:  # noqa: BLE001 -- housekeeping only
+        logging.getLogger("uvicorn.error").warning("storage housekeeping skipped: %s", error)
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    _maintain_storage()
+    yield
+
+
+app = FastAPI(title="condobuyUQ2026", description="Local API for the condobuyUQ2026 GUI.", lifespan=_lifespan)
 
 
 def _json(data: Any) -> Response:
@@ -196,6 +225,13 @@ def _submit(kind: str, label: str, work: Any) -> Job:
     return job
 
 
+def _job_active() -> bool:
+    """A run or stage re-run is queued or running in this server (so a run marked "running" is really in progress;
+    with none active, a "running" run is one a stopped server left behind, and can be deleted)."""
+    with _JOBS_LOCK:
+        return any(j.status in ("queued", "running") for j in _JOBS.values())
+
+
 # ---------------------------------------------------------------------------------------------------
 # Request bodies
 # ---------------------------------------------------------------------------------------------------
@@ -236,6 +272,14 @@ class ImportBody(BaseModel):
 class RunBody(BaseModel):
     session_id: str
     revision: int | None = None
+
+
+class DeleteRunsBody(BaseModel):
+    run_ids: list[str]
+
+
+class DeleteSessionsBody(BaseModel):
+    session_ids: list[str]
 
 
 class RerunBody(BaseModel):
@@ -340,6 +384,22 @@ def sessions_delete(session_id: str, revision: int | None = None) -> Response:
         return _json({"deleted_revisions": removed})
 
 
+@app.post("/api/sessions/delete")
+def sessions_delete_many(body: DeleteSessionsBody) -> Response:
+    """Deletes whole sessions (every revision and its input files); runs made from them keep their own inputs."""
+    ids = list(dict.fromkeys(body.session_ids))
+    if not ids:
+        raise HTTPException(422, "pick at least one session to delete")
+    with _store() as store:
+        known = {s["session_id"] for s in list_sessions(store)}
+        missing = [s for s in ids if s not in known]
+        if missing:
+            raise HTTPException(404, f"no session {', '.join(missing)}")
+        revisions = sum(delete_session(store, session_id) for session_id in ids)
+        compacted = not _job_active() and store.compact()
+    return _json({"deleted": len(ids), "deleted_revisions": revisions, "compacted": compacted})
+
+
 @app.get("/api/sessions/{session_id}/export")
 def sessions_export(session_id: str, revision: int | None = None) -> Response:
     with _store() as store:
@@ -371,8 +431,38 @@ def runs_start(body: RunBody) -> Response:
 
 @app.get("/api/runs")
 def runs_list() -> Response:
+    busy = _job_active()
     with _store() as store:
-        return _json({"runs": store.list_runs()})
+        return _json({"runs": [{**r, "deletable": not (busy and r["status"] == "running")} for r in store.list_runs()]})
+
+
+@app.post("/api/runs/delete")
+def runs_delete(body: DeleteRunsBody) -> Response:
+    """Deletes runs with everything saved under them and their cached plot images, then compacts the database
+    (deferred to the next server start while a run is in progress). Other runs, stage re-runs included, are kept."""
+    ids = list(dict.fromkeys(body.run_ids))
+    if not ids:
+        raise HTTPException(422, "pick at least one run to delete")
+    busy = _job_active()
+    with _store() as store:
+        if busy:
+            status = {r["run_id"]: r["status"] for r in store.list_runs()}
+            going = [r for r in ids if status.get(r) == "running"]
+            if going:
+                raise HTTPException(409, f"still in progress: {', '.join(going)} (wait for it to finish)")
+        plot_ids = store.delete_runs(ids)
+        compacted = not busy and store.compact()
+    removed = remove_plots(WORKSPACE.plot_cache_dir, plot_ids)
+    return _json({"deleted": len(ids), "plot_images_removed": removed, "compacted": compacted})
+
+
+@app.get("/api/storage")
+def storage() -> Response:
+    cache_bytes, cache_files = cache_size(WORKSPACE.plot_cache_dir)
+    with _store() as store:
+        database_bytes = store.size_bytes()
+    return _json({"database_bytes": database_bytes, "plot_cache_bytes": cache_bytes, "plot_cache_files": cache_files,
+                  "plot_cache_max_bytes": MAX_BYTES, "plot_cache_max_age_days": MAX_AGE_DAYS})
 
 
 @app.get("/api/runs/{run_id}")
@@ -464,10 +554,11 @@ def plots_list(plot_type: str | None = None, run_id: str | None = None) -> Respo
 
 @app.get("/api/plots/{plot_id}.png")
 def plots_png(plot_id: int) -> FileResponse:
-    cached = next(WORKSPACE.plot_cache_dir.glob(f"{plot_id}_*.png"), None) if WORKSPACE.plot_cache_dir.exists() else None
+    cached = cached_plot(WORKSPACE.plot_cache_dir, plot_id)  # marks it as just used
     if cached is None:
         with _store() as store:
             cached = render_plot(store, plot_id, WORKSPACE.plot_cache_dir)
+        prune(WORKSPACE.plot_cache_dir)  # the new image is the most recent: never the one trimmed
     return FileResponse(cached, media_type="image/png")
 
 
@@ -486,3 +577,9 @@ app.mount("/gui", _NoCacheStatic(directory=GUI_DIR), name="gui")
 @app.get("/")
 def gui() -> FileResponse:
     return FileResponse(GUI_DIR / "index.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> FileResponse:
+    """Browsers ask for /favicon.ico on pages that name no icon (e.g. /docs, a plot PNG): the GUI's icon."""
+    return FileResponse(GUI_DIR / "favicon.svg", media_type="image/svg+xml")

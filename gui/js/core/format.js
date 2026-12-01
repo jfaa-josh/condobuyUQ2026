@@ -22,4 +22,7 @@ export const marginalRate = (income, tbl) => tbl.reduce((r, [floor, rate]) => (i
 
 export const tableFor = (byYear, year) => { const ys = Object.keys(byYear).map(Number).sort((a, b) => a - b); return byYear[ys.filter((y) => y <= year).pop() ?? ys[0]]; };
 
+export const fmtBytes = (n) => n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1).replace(/\.0$/, "") + " GB"
+  : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1).replace(/\.0$/, "") + " MB" : n > 0 ? Math.max(1, Math.round(n / 1024)) + " KB" : "0 KB";
+
 export const fmtTime = (iso) => iso ? String(iso).replace("T", " ").slice(0, 16) : "";

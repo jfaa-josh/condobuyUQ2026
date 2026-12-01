@@ -8,7 +8,8 @@
                              run copies into its own model snapshot
     <root>/condobuy.sqlite   the run database (store.Store): every run's inputs snapshot, models, results and plot
                              data -- plots are drawn on demand, never during a run
-    <root>/cache/plots/      plots drawn on demand (plotting.registry.render_plot); disposable
+    <root>/cache/plots/      plots drawn on demand (plotting.registry.render_plot); disposable, trimmed automatically
+                             (plotting.cache: least recently viewed out first, under a size cap and an expiry)
 
 The root is configurable (a Docker volume later, a temporary folder for tests): `Workspace.default()` reads the
 CONDOBUY_WORKSPACE environment variable and falls back to `<repo>/workspace`. Code never builds these paths itself;
@@ -57,7 +58,8 @@ class Workspace:
 
     @property
     def plot_cache_dir(self) -> Path:
-        """Where plots drawn on demand from the database are written (plotting.registry.render_plot); disposable."""
+        """Where plots drawn on demand from the database are written (plotting.registry.render_plot); disposable,
+        managed by plotting.cache."""
         return self.root / "cache" / "plots"
 
     def input_file(self, filename: str) -> Path:

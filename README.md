@@ -89,7 +89,7 @@ workspace/
   data/raw/         raw data downloaded for the three forecast models
   models/           the three fitted forecast models (<model_name>/fit.json)
   inputs/files/     your input files (temperature normals; optionally the assessor's history)
-  cache/plots/      plots drawn on demand (safe to delete)
+  cache/plots/      plots drawn on demand (trims itself automatically; safe to delete)
 ```
 
 ### 2.3 Fit the three forecast models (one time, then monthly if you want fresh data)
@@ -154,7 +154,11 @@ is ever overwritten.
 - **Save revision** / **Save as new session**, with a name and an optional note per revision.
 - **Open a saved session**: pick a session and any revision, then **Open**. The address bar records it
   (`?session=…&revision=…`), so a reload or bookmark reopens it.
-- **Delete revision** / **Delete session** (permanent; runs made from it keep their own copy of the inputs).
+- **Delete revision** (the picked revision) and **Delete sessions**. To delete sessions, tick them in the table at
+  the bottom of the page, then click **Delete selected**. You can also click a row to pick just that session;
+  Ctrl+click adds or removes a row, and Shift+click picks a range. A pop-up lists what will go and asks you to
+  confirm. Deleting is permanent. A session goes with every revision and its input files, and runs made from it
+  keep their own copy of the inputs.
 - **Attach input file…**: upload a file; it's stored with the next save if a file-name field names it.
 - **Export…**: downloads the open revision (inputs + files) as one JSON file: your backup. **Import…** opens such a
   file as a new session.
@@ -191,6 +195,15 @@ rent cases, buy scenarios, the whole run; the count shows how many this run save
 (which scenario or model). The plot is drawn on demand from the saved data. Above the plots: the run's status,
 scenario count, run time, session, its **warnings**, and the **summary across scenarios** (see
 [Reading the results](#7-reading-the-results)).
+
+**Delete runs** (bottom of the page) works like deleting sessions:
+- Tick runs in the table, or click a row (Ctrl+click and Shift+click as above), then click **Delete selected**
+  and confirm in the pop-up. A run goes with its results, models and plot data.
+- A **stage re-run** is a run of its own. It's kept when the run it came from is deleted, because it holds copies
+  of everything it used; its "From" column then says "(source deleted)". It's deleted only when you pick it.
+- A run in progress can't be deleted until it finishes.
+- Below the table you'll see how much disk space the database and the plot cache take (see
+  [Data, storage and reproducibility](#10-data-storage-and-reproducibility)).
 
 ### 3.6 Developer
 
@@ -1001,6 +1014,15 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
   the **manifest** (when it ran, the code's git commit and whether it had uncommitted changes, the inputs'
   fingerprint, the run settings, each forecast model's data dates and raw-file SHA-256, the saved session, every
   warning). Past runs are kept; plots are drawn from saved data on demand.
+- **Storage looks after itself.**
+  - **Runs** stay in the database until you delete them on the Results page. A full run of the example takes
+    about 2 MB.
+  - **Database space:** after each deletion of runs or sessions, the database is compacted automatically so the
+    file actually shrinks. If a run is in progress at that moment, it's compacted at the next server start instead.
+  - **Plot cache:** `cache/plots/` holds the plots you've viewed, so they don't have to be redrawn. It trims itself
+    when the server starts and after each newly drawn plot. It's kept under 200 MB by removing the plots you
+    viewed longest ago, and any plot not viewed for 30 days is removed too. A deleted run's plots go at once.
+  - Nothing in the cache is ever needed: a removed plot is redrawn from the database the next time you view it.
 - **Sessions** are stored in the same database, revision by revision, with their input files. Export them (one
   JSON file each) to back them up or move them.
 - **Git** tracks code, functionality and settings only (including the tax data, the default inputs and the

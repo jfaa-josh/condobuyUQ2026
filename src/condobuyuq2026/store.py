@@ -14,6 +14,10 @@ Tables (see SCHEMA):
                  belongs to: "model:<name>", "buy:<label>", "rent:<label>", "run"), title, the draw function's
                  arguments. A plot is drawn on demand (plotting.registry.render_plot); runs draw nothing.
 
+Deleting: `Store.delete_runs` removes runs with everything saved under them (sessions.delete_session removes
+sessions); `Store.compact` then gives the freed space back to the disk (SQLite keeps it in the file otherwise).
+Runs never refer to each other's rows -- a stage re-run copies what it used -- so deleting one never breaks another.
+
 Models are stored as PLAIN JSON (serialization.pack_json), exactly what fit.json files used to hold, so stages
 that read them back get the same values. Everything else uses serialization.pack (exact, type-preserving).
 """
@@ -22,6 +26,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -126,6 +131,45 @@ class Store:
             "ORDER BY started DESC").fetchall()
         keys = ("run_id", "kind", "label", "started", "finished", "status", "session_id", "session_revision")
         return [dict(zip(keys, row, strict=True)) for row in rows]
+
+    def delete_runs(self, run_ids: Iterable[str]) -> list[int]:
+        """Deletes runs and everything saved under them: models, cases, stage results, plot data. Other runs are
+        untouched (a stage re-run holds its own copies of what it used, so it outlives the run it came from). Every
+        id must exist (KeyError names the missing ones; nothing is deleted then). Returns the deleted plots' ids, so
+        their cached images can go too (plot ids are never reused)."""
+        ids = list(dict.fromkeys(run_ids))
+        missing = [r for r in ids if self.conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (r,)).fetchone() is None]
+        if missing:
+            raise KeyError(f"no run {', '.join(missing)} in the database")
+        plot_ids: list[int] = []
+        with self.conn:
+            for run_id in ids:
+                plot_ids += [row[0] for row in self.conn.execute("SELECT plot_id FROM plots WHERE run_id = ?", (run_id,))]
+                for table in ("plots", "stage_results", "cases", "models", "runs"):
+                    self.conn.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
+        return plot_ids
+
+    def reclaimable(self) -> bool:
+        """True if deleted rows left free space inside the file (what compact() gives back)."""
+        return bool(self.conn.execute("PRAGMA freelist_count").fetchone()[0])
+
+    def compact(self) -> bool:
+        """Gives the space of deleted rows back to the disk (VACUUM, then a WAL checkpoint): about a second for a
+        few tens of MB. Returns False, changing nothing, if another connection is writing (a run in progress): try
+        again later (the server does at its next start)."""
+        self.conn.execute("PRAGMA busy_timeout = 2000")  # don't stall behind a run's writes
+        try:
+            self.conn.execute("VACUUM")
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.OperationalError:
+            return False
+        finally:
+            self.conn.execute("PRAGMA busy_timeout = 30000")
+        return True
+
+    def size_bytes(self) -> int:
+        """The database's size on disk (the file plus its write-ahead log)."""
+        return sum(p.stat().st_size for p in (self.path, self.path.with_name(self.path.name + "-wal")) if p.exists())
 
     def list_plots(self, plot_type: str | None = None, run_id: str | None = None) -> list[dict[str, Any]]:
         """Plot data available (no payloads): what the visualization page offers for a plot type."""

@@ -10,6 +10,10 @@
   (`project_vision`), and check proposed changes against it and the decision memories. Record new decisions and
   their rationale in the decision memories, and keep the open-items memory current (new items, completed steps,
   open questions). `README.md` is the user manual: keep it current with the code.
+- **Periodically check `README.md` against the codebase** (at the end of any session that made a relatively
+  significant change, and whenever several changes have piled up): make sure it is totally up to date and that every
+  relatively significant modification (behavior, inputs, GUI flows, storage, methodology, assumptions, limitations)
+  is accounted for there. Fix what's stale and tell me what changed.
 - **If a file has changed on disk since it was last read (the user edited it directly, e.g. in the IDE), never
   revert or "clean up" that change on your own initiative.** Treat it as deliberate. Build on it as the current
   state. If it looks wrong or inconsistent with something else, say so and ask — don't silently undo it.

@@ -1,11 +1,12 @@
 // Sessions (the inputs store, sessions.py) and the shipped examples (presets.py): the Sessions page (save, open any
-// revision or an example, delete, input files, export, import) and the app bar shown on every page (what's open ·
+// revision or an example, delete a revision, pick sessions to delete, input files, export, import) and the app bar shown on every page (what's open ·
 // unsaved flag · check status · Save). An example opens READ-ONLY: saving makes a new session; only the Developer
 // page writes example files.
 
 import { api, enc } from "../core/api.js";
 import { button, el, row, say } from "../core/dom.js";
 import { fmtTime } from "../core/format.js";
+import { confirmDialog, pickTable } from "../core/pick.js";
 import { deck, replaceDeck } from "../core/state.js";
 import { validateNow } from "./check.js";
 import { paintPresets } from "./developer.js";
@@ -80,7 +81,6 @@ export function renderSessionsPage(host) {
   sb.rev.addEventListener("change", paintSession);
   sb.open = button("Open", () => act(() => openSession(sb.list.value, +sb.rev.value || null)), "ghost");
   sb.delRev = button("Delete revision", () => act(deleteRevision), "danger");
-  sb.delSess = button("Delete session", () => act(deleteWholeSession), "danger");
   sb.exList = el("select"); sb.exList.setAttribute("aria-label", "Examples");
   sb.exList.addEventListener("change", paintSession);
   sb.exOpen = button("Open example", () => act(() => openExample(sb.exList.value)), "ghost");
@@ -92,14 +92,19 @@ export function renderSessionsPage(host) {
   sb.export = button("Export…", () => act(exportSession), "ghost");
   sb.import = button("Import…", () => importIn.click(), "ghost");
   sb.msg = el("p", "status-line"); sb.msg.setAttribute("role", "status");
+  sb.manage = el("div", "stack-sm");
+  sb.delPicked = button("Delete selected", () => act(deletePickedSessions), "danger");
   panel.append(sb.state, sb.msg,
     el("div", "group-title", "Save"), row(sb.name, sb.note), row(sb.save, sb.saveNew),
-    el("div", "group-title", "Open a saved session"), row(sb.list, sb.rev), row(sb.open, sb.delRev, sb.delSess),
+    el("div", "group-title", "Open a saved session"), row(sb.list, sb.rev), row(sb.open, sb.delRev),
     el("div", "group-title", "Open an example"), row(sb.exList, sb.exOpen), sb.exDesc,
     el("p", "hint", "Examples are complete, realistic inputs that ship with the program. One opens read-only: change anything you like, then “Save as new session” keeps your copy (with the example's input files); the example itself never changes."),
     el("div", "group-title", "Input files & backup"), sb.files,
     el("p", "hint", "The file-name fields (past reassessments and monthly temperatures, both in section 6) name a file; a session stores those files with each revision. To use a new file, attach it here and type its name in the field. Export saves the open revision (inputs + files) as one JSON file; Import opens such a file as a new session."),
-    row(sb.attach, sb.export, sb.import));
+    row(sb.attach, sb.export, sb.import),
+    el("div", "group-title", "Delete sessions"),
+    el("p", "hint", "Tick the sessions to delete (or click a row; Ctrl+click adds or removes one, Shift+click picks a range), then “Delete selected”. A session goes with every revision and its input files; runs made from it keep their own copy of the inputs."),
+    sb.manage, row(sb.delPicked));
   host.append(panel);
 }
 
@@ -116,7 +121,7 @@ export function paintSession() {
   sb.save.title = s ? "Saves the current inputs as revision " + (Math.max(...s.revisions.map((r) => r.revision)) + 1) + " of " + s.session_id : "Nothing to add a revision to yet: save as a new session";
   sb.export.disabled = !s;
   const picked = !!sb.list.value;
-  sb.open.disabled = sb.delSess.disabled = !picked;
+  sb.open.disabled = !picked;
   sb.delRev.disabled = !picked || !sb.rev.value;
   const pend = Object.keys(srv.pendingFiles);
   sb.files.textContent = (s ? "Input files in this revision: " + (s.files.length ? s.files.join(", ") : "none")
@@ -140,7 +145,21 @@ export async function loadSessionList() {
   if (!srv.sessions.length) sb.list.append(new Option("no saved sessions", ""));
   srv.sessions.forEach((x) => sb.list.append(new Option(x.name + " · " + x.session_id + " · " + x.revisions + (x.revisions === 1 ? " revision" : " revisions"), x.session_id)));
   if (keep && srv.sessions.some((x) => x.session_id === keep)) sb.list.value = keep;
+  paintSessionTable();
   await pickSession();
+}
+
+// The pick table of every saved session (Delete sessions).
+export function paintSessionTable() {
+  sb.manage.textContent = "";
+  const paintButton = (ids) => { sb.delPicked.disabled = !ids.length; sb.delPicked.textContent = ids.length ? "Delete selected (" + ids.length + ")" : "Delete selected"; };
+  if (!srv.sessions.length) { sb.picker = null; paintButton([]); sb.manage.append(el("p", "hint", "No saved sessions.")); return; }
+  const open = srv.session && srv.session.session_id;
+  sb.picker = pickTable([["Name"], ["Session"], ["Revisions", true], ["Last saved"]],
+    srv.sessions.map((s) => ({ id: s.session_id, label: s.name,
+      cells: [s.session_id === open ? s.name + " (open)" : s.name, s.session_id, String(s.revisions), fmtTime(s.saved)] })),
+    paintButton);
+  sb.manage.append(sb.picker.node);
 }
 
 export async function pickSession() {
@@ -210,14 +229,23 @@ export async function deleteRevision() {
   say(sb.msg, "Deleted revision " + rev + " of " + id + ".");
 }
 
-export async function deleteWholeSession() {
-  const id = sb.list.value;
-  if (!id || !confirm("Delete session " + id + " and every revision of it? This can't be undone (runs made from it keep their own copy of the inputs).")) return;
-  await api("DELETE", "/sessions/" + enc(id));
-  if (srv.session && srv.session.session_id === id) { srv.session = null; srv.dirty = true; setUrl(); }
-  sb.list.value = "";
+export async function deletePickedSessions() {
+  const ids = sb.picker ? sb.picker.picked() : [];
+  if (!ids.length) return;
+  const n = ids.length, many = n === 1 ? "session" : n + " sessions";
+  const items = ids.map((id) => { const s = srv.sessions.find((x) => x.session_id === id);
+    return s ? s.name + " · " + id + " · " + s.revisions + (s.revisions === 1 ? " revision" : " revisions") : id; });
+  const openGoes = srv.session && ids.includes(srv.session.session_id);
+  const ok = await confirmDialog({ title: "Delete " + many + "?",
+    message: "Each goes with every revision and its input files. This can't be undone. Runs made from them keep their own copy of the inputs."
+      + (openGoes ? " The open session is one of them: its inputs stay on screen, unsaved." : ""),
+    items, confirm: "Delete " + many });
+  if (!ok) return;
+  const r = await api("POST", "/sessions/delete", { session_ids: ids });
+  if (openGoes) { srv.session = null; srv.dirty = true; setUrl(); }
+  if (ids.includes(sb.list.value)) sb.list.value = "";
   await loadSessionList();
-  say(sb.msg, "Deleted session " + id + ".");
+  say(sb.msg, "Deleted " + (r.deleted === 1 ? "1 session" : r.deleted + " sessions") + " (" + r.deleted_revisions + (r.deleted_revisions === 1 ? " revision)." : " revisions)."));
 }
 
 export async function exportSession() {

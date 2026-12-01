@@ -234,3 +234,23 @@ details.sub[open] > summary { margin-bottom: 10px; }
 .sections { display: grid; gap: 36px; min-width: 0; }
 .check-list { border-left: 3px solid var(--bad); background: var(--bad-bg); border-radius: 0 10px 10px 0; padding: 12px 14px; display: grid; gap: 8px; font-size: 0.9rem; }
 .check-list:empty { display: none; }
+
+/* picking several sessions/runs to delete (core/pick.js), and the confirmation pop-up */
+.tbl-wrap.pick { contain: inline-size; max-height: 28rem; overflow: auto; } /* scrolls inside: never widens or lengthens the page */
+.pick thead th { position: sticky; top: 0; z-index: 1; }
+.pick td.long { white-space: normal; overflow-wrap: anywhere; min-width: 220px; }
+.pick th.pick-box, .pick td.pick-box { width: 1%; padding-right: 2px; }
+.pick input[type="checkbox"] { width: 16px; height: 16px; margin: 0; vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
+.pick tbody tr { cursor: pointer; }
+.pick tbody tr:hover td { background: var(--sunk); }
+.pick tbody tr.picked td { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.pick tbody tr.off { cursor: default; color: var(--muted); }
+.pick tbody tr.off:hover td { background: none; }
+.btn.danger-solid { background: var(--bad); border-color: var(--bad); color: var(--surface); }
+.dialog { border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--surface); color: var(--fg); width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px); box-shadow: 0 18px 48px rgb(0 0 0 / 0.25); }
+.dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+.dialog-in { padding: 20px; display: grid; gap: 12px; }
+.dialog h3 { font-family: var(--f-display); font-size: 1.1rem; margin: 0; }
+.dialog p { margin: 0; }
+.dialog-list { margin: 0; padding-left: 18px; max-height: 40vh; overflow-y: auto; font-size: 0.88rem; overflow-wrap: anywhere; display: grid; gap: 2px; }
+.dialog-actions { justify-content: flex-end; }

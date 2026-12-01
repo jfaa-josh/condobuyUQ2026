@@ -1,10 +1,12 @@
 // The Results page = the visualization page: pick a run (or all runs), a plot type (every type the code can draw,
 // plotting.registry.PLOT_TYPES), then its saved data; the server draws the PNG on demand. Also the run's tiles,
-// warnings and summary across scenarios.
+// warnings and summary across scenarios. And deleting runs: a pick table of every saved run (stage re-runs are runs
+// of their own, deleted only when picked) plus what the database and the plot cache take on disk.
 
 import { api, enc } from "../core/api.js";
 import { $, button, el, labelled, row, say } from "../core/dom.js";
-import { fmtTime, pct, usd } from "../core/format.js";
+import { fmtBytes, fmtTime, pct, usd } from "../core/format.js";
+import { confirmDialog, pickTable } from "../core/pick.js";
 import { paintDeveloper } from "./developer.js";
 
 export const viz = { runs: [], types: [], stages: [], runId: null, run: null, summary: null, plots: [], plotType: null, plotId: null, owner: null };
@@ -40,7 +42,19 @@ export function renderResults(host) {
   const runPanel = el("div", "panel"), plotPanel = el("div", "panel");
   runPanel.append(el("div", "group-title", "Saved run"), runFields, row(button("Refresh lists", () => vact(loadResultsLists), "ghost")), info);
   plotPanel.append(el("div", "group-title", "Plot"), plotFields, typeDesc, frame, open, msg);
-  host.append(runPanel, plotPanel);
+  const manage = el("div", "panel"), table = el("div", "stack-sm"); table.id = "v-manage";
+  const storage = el("p", "hint"); storage.id = "v-storage";
+  const del = button("Delete selected", () => mact(deletePickedRuns), "danger"); del.id = "v-delete";
+  const mmsg = el("p", "status-line"); mmsg.id = "v-mmsg"; mmsg.setAttribute("role", "status");
+  manage.append(el("div", "group-title", "Delete runs"),
+    el("p", "hint", "Tick the runs to delete (or click a row; Ctrl+click adds or removes one, Shift+click picks a range), then “Delete selected”. A run goes with its results, models and plot data. A stage re-run is a run of its own: it stays when the run it came from is deleted (it keeps copies of what it used), and is deleted only when you pick it."),
+    table, row(del), mmsg, storage);
+  host.append(runPanel, plotPanel, manage);
+}
+
+async function mact(fn) {
+  say($("#v-mmsg"), "");
+  try { await fn(); } catch (e) { say($("#v-mmsg"), e.message, true); }
 }
 
 export async function loadResultsLists() {
@@ -48,12 +62,59 @@ export async function loadResultsLists() {
     viz.types.length ? { plot_types: viz.types } : api("GET", "/plot-types"),
     viz.stages.length ? { stages: viz.stages } : api("GET", "/stages")]);
   viz.runs = runs.runs; viz.types = types.plot_types; viz.stages = stages.stages;
+  paintRunTable();
+  paintStorage();
   if (viz.runId !== "all" && !viz.runs.some((r) => r.run_id === viz.runId)) {
     const pick = viz.runs.find((r) => r.kind === "scenario_run" && r.status === "completed") || viz.runs[0];
     viz.runId = pick ? pick.run_id : null;
   }
   await selectRun(viz.runId);
   await paintDeveloper();
+}
+
+// Where a run came from: its session, or its label; a stage re-run's source run is marked once it's deleted.
+const runSource = (r) => {
+  if (r.session_id) return r.session_id + " rev " + r.session_revision;
+  const m = r.kind === "stage_run" && / from (\S+)$/.exec(r.label || "");
+  return (r.label || "—") + (m && !viz.runs.some((x) => x.run_id === m[1]) ? " (source deleted)" : "");
+};
+
+export function paintRunTable() {
+  const host = $("#v-manage"), del = $("#v-delete");
+  if (!host) return;
+  host.textContent = "";
+  const paintButton = (ids) => { del.disabled = !ids.length; del.textContent = ids.length ? "Delete selected (" + ids.length + ")" : "Delete selected"; };
+  if (!viz.runs.length) { viz.picker = null; paintButton([]); host.append(el("p", "hint", "No saved runs.")); return; }
+  viz.picker = pickTable([["Started"], ["Type"], ["From", false, true], ["Status"], ["Run"]],
+    viz.runs.map((r) => ({ id: r.run_id, label: runLabel(r), disabled: r.deletable === false,
+      title: r.deletable === false ? "In progress: it can be deleted once it finishes" : null,
+      cells: [fmtTime(r.started), RUN_KINDS[r.kind] || r.kind, runSource(r), r.status, r.run_id] })),
+    paintButton);
+  host.append(viz.picker.node);
+}
+
+export async function paintStorage() {
+  const p = $("#v-storage");
+  if (!p) return;
+  const s = await api("GET", "/storage").catch(() => null);
+  p.textContent = s ? "On disk: the database " + fmtBytes(s.database_bytes) + " (every saved run and session; deleting runs frees it) · the plot cache "
+    + fmtBytes(s.plot_cache_bytes) + " (" + s.plot_cache_files + (s.plot_cache_files === 1 ? " image" : " images") + "), kept under " + fmtBytes(s.plot_cache_max_bytes)
+    + " automatically: the least recently viewed go first, and any not viewed for " + s.plot_cache_max_age_days + " days. A removed plot is redrawn when next viewed." : "";
+}
+
+export async function deletePickedRuns() {
+  const ids = viz.picker ? viz.picker.picked() : [];
+  if (!ids.length) return;
+  const n = ids.length, many = n === 1 ? "run" : n + " runs";
+  const items = ids.map((id) => { const r = viz.runs.find((x) => x.run_id === id); return r ? runLabel(r) : id; });
+  const ok = await confirmDialog({ title: "Delete " + many + "?",
+    message: "Each goes with its results, models and plot data. This can't be undone. Sessions, and other runs (stage re-runs included), are kept.",
+    items, confirm: "Delete " + many });
+  if (!ok) return;
+  const r = await api("POST", "/runs/delete", { run_ids: ids });
+  await loadResultsLists();
+  say($("#v-mmsg"), "Deleted " + (r.deleted === 1 ? "1 run" : r.deleted + " runs") + "."
+    + (r.compacted ? "" : " The database gives the space back the next time the server starts (a run was in progress)."));
 }
 
 export let runSeq = 0;
