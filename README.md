@@ -89,6 +89,7 @@ by default, or wherever the environment variable `CONDOBUY_WORKSPACE` points. It
 workspace/
   condobuy.sqlite   the database: every run (inputs, models, results, plot data) and every saved session
   data/raw/         raw data downloaded for the three forecast models (<fit name>.csv)
+  data/forecast_updates.json   when each forecast model was last updated, and how it went
   models/           the three fitted forecast models (<fit name>/fit.json)
   inputs/files/     your input files (temperature normals; optionally the assessor's history)
   cache/plots/      plots drawn on demand (trims itself automatically; safe to delete)
@@ -105,16 +106,22 @@ The three *founding processes* (see [Methodology](#62-the-random-processes)) are
 | `forecast_models.home_price` | FRED Denver Case-Shiller home price index | `fred_denver_homes` | `run/manual/build_co_home_price_model.py` |
 | `forecast_models.market` | Yahoo Finance S&P 500 price | `yfinance_spx` | `run/manual/build_market_model.py` |
 
-- **From the GUI (normal use):** each model's box in Inputs, section 2 shows the months of data its fit was built
-  from and whether newer data should be out. **Download and fit** (a fresh install) or **Update now** (out of
-  date) downloads the whole series again and refits it; it runs in the background, after any run in progress. On a
-  fresh install, the first download also picks that fit in the open inputs.
-- **Automatically:** with **Keep the forecast data up to date automatically** on (Settings tab; on by default),
-  every run first updates any model whose data is out of date. If a download fails (no internet, the service is
-  down), the run carries on with the saved fit and its warnings say so.
+- **Automatically (normal use):** with **Keep the forecast data up to date automatically** on (Settings tab; on by
+  default), the program updates every out-of-date model **when it starts**, in the background, and again when you
+  switch the setting on; each run also checks before it starts, as a backstop. While it works, the models' boxes in
+  Inputs, section 2 say "Updating automatically". A run started meanwhile waits for it.
+- **By hand:** each box shows the months of data its fit was built from and its state. **Update now** (out of
+  date) or **Download and fit** (a fresh install: no data yet) downloads the whole series again and refits it in
+  the background. On a fresh install, the first download by hand also picks that fit in the open inputs.
 - **"Out of date"** means the data doesn't reach the month it should by now: one month behind today for
   inflation and the S&P 500, three months for Case-Shiller (it's a three-month average published about two months
-  later). So an update happens at most about once a month per model; until then the check skips the download.
+  later).
+- **"Waiting for new data":** a source can publish later than that rule expects (BLS releases a month's inflation
+  around the middle of the next month). When an update finds nothing newer, the box says so, with when it checked,
+  and automatic updates don't try that model again for **12 hours**, so restarting the program or running doesn't
+  keep downloading. The same pause follows a failed download (no internet, the service down); the box shows the
+  error and keeps an **Update now** button to retry by hand. Either way the saved fit is kept, and runs warn that
+  it's out of date.
 - Updating **rewrites the fit in place** under the same name, so your inputs never need changing. Runs already
   made keep their own copy of the fit they used.
 - The downloads are **live internet calls**. BLS allows 25 requests a day without a key (one update uses five);
@@ -168,9 +175,10 @@ is ever overwritten.
 
 - **Save revision** / **Save as new session**, with a name and an optional note per revision.
 - **Open a saved session**: pick a session and any revision, then **Open**. The address bar records it
-  (`?session=…&revision=…`), so a reload or bookmark reopens it. The exception: after the server is restarted, a
-  reload of a page that was already open starts fresh with the default inputs, and a note says so (your sessions
-  are still on this tab).
+  (`?session=…&revision=…&boot=…`), so a reload reopens it while the server keeps running. After the server is
+  restarted, that address (a reload, a bookmark, or the browser's address-bar suggestion) starts fresh with the
+  default inputs instead, and a note says so; your sessions are still on this tab. (`boot` identifies the server
+  run that wrote the address.)
 - **Delete revision** (the picked revision) and **Delete sessions**. To delete sessions, tick them in the table at
   the bottom of the page, then click **Delete selected**. You can also click a row to pick just that session;
   Ctrl+click adds or removes a row, and Shift+click picks a range. A pop-up lists what will go and asks you to
@@ -206,7 +214,7 @@ Section 2's boxes also show how current each forecast model's data is, with a bu
   checks the workspace files (fitted models, raw data, input files) before starting: every problem is listed
   at its field.
 - With automatic forecast updates on (Settings tab), the run first downloads newer data for any out-of-date
-  forecast model.
+  forecast model not already checked in the last 12 hours (normally the update at start-up has done it already).
 - The log below shows the run's progress. Runs execute one at a time; a page reload keeps watching a running job.
 - How a run reports and computes (section 13) is on the Settings tab.
 
@@ -232,8 +240,8 @@ scenario count, run time, session, its **warnings**, and the **summary across sc
 Things most people never need to change.
 
 - **Program settings** apply to every session and aren't saved in one (they live in `workspace/settings.json`):
-  - **Keep the forecast data up to date automatically** (on by default): see
-    [2.3](#23-the-forecast-data-download-once-then-keep-it-current).
+  - **Keep the forecast data up to date automatically** (on by default): updates out-of-date forecast data when the
+    program starts and before each run; see [2.3](#23-the-forecast-data-download-once-then-keep-it-current).
 - **Section 13, Run**: reporting bands, solver settings and warning thresholds ([5.13](#513-run-on-the-settings-tab)).
   These are inputs like any other: saved with each session and checked the same way.
 
@@ -1093,8 +1101,8 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
 - **Model a family loan that's forgiven:** sweep `scenario.family_loan_repaid_at_sale: [true, false]`.
 - **Use new temperature normals or assessor history:** attach the file on the Sessions tab, type its name in the
   field, save.
-- **Refresh the forecast data:** click **Update now** on an out-of-date model (Inputs, section 2), or leave
-  automatic updates on (Settings tab) and just run.
+- **Refresh the forecast data:** leave automatic updates on (Settings tab) and restart the program, or click
+  **Update now** on an out-of-date model (Inputs, section 2).
 - **Start from the example:** Sessions tab → Open an example → edit → Save as new session.
 - **Share a set of inputs as a new example:** open them, then Developer tab → Save as a new example; commit the new
   folder with git.

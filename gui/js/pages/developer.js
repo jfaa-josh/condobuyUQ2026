@@ -106,7 +106,8 @@ function renderForecastTools() {
   });
   const paint = () => {
     paints.forEach((fn) => fn());
-    const j = FORECAST.job;
+    const on = (x) => !!x && (x.status === "queued" || x.status === "running");
+    const j = on(FORECAST.auto.job) || !FORECAST.job ? FORECAST.auto.job : FORECAST.job;  // the job in progress, else the manual one
     log.hidden = !(j && j.log);
     if (j && j.log) { log.textContent = j.log.split("\n").slice(-60).join("\n"); log.scrollTop = log.scrollHeight; }
   };

@@ -13,6 +13,7 @@ import { paintPresets } from "./developer.js";
 import { buildSections } from "./inputs.js";
 
 export const srv = {
+  boot: null,        // this server process's boot id (GET /api/health), written into the address by setUrl
   session: null,     // the saved revision the inputs came from: {session_id, revision, name, saved, note, files, revisions}
   example: null,     // or the shipped example they came from (read-only): {example_id, name, files}
   examples: [],      // every shipped example: [{example_id, name, description}]
@@ -132,9 +133,12 @@ export function paintSession() {
   sb.exDesc.textContent = picked_ex ? picked_ex.description : "";
 }
 
+// The open session or example in the address, with the server's boot id: a reload reopens it only while this server
+// process runs (app.js boot).
 export function setUrl() {
-  const q = srv.session ? "?session=" + enc(srv.session.session_id) + "&revision=" + srv.session.revision
-    : srv.example ? "?example=" + enc(srv.example.example_id) : "";
+  const boot = srv.boot ? "&boot=" + enc(srv.boot) : "";
+  const q = srv.session ? "?session=" + enc(srv.session.session_id) + "&revision=" + srv.session.revision + boot
+    : srv.example ? "?example=" + enc(srv.example.example_id) + boot : "";
   history.replaceState(null, "", location.pathname + q + location.hash);
 }
 

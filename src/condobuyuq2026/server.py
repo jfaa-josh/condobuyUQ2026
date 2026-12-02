@@ -5,7 +5,7 @@ at /docs.
   GET    /api/health                              status, the workspace, and this server process's boot_id (the GUI
                                                   starts fresh after a restart instead of reopening the address's session)
   GET    /api/settings                            the program settings (settings.py: every session, not saved in one)
-  PUT    /api/settings              {auto_update_forecasts?}  changes them
+  PUT    /api/settings              {auto_update_forecasts?}  changes them (switching auto-update on starts it)
   GET    /api/defaults                            the default inputs (presets.py: generic placeholders; the GUI's start)
   PUT    /api/defaults              {inputs, confirm: "default"}  replaces the default inputs file (Developer page)
   GET    /api/examples                            the shipped examples (presets.py)
@@ -39,7 +39,8 @@ at /docs.
   GET    /api/jobs/{job_id}                       a background job: status, run_id when done, its log so far
   GET    /api/stages                              every pipeline stage, with its input section (the Developer page)
   GET    /api/forecast-fits                       the founding forecast fits in the workspace (section 2's picker), each
-                                                  fit's data months and what each process expects by now (freshness)
+                                                  fit's data months, what each process expects by now, its last
+                                                  update attempt (freshness), and the automatic update job
   POST   /api/forecast-models/{name}/update       downloads fresh data and refits that founding model now (background
                                                   job running its run/manual build script: a LIVE internet call)
   GET    /api/jurisdictions                       the tax-law data files as one tree (the GUI's tax previews)
@@ -50,7 +51,8 @@ at /docs.
   GET    /favicon.ico                             the GUI's icon (gui/favicon.svg)
 
 Runs execute one at a time in a background thread (a run prints its developer log, which the job captures); request
-handlers never print. Storage looks after itself (user, 2026-12-02): at start the server trims the plot cache
+handlers never print. With the auto_update_forecasts setting on, the server starts by queueing an automatic update of
+out-of-date forecast data (a background job; LIVE downloads; freshness.update_stale_forecast_models). Storage looks after itself (user, 2026-12-02): at start the server trims the plot cache
 (plotting.cache) and compacts the database if deletions left free space (a delete during a run defers it to then). The GUI is served by this server, so it is same-origin: no cross-origin access is allowed
 (no CORS middleware).
 """
@@ -77,7 +79,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from condobuyuq2026.context import RunContext
-from condobuyuq2026.freshness import FORECAST_MODEL_BUILD_SCRIPTS, forecast_status, update_forecast_model
+from condobuyuq2026.freshness import (
+    FORECAST_MODEL_BUILD_SCRIPTS,
+    auto_update_due,
+    forecast_status,
+    update_forecast_model,
+    update_stale_forecast_models,
+)
 from condobuyuq2026.jurisdictions import jurisdiction_data_tree
 from condobuyuq2026.paths import REPO_ROOT
 from condobuyuq2026.pipeline.run import execute_run, preflight, rerun_stage
@@ -139,6 +147,7 @@ def _migrate_workspace() -> None:
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     _migrate_workspace()
     _maintain_storage()
+    _start_auto_update()
     yield
 
 
@@ -245,6 +254,33 @@ def _submit(kind: str, label: str, work: Any) -> Job:
     return job
 
 
+_AUTO: dict[str, Any] = {"job_id": None, "models": []}  # the latest automatic forecast update (this process)
+
+
+def _start_auto_update() -> Job | None:
+    """With the auto_update_forecasts setting on, queues an automatic update of every forecast model whose update is
+    due (freshness.auto_update_due: missing or stale, not attempted within the retry window); None if off, none is
+    due, or one is already queued or running. Never raises (it's called at server start)."""
+    try:
+        if not load_settings(WORKSPACE)["auto_update_forecasts"]:
+            return None
+        current = _JOBS.get(_AUTO["job_id"] or "")
+        if current is not None and current.status in ("queued", "running"):
+            return None
+        due = [name for name in FORECAST_MODEL_BUILD_SCRIPTS if auto_update_due(name, WORKSPACE)]
+        if not due:
+            return None
+
+        def work() -> None:
+            update_stale_forecast_models(WORKSPACE, due)
+        job = _submit("forecast_auto_update", f"automatic update of out-of-date forecast data: {', '.join(due)}", work)
+        _AUTO.update(job_id=job.job_id, models=due)
+        return job
+    except Exception as error:  # noqa: BLE001 -- never stops the server
+        logging.getLogger("uvicorn.error").warning("automatic forecast update not started: %s", error)
+        return None
+
+
 def _job_active() -> bool:
     """A run or stage re-run is queued or running in this server (so a run marked "running" is really in progress;
     with none active, a "running" run is one a stopped server left behind, and can be deleted)."""
@@ -329,8 +365,12 @@ def settings_get() -> Response:
 
 @app.put("/api/settings")
 def settings_put(body: SettingsBody) -> Response:
+    """Saves the changes; switching auto_update_forecasts on also starts an automatic update if one is due."""
     with _errors():
-        return _json(save_settings(WORKSPACE, body.model_dump(exclude_none=True)))
+        settings = save_settings(WORKSPACE, body.model_dump(exclude_none=True))
+    if body.auto_update_forecasts:
+        _start_auto_update()
+    return _json(settings)
 
 
 @app.get("/api/defaults")
@@ -569,7 +609,11 @@ def forecast_fits() -> Response:
     scripts): what forecast_models.<name>.model_name can name ("fits"), each one's data months ("data") and each
     process's standard fit and the month its data should reach by now ("processes"): freshness.forecast_status."""
     status = forecast_status(WORKSPACE)
-    return _json({"fits": list(status["fits"]), "data": status["fits"], "processes": status["processes"]})
+    job = _JOBS.get(_AUTO["job_id"] or "")
+    auto = {"enabled": load_settings(WORKSPACE)["auto_update_forecasts"], "models": _AUTO["models"],
+            "job": {k: v for k, v in job.view().items() if k != "log"} if job else None}
+    return _json({"fits": list(status["fits"]), "data": status["fits"], "processes": status["processes"],
+                  "retry_hours": status["retry_hours"], "auto": auto})
 
 
 @app.post("/api/forecast-models/{name}/update")

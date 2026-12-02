@@ -3,6 +3,7 @@
 
 import { api } from "../core/api.js";
 import { $, el, say } from "../core/dom.js";
+import { loadForecastFits } from "../sections/s02_forecast_models.js";
 
 export function renderProgramSettings(box) {
   const head = el("div", "sec-head");
@@ -13,7 +14,7 @@ export function renderProgramSettings(box) {
   lab.append(auto, el("span", null, "Keep the forecast data up to date automatically"));
   const msg = el("p", "status-line"); msg.id = "set-msg"; msg.setAttribute("role", "status");
   box.append(head, lab,
-    el("p", "hint", "At the start of each run, any forecast model (Inputs, section 2) whose data is out of date downloads the newest data from its public source and is refitted. Needs an internet connection; if a download fails, the run carries on with the saved data and warns. Turned off, update a model with its Update now button."),
+    el("p", "hint", "When the program starts (and when you turn this on), any forecast model (Inputs, section 2) whose data is out of date downloads the newest data from its public source and is refitted, in the background; each run checks again before it starts. A source that hasn't published its newest month yet is checked again after 12 hours, not every time. Needs an internet connection; if a download fails, the saved data is kept and runs warn. Turned off, update a model with its Update now button."),
     msg);
 }
 
@@ -29,6 +30,7 @@ async function saveSetting(change) {
     const s = await api("PUT", "/settings", change);
     $("#set-auto-update").checked = !!s.auto_update_forecasts;
     say(msg, "Saved.");
+    loadForecastFits().catch(() => {});  // switching it on may have started an automatic update
   } catch (e) {
     say(msg, e.message, true);
     loadSettings().catch(() => {});

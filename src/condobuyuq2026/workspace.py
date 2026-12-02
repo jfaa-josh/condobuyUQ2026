@@ -4,6 +4,7 @@
     <root>/inputs/files/     user-supplied input files the deck names (e.g. the assessor's market-value history and
                              the temperature normals); they become session attachments once the inputs store exists
     <root>/data/raw/         API-scraped raw data (run/manual/build_*.py)
+    <root>/data/forecast_updates.json   each forecast model's last update attempt (freshness.py)
     <root>/models/           the founding forecast fits (<model_name>/fit.json, run/manual/build_*.py), which every
                              run copies into its own model snapshot
     <root>/condobuy.sqlite   the run database (store.Store): every run's inputs snapshot, models, results and plot
@@ -71,6 +72,11 @@ class Workspace:
         """Where plots drawn on demand from the database are written (plotting.registry.render_plot); disposable,
         managed by plotting.cache."""
         return self.root / "cache" / "plots"
+
+    @property
+    def forecast_update_log_path(self) -> Path:
+        """When each forecast model was last updated and how it went (freshness.load_update_log)."""
+        return self.raw_data_dir.parent / "forecast_updates.json"
 
     @property
     def settings_path(self) -> Path:

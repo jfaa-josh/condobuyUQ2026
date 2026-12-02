@@ -10,7 +10,7 @@ import { changed, deck } from "../core/state.js";
 export function section02() {
   return {
     n: 2, id: "forecast_models", title: "Forecast models",
-    intro: "The three founding processes. Each one is fitted from real data as an annualized growth rate on a monthly AR(1) path. These are ground truth: nothing else in the deck feeds back into them. New data comes out every month (Case-Shiller home prices about three months late): each box shows the months its fit was built from, and Update now downloads the newest data and refits it (internet needed). The Settings page can do this automatically at the start of each run. Every run also checks each model against its own data (the forecast_fit_check and forecast_horizon_check plots); the coverage tolerance is on the Settings page.",
+    intro: "The three founding processes. Each one is fitted from real data as an annualized growth rate on a monthly AR(1) path. These are ground truth: nothing else in the deck feeds back into them. New data comes out every month (Case-Shiller home prices about three months late): each box shows the months its fit was built from. With automatic updates on (Settings, the default), the program downloads newer data by itself when it starts; otherwise Update now does it (internet needed). Every run also checks each model against its own data (the forecast_fit_check and forecast_horizon_check plots); the coverage tolerance is on the Settings page.",
     custom: renderForecastModels
   };
 }
@@ -21,10 +21,15 @@ export const FORECAST_MODELS = [
   { key: "market", label: "Market", src: "S&P 500 price return, ^GSPC (Yahoo Finance)" }
 ];
 
-// The fits in the workspace and how current they are (GET /api/forecast-fits, loaded at boot by app.js), the update
-// job being watched, and the last update's outcome per model.
-export const FORECAST = { fits: [], data: {}, processes: {}, job: null, last: {} };
-export function setForecastFits(r) { FORECAST.fits = r.fits || []; FORECAST.data = r.data || {}; FORECAST.processes = r.processes || {}; }
+// The fits in the workspace and how current they are (GET /api/forecast-fits, loaded at boot by app.js): each process's
+// standard fit, expected month and last update attempt; the automatic update (server start, the setting switched on)
+// and the manual update job being watched; the last manual update's outcome per model.
+export const FORECAST = { fits: [], data: {}, processes: {}, auto: { enabled: false, models: [], job: null }, job: null, last: {} };
+export function setForecastFits(r) {
+  FORECAST.fits = r.fits || []; FORECAST.data = r.data || {}; FORECAST.processes = r.processes || {};
+  FORECAST.auto = r.auto || { enabled: false, models: [], job: null };
+  watchAuto();
+}
 export async function loadForecastFits() { setForecastFits(await api("GET", "/forecast-fits")); paintForecast(); }
 
 const cardPainters = [];  // this section's cards (rebuilt with the sections)
@@ -34,6 +39,20 @@ export function paintForecast() { cardPainters.forEach((fn) => fn()); listeners.
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const fmtMonth = (ym) => { const [y, m] = String(ym).split("-"); return MONTHS[+m - 1] + " " + y; };
+const fmtWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
+const active = (j) => !!j && (j.status === "queued" || j.status === "running");
+
+// The automatic update is running (or queued) for model `key`.
+export const autoActive = (key) => active(FORECAST.auto.job) && FORECAST.auto.models.includes(key);
+// Any update (manual or automatic) is queued or running: the update buttons wait.
+export const forecastBusy = () => active(FORECAST.job) || active(FORECAST.auto.job);
+
+// The standard fit was checked recently and the source hasn't published the expected month yet: an automatic update
+// won't retry until retry_after, and a manual one would almost surely find nothing new either.
+function waiting(key) {
+  const p = FORECAST.processes[key] || {}, u = p.last_update;
+  return !!u && u.result !== "failed" && !!p.retry_after && new Date(p.retry_after) > new Date();
+}
 
 // How current fit `fit` is for process `key`: {cls (pill class), text, detail, stale}.
 export function fitStatus(key, fit) {
@@ -42,21 +61,40 @@ export function fitStatus(key, fit) {
   const d = FORECAST.data[fit], p = FORECAST.processes[key];
   if (!d) return { cls: "bad", text: "no data file", detail: "", stale: true };
   const stale = !!p && d.last < p.expected;
+  const months = "Data " + fmtMonth(d.first) + " – " + fmtMonth(d.last);
+  if (stale && fit === p.standard_fit && waiting(key))
+    return { cls: "neutral", text: "waiting for new data", stale, waiting: true,
+      detail: months + " · checked " + fmtWhen(p.last_update.attempted) + ": " + fmtMonth(p.expected) + " isn't published yet" };
   return { cls: stale ? "warn" : "ok", text: stale ? "out of date" : "up to date", stale,
-    detail: "Data " + fmtMonth(d.first) + " – " + fmtMonth(d.last) + (stale ? " · newer data should be out (through " + fmtMonth(p.expected) + ")" : "") };
+    detail: months + (stale ? " · newer data should be out (through " + fmtMonth(p.expected) + ")" : "") };
 }
 
-export const forecastBusy = () => !!FORECAST.job && (FORECAST.job.status === "queued" || FORECAST.job.status === "running");
-
-// A line about model `key`'s update: in progress, or how the last one went ("" if none this page load).
+// A line about model `key`'s updates: one in progress, the last manual one this page load, or a failed attempt.
 export function updateNote(key) {
-  const j = FORECAST.job;
-  if (j && j.key === key && (j.status === "queued" || j.status === "running"))
-    return { text: j.status === "queued" ? "Update queued (waits for the run in progress)…" : "Downloading the newest data and refitting…", bad: false };
+  const j = FORECAST.job, p = FORECAST.processes[key] || {}, u = p.last_update;
+  if (j && j.key === key && active(j))
+    return { text: j.status === "queued" ? "Update queued (waits for the job in progress)…" : "Downloading the newest data and refitting…", bad: false };
+  if (autoActive(key))
+    return { text: FORECAST.auto.job.status === "queued" ? "Automatic update queued…" : "Updating automatically: downloading the newest data and refitting…", bad: false };
   const last = FORECAST.last[key];
-  if (!last) return { text: "", bad: false };
-  return last.status === "completed" ? { text: "Updated.", bad: false }
-    : { text: "The update failed: " + (last.error || last.status) + ". The saved fit is unchanged.", bad: true };
+  if (last && last.status !== "completed")
+    return { text: "The update failed: " + (last.error || last.status) + ". The saved fit is unchanged.", bad: true };
+  if (last) return { text: u && u.result === "no newer data" ? "Checked: no newer data is published yet." : "Updated.", bad: false };
+  if (u && u.result === "failed" && FORECAST.data[p.standard_fit] && FORECAST.data[p.standard_fit].last < p.expected)
+    return { text: "The last update (" + fmtWhen(u.attempted) + ") failed: " + (u.error || "unknown error") + ". The saved fit is unchanged."
+      + (FORECAST.auto.enabled && p.retry_after ? " It will try again automatically after " + fmtWhen(p.retry_after) + "." : ""), bad: true };
+  return { text: "", bad: false };
+}
+
+// Watches the automatic update job (started by the server; see setForecastFits), repainting as it goes.
+let watching = null;
+function watchAuto() {
+  const j = FORECAST.auto.job;
+  if (!active(j) || watching === j.job_id) return;
+  watching = j.job_id;
+  pollJob(j.job_id, (v) => { FORECAST.auto.job = { ...FORECAST.auto.job, ...v }; paintForecast(); })
+    .then(() => { watching = null; return loadForecastFits(); })
+    .catch(() => { watching = null; });
 }
 
 // Downloads fresh data for model `key` and refits it (a background job: POST /api/forecast-models/{key}/update).
@@ -106,15 +144,18 @@ export function renderForecastModels(panel) {
       status.append(el("span", "pill " + st.cls, st.text));
       if (st.detail) status.append(el("span", "hint", st.detail));
       const standard = (FORECAST.processes[m.key] || {}).standard_fit;
-      // Update rebuilds the standard fit: offered when that's the one chosen (or none is) and it's behind, and always
-      // when the standard fit isn't in the workspace yet (a fresh install: "Download and fit").
+      // Update rebuilds the standard fit: offered when that's the one chosen (or none is) and it's behind (unless it
+      // was just checked and the source hasn't published yet), and always when the standard fit isn't in the
+      // workspace yet (a fresh install: "Download and fit"). Hidden while the automatic update is on it.
       const mine = !current || current === standard;
       const missing = !!standard && !FORECAST.fits.includes(standard);
       go.textContent = missing ? "Download and fit" : "Update now";
-      go.hidden = !(st.stale && mine) && !missing && !(forecastBusy() && FORECAST.job.key === m.key);
+      const mineRunning = active(FORECAST.job) && FORECAST.job.key === m.key;
+      go.hidden = autoActive(m.key) || (!(st.stale && mine && !st.waiting) && !missing && !mineRunning);
       go.disabled = forecastBusy();
       const n = updateNote(m.key);
-      note.textContent = n.text || (!mine && st.stale ? "Update now only rebuilds " + standard + "; choose it to get the newest data." : "");
+      note.textContent = n.text || (!mine && st.stale ? "Update now only rebuilds " + standard + "; choose it to get the newest data."
+        : !current && !missing ? "Choose " + standard + " above." : "");
       note.style.color = n.bad ? "var(--bad)" : "";
       note.hidden = !note.textContent;
     }
