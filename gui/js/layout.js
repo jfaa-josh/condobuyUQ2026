@@ -8,6 +8,7 @@ import { renderDeveloper } from "./pages/developer.js";
 import { renderResults } from "./pages/results.js";
 import { renderRunControls } from "./pages/run.js";
 import { renderSessionsPage } from "./pages/sessions.js";
+import { renderProgramSettings } from "./pages/settings.js";
 
 export const PAGES = [
   { id: "sessions", title: "Sessions", render: renderSessionsPage,
@@ -16,12 +17,14 @@ export const PAGES = [
     lede: "The inputs for a run, one section per panel (field-by-field reference: README.md, section 5). Every change is checked by the run's own validators; problems show next to the field. The derived previews are approximate.",
     sections: ["scenario", "forecast_models", "derived_latents", "acquisition", "financing", "carrying_costs",
       "rental_operations", "personal_use", "taxes", "rent_reference", "capital_markets", "exit"] },
-  { id: "run", title: "Run", top: renderRunControls, sections: ["run"],
-    lede: "Run the open session (results land on the Results page), then below: how the run reports and computes (section 13) and what it will run." },
+  { id: "run", title: "Run", top: renderRunControls,
+    lede: "Run the open session; results land on the Results page. How a run reports and computes is on the Settings page." },
   { id: "results", title: "Results", render: renderResults,
     lede: "Every plot the code can draw, from any saved run: pick a run, then a plot type, then its saved data (a model, a rent case, a buy scenario, or the whole run), and the plot is drawn on demand (runs save plot data, not pictures). The run's summary and warnings are here too." },
+  { id: "settings", title: "Settings", top: renderProgramSettings, sections: ["run"],
+    lede: "Settings most people never need to change. First the program's own settings (they apply to every session), then the run settings (section 13: how a run reports and how precisely it computes), which are saved with each session like any other input." },
   { id: "developer", title: "Developer", render: renderDeveloper,
-    lede: "Tools for developers: re-run one stage from a saved run, save the current inputs as a shipped example or as the default inputs, the server's background jobs, the inputs as JSON, and the API's own documentation." }
+    lede: "Tools for developers, one panel per input section in the same order as the Inputs and Settings pages (the inputs themselves stay there): re-run a section's pipeline stages from a saved run, and rebuild the forecast fits from fresh data. Then the general tools: save the current inputs as a shipped example or as the default inputs, the server's background jobs, the inputs as JSON, and the API's own documentation." }
 ];
 
 export const HOME_PAGE = "inputs";

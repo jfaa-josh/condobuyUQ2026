@@ -30,13 +30,14 @@ from condobuyuq2026.raw_data import load_raw_csv, save_raw_csv, to_monthly_serie
 from condobuyuq2026.data_sources import fetch_fred_series, filter_monthly
 from condobuyuq2026.models.ou import fit_annual_ou, project_monthly_rate, project_term_structure, save_fit
 from condobuyuq2026.store import Store
+from condobuyuq2026.freshness import STANDARD_FIT_NAMES
 from condobuyuq2026.workspace import Workspace
 
 # =============================================================================
 # MANUAL INPUTS
 # =============================================================================
 FRED_SERIES_ID = "DNXRNSA"         # S&P/Case-Shiller Denver-Metro Home Price Index, NSA
-MODEL_NAME = "fred_denver_homes_1987_1_2026_8"   # saved to <workspace>/data/raw/<MODEL_NAME>.csv and <workspace>/models/<MODEL_NAME>/
+MODEL_NAME = STANDARD_FIT_NAMES["home_price"]   # stable: each update rewrites data/raw/<MODEL_NAME>.csv + models/<MODEL_NAME>/
 WORKSPACE = Workspace.default()   # $CONDOBUY_WORKSPACE or <repo>/workspace (see workspace.py)
 DECK = to_deck(load_default_inputs())  # the default inputs: only the run settings (section 13) are read here
 PROJECTION_HORIZON_MONTHS = 120   # the sanity plots project 10 years (runs project their own horizons)

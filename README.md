@@ -62,8 +62,10 @@ In the browser:
 4. Click **Show its results** (or open the **Results** tab): the summary table, warnings, and every plot.
 
 A run needs some files in the *workspace* (fitted forecast models, their raw data, and your input files). A
-fresh clone has none of them: see [Setup in detail](#2-setup-in-detail). If anything is missing, the run
-refuses to start and lists exactly what to fix.
+fresh clone has none of them: download the forecast data with each model's **Download and fit** button (Inputs,
+section 2; see [2.3](#23-the-forecast-data-download-once-then-keep-it-current)), and see
+[Setup in detail](#2-setup-in-detail) for the rest. If anything is missing, the run refuses to start and lists
+exactly what to fix.
 
 ---
 
@@ -86,32 +88,45 @@ by default, or wherever the environment variable `CONDOBUY_WORKSPACE` points. It
 ```
 workspace/
   condobuy.sqlite   the database: every run (inputs, models, results, plot data) and every saved session
-  data/raw/         raw data downloaded for the three forecast models
-  models/           the three fitted forecast models (<model_name>/fit.json)
+  data/raw/         raw data downloaded for the three forecast models (<fit name>.csv)
+  models/           the three fitted forecast models (<fit name>/fit.json)
   inputs/files/     your input files (temperature normals; optionally the assessor's history)
   cache/plots/      plots drawn on demand (trims itself automatically; safe to delete)
+  settings.json     the program settings (Settings tab); missing = the defaults
 ```
 
-### 2.3 Fit the three forecast models (one time, then monthly if you want fresh data)
+### 2.3 The forecast data (download once, then keep it current)
 
-Three scripts download public data and fit the three *founding processes* (see
-[Methodology](#62-the-random-processes)):
+The three *founding processes* (see [Methodology](#62-the-random-processes)) are fitted to public data:
 
-```bash
-uv run python run/manual/build_general_price_model.py   # BLS CPI-U (inflation)        -> forecast_models.general
-uv run python run/manual/build_co_home_price_model.py   # FRED Denver Case-Shiller HPI -> forecast_models.home_price
-uv run python run/manual/build_market_model.py          # Yahoo Finance S&P 500 price  -> forecast_models.market
-```
+| Model | Source | Fit name | Build script |
+|---|---|---|---|
+| `forecast_models.general` | BLS CPI-U (inflation) | `bls_cpi_all_nsa` | `run/manual/build_general_price_model.py` |
+| `forecast_models.home_price` | FRED Denver Case-Shiller home price index | `fred_denver_homes` | `run/manual/build_co_home_price_model.py` |
+| `forecast_models.market` | Yahoo Finance S&P 500 price | `yfinance_spx` | `run/manual/build_market_model.py` |
 
-- They make **live internet calls**. BLS allows 25 requests a day without a key (a pull this size needs no key);
-  FRED's CSV endpoint and Yahoo Finance need no key.
-- Each writes `workspace/data/raw/<MODEL_NAME>.csv` and `workspace/models/<MODEL_NAME>/fit.json`, and stores two
-  sanity-check plots as a "model build" run (viewable on the Results tab).
-- `MODEL_NAME` is set at the top of each script and encodes the source and date range. The input
-  `forecast_models.<name>` must name the same model.
-- **Staleness:** every run checks whether each model's data reaches the month it should by now (one month
-  behind today; three months for Case-Shiller, which publishes late) and warns if not. To refresh, re-run the
-  script(s). Nothing else ever calls the internet.
+- **From the GUI (normal use):** each model's box in Inputs, section 2 shows the months of data its fit was built
+  from and whether newer data should be out. **Download and fit** (a fresh install) or **Update now** (out of
+  date) downloads the whole series again and refits it; it runs in the background, after any run in progress. On a
+  fresh install, the first download also picks that fit in the open inputs.
+- **Automatically:** with **Keep the forecast data up to date automatically** on (Settings tab; on by default),
+  every run first updates any model whose data is out of date. If a download fails (no internet, the service is
+  down), the run carries on with the saved fit and its warnings say so.
+- **"Out of date"** means the data doesn't reach the month it should by now: one month behind today for
+  inflation and the S&P 500, three months for Case-Shiller (it's a three-month average published about two months
+  later). So an update happens at most about once a month per model; until then the check skips the download.
+- Updating **rewrites the fit in place** under the same name, so your inputs never need changing. Runs already
+  made keep their own copy of the fit they used.
+- The downloads are **live internet calls**. BLS allows 25 requests a day without a key (one update uses five);
+  FRED's CSV endpoint and Yahoo Finance need no key. Nothing else in the program calls the internet.
+- Each update writes `workspace/data/raw/<fit name>.csv` and `workspace/models/<fit name>/fit.json`, and stores
+  two sanity-check plots as a "model build" run (viewable on the Results tab).
+- **From a terminal (developers):** the same scripts run directly, e.g.
+  `uv run python run/manual/build_market_model.py`. The Developer tab's **Rebuild now** buttons run them on demand,
+  out of date or not.
+- Before 2026-12-02 the fit names carried the month their data ended (e.g. `bls_cpi_all_nsa_1984_1_2026_8`). The
+  server renames such files to the stable names when it starts, saved sessions are upgraded when opened, and old
+  runs that name the old fits still find them.
 
 ### 2.4 Your input files
 
@@ -153,7 +168,9 @@ is ever overwritten.
 
 - **Save revision** / **Save as new session**, with a name and an optional note per revision.
 - **Open a saved session**: pick a session and any revision, then **Open**. The address bar records it
-  (`?session=…&revision=…`), so a reload or bookmark reopens it.
+  (`?session=…&revision=…`), so a reload or bookmark reopens it. The exception: after the server is restarted, a
+  reload of a page that was already open starts fresh with the default inputs, and a note says so (your sessions
+  are still on this tab).
 - **Delete revision** (the picked revision) and **Delete sessions**. To delete sessions, tick them in the table at
   the bottom of the page, then click **Delete selected**. You can also click a row to pick just that session;
   Ctrl+click adds or removes a row, and Shift+click picks a range. A pop-up lists what will go and asks you to
@@ -162,7 +179,7 @@ is ever overwritten.
 - **Attach input file…**: upload a file; it's stored with the next save if a file-name field names it.
 - **Export…**: downloads the open revision (inputs + files) as one JSON file: your backup. **Import…** opens such a
   file as a new session.
-- **Open an example**: opens a shipped example (see [3.7](#37-default-inputs-and-examples)) **read-only**: edit
+- **Open an example**: opens a shipped example (see [3.8](#38-default-inputs-and-examples)) **read-only**: edit
   anything, but saving makes a **new session** (carrying the example's input files); the example never changes.
   The address bar records it (`?example=…`).
 
@@ -170,12 +187,15 @@ Saving never requires valid inputs (drafts are fine); running does (see [Validat
 
 ### 3.3 Inputs
 
-Sections 1–12 (section 13 is on the Run tab), one panel each, with a section navigation bar. Each field shows
+Sections 1–12 (section 13 is on the Settings tab), one panel each, with a section navigation bar. Each field shows
 its label, its kind (`constant`, `sweep`, ...), its deck path, and a hint. Most sections end with a **derived
 preview**: an approximate, instant calculation to sanity-check your entries (the real math runs on the server).
 
 Validation runs on every edit: each problem appears under its field and is counted on the section bar and the
 tab; the list at the top of the page links to each one.
+
+Section 2's boxes also show how current each forecast model's data is, with a button to download newer data (see
+[2.3](#23-the-forecast-data-download-once-then-keep-it-current)).
 
 ### 3.4 Run
 
@@ -185,8 +205,10 @@ tab; the list at the top of the page links to each one.
   runs that saved revision in the background. It refuses while any input fails validation, and the server also
   checks the workspace files (fitted models, raw data, input files) before starting: every problem is listed
   at its field.
+- With automatic forecast updates on (Settings tab), the run first downloads newer data for any out-of-date
+  forecast model.
 - The log below shows the run's progress. Runs execute one at a time; a page reload keeps watching a running job.
-- Below the panel: section 13 (reporting bands, solver settings, warning thresholds).
+- How a run reports and computes (section 13) is on the Settings tab.
 
 ### 3.5 Results
 
@@ -205,18 +227,38 @@ scenario count, run time, session, its **warnings**, and the **summary across sc
 - Below the table you'll see how much disk space the database and the plot cache take (see
   [Data, storage and reproducibility](#10-data-storage-and-reproducibility)).
 
-### 3.6 Developer
+### 3.6 Settings
 
-- **Re-run one stage** from a saved run (a build stage, or a case stage for one scenario) into a new "stage
-  re-run": the same inputs, models and upstream results, so a stage can be checked in isolation.
-- **Examples & default inputs**: the only place the shipped files are written (see [3.7](#37-default-inputs-and-examples)),
+Things most people never need to change.
+
+- **Program settings** apply to every session and aren't saved in one (they live in `workspace/settings.json`):
+  - **Keep the forecast data up to date automatically** (on by default): see
+    [2.3](#23-the-forecast-data-download-once-then-keep-it-current).
+- **Section 13, Run**: reporting bands, solver settings and warning thresholds ([5.13](#513-run-on-the-settings-tab)).
+  These are inputs like any other: saved with each session and checked the same way.
+
+### 3.7 Developer
+
+One panel per input section, in the same order as the Inputs and Settings tabs (the inputs themselves stay
+there), holding that section's developer tools:
+
+- **Re-run one stage**: pick a saved run at the top of the page; each section offers its own pipeline stages (a
+  build stage, or a case stage for one scenario), re-run into a new "stage re-run" with the same inputs, models and
+  upstream results, so a stage can be checked in isolation. (ΔW is under section 13, Run; the loan and tax
+  classification is under section 8, Personal use.)
+- **Section 2, Forecast models**: **Rebuild now** for each founding fit runs its build script (a live download)
+  whether or not its data is out of date, with the script's log.
+
+Then the general tools:
+
+- **Examples & default inputs**: the only place the shipped files are written (see [3.8](#38-default-inputs-and-examples)),
   each from the inputs currently open: **Save as a new example** (a new id; an existing id is refused), **Update an
   existing example** (type its id to confirm; its notes are kept), **Replace the default inputs** (type `default` to
   confirm).
 - **Background jobs** of this server process, **the inputs as JSON**, and a link to the interactive API docs
   (`/docs`).
 
-### 3.7 Default inputs and examples
+### 3.8 Default inputs and examples
 
 Two kinds of inputs ship with the program, tracked in git next to the code (not in your workspace):
 
@@ -324,9 +366,11 @@ the same run time (the Run tab shows the count).
 ### 5.2 Forecast models (the three founding processes)
 
 Each entry names a fitted model (`model_name`), saved by its `run/manual/build_*.py` script as
-`workspace/models/<model_name>/fit.json` with its raw data in `workspace/data/raw/<model_name>.csv`. The name
-encodes the source and date range; the fit's parameters come from the data, not from your inputs. The GUI's
-picker lists the fits in your workspace. How the fits work is in [6.2](#62-the-random-processes).
+`workspace/models/<model_name>/fit.json` with its raw data in `workspace/data/raw/<model_name>.csv`. The standard
+fits are `bls_cpi_all_nsa`, `fred_denver_homes` and `yfinance_spx`; updating one rewrites it in place, and the GUI
+shows the months of data it holds and whether it's out of date (see
+[2.3](#23-the-forecast-data-download-once-then-keep-it-current)). The fit's parameters come from the data, not from
+your inputs. The GUI's picker lists the fits in your workspace. How the fits work is in [6.2](#62-the-random-processes).
 
 | Field | What it is | Used for |
 |---|---|---|
@@ -675,7 +719,7 @@ entered).
 | `selling_costs.fixed_fees` | USD ≥ 0 | Seller-side title, escrow and similar costs that don't scale with price. |
 | `selling_costs.percent_of_price` | fraction, 0 ≤ x < 1 | Commission plus other costs that scale with the sale price. **Transfer fees:** Colorado's constitution (TABOR, Art. X §20(8)(a)) prohibits new or higher real-estate transfer taxes, so the Town of Keystone and Summit County have none; the state documentary fee is 1 cent per $100 (about $40 on $400k). A **private** transfer fee can still be set by recorded covenants on a particular property (e.g. Silverthorne's 1%): check the unit's title commitment and covenants and add any such fee here. |
 
-### 5.13 Run (on the Run tab)
+### 5.13 Run (on the Settings tab)
 
 How the run reports its results and how precisely it computes them. Nothing here describes the property or your
 finances: changing it never changes what is modeled. The model builds project as far as the longest
@@ -1029,7 +1073,12 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
   examples); everything
   produced or saved stays in the ignored workspace.
 - **A single stage can be re-run** from any saved run (Developer tab), with no internet calls and nothing
-  upstream recomputed.
+  upstream recomputed. One caveat: a few stages read the forecast models' raw data from the workspace, not from
+  the run (the forecast checks, the rental priors' inflation series, the assessor's market-value trend). After a
+  forecast update, re-running one of those stages from an older run uses the newer data. The run's manifest
+  records the raw data's fingerprint it was made with.
+- **Program settings** (`workspace/settings.json`) are the Settings tab's program settings; delete the file to go
+  back to the defaults.
 
 ---
 
@@ -1044,14 +1093,16 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
 - **Model a family loan that's forgiven:** sweep `scenario.family_loan_repaid_at_sale: [true, false]`.
 - **Use new temperature normals or assessor history:** attach the file on the Sessions tab, type its name in the
   field, save.
-- **Refresh the forecast data:** run the three build scripts, then run again.
+- **Refresh the forecast data:** click **Update now** on an out-of-date model (Inputs, section 2), or leave
+  automatic updates on (Settings tab) and just run.
 - **Start from the example:** Sessions tab → Open an example → edit → Save as new session.
 - **Share a set of inputs as a new example:** open them, then Developer tab → Save as a new example; commit the new
   folder with git.
-- **Check that a result is numerically stable:** raise the solver settings (section 13) and confirm it doesn't move.
+- **Check that a result is numerically stable:** raise the solver settings (Settings tab, section 13) and confirm
+  it doesn't move.
 - **Back up everything:** export each session; copy `workspace/` (especially `inputs/files/` and `models/`).
-- **Run from a clean slate on another machine:** clone, `uv sync`, run the three build scripts, copy in your input
-  files, import your exported sessions.
+- **Run from a clean slate on another machine:** clone, `uv sync`, start the server, click **Download and fit** on
+  each forecast model (Inputs, section 2), import your exported sessions (they carry their input files).
 
 ---
 
@@ -1064,6 +1115,10 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
   endpoint list in its docstring; interactive docs at `/docs`).
 - The GUI is `gui/index.html` + `gui/css/app.css` + ES modules in `gui/js/`: `layout.js` lists the pages (move a
   section or reorder tabs there), `sections/sNN_<id>.js` holds one deck section each (fields, editors, preview).
+  Each pipeline stage names its input section (`section=` in `pipeline/stages.py`), which places it on the
+  Developer tab.
+- Program settings: `settings.py` (stored in the workspace, `GET/PUT /api/settings`). Forecast-data freshness and
+  updates: `freshness.py` (the standard fit names, the expected reporting lags, the build-script runner).
 - Checks: `uv run ruff check src run`, `uv run mypy src`, `node --check` on the GUI modules, and a full run of the
   shipped example (the GUI's Run button, or headless:
   `uv run python -c "from condobuyuq2026.pipeline.run import run_example; run_example('summit_county_condo')"`,

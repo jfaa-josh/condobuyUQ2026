@@ -71,7 +71,8 @@ def collect_warnings(run: dict[str, Any], stale_forecasts: list[str], rental_pri
     """Every warning / note the run raised, as {"where", "message"} (the same ones the CLI prints)."""
     warnings: list[dict[str, str]] = []
     if stale_forecasts:
-        warnings.append({"where": "forecast_models", "message": f"stale, not refreshed: {', '.join(stale_forecasts)}"})
+        warnings.append({"where": "forecast_models", "message": f"out of date, not updated: {', '.join(stale_forecasts)} "
+                         "(newer data should be out; update it in section 2, or turn on auto-update in Settings)"})
     for name, check in (forecast_checks or {}).items():
         warnings += [{"where": f"forecast_models.{name} (distribution check)", "message": m} for m in check["warnings"]]
     for message in rental_prior_results.get("occupancy", {}).get("warnings", []):

@@ -3,7 +3,7 @@
 # Change it on the GUI's Developer page ("Update the default inputs") or by hand. What each field means:
 # README.md, section 5 ("Input reference"). Worked, realistic inputs: src/condobuyuq2026/examples/.
 
-format_version: 2
+format_version: 3
 inputs:
   scenario:
     reference: rent

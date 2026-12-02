@@ -1,12 +1,14 @@
 // Boot and navigation. The page is a thin client of the local API server (run/serve.py): it builds every page from
 // layout.js, loads the tax data and the starting inputs (the URL's ?session= or ?example=, else the default inputs), and
-// shows one page at a time: #/<page>[/<section id>].
+// shows one page at a time: #/<page>[/<section id>]. The address's session or example is reopened only while the same
+// server process runs: after a restart the page starts fresh at the default inputs (user, 2026-12-02).
 
 import { api } from "./core/api.js";
 import { $, el, say } from "./core/dom.js";
 import { replaceDeck, setChangeHandler } from "./core/state.js";
 import { setTaxData } from "./inputs/tax.js";
 import { setForecastFits } from "./sections/s02_forecast_models.js";
+import { loadSettings } from "./pages/settings.js";
 import { HOME_PAGE, PAGES } from "./layout.js";
 import { validateNow } from "./pages/check.js";
 import { loadJobs } from "./pages/developer.js";
@@ -46,6 +48,30 @@ export function route() {
   if (target) target.scrollIntoView({ block: "start" }); else window.scrollTo(0, 0);
 }
 
+// True if the server restarted since this tab last loaded the page (its boot id changed). A tab that never loaded the
+// page (a new tab, a bookmark) counts as not restarted: it opens what its address names.
+async function serverRestarted() {
+  const boot = (await api("GET", "/health")).boot_id;
+  let before = null;
+  try { before = sessionStorage.getItem("condobuy.boot"); } catch { /* storage blocked: treat as a first load */ }
+  return !!before && before !== boot;
+}
+
+async function rememberBoot() {
+  const boot = (await api("GET", "/health")).boot_id;
+  try { sessionStorage.setItem("condobuy.boot", boot); } catch { /* storage blocked */ }
+}
+
+// A one-off message above the pages, with a link to the Sessions page and a dismiss button.
+function notice(text) {
+  const box = el("div", "panel notice"); box.setAttribute("role", "status");
+  const link = el("a", "btn small ghost", "Sessions"); link.href = "#/sessions";
+  const close = el("button", "btn small ghost", "Dismiss"); close.type = "button";
+  close.addEventListener("click", () => box.remove());
+  box.append(el("p", null, text), link, close);
+  $("#pages").prepend(box);
+}
+
 export async function boot() {
   buildShell();
   setChangeHandler(refresh);
@@ -54,9 +80,15 @@ export async function boot() {
   route();
   try {
     setTaxData(await api("GET", "/jurisdictions"));
-    setForecastFits((await api("GET", "/forecast-fits")).fits);
+    setForecastFits(await api("GET", "/forecast-fits"));
+    loadSettings().catch(() => {});
     const q = new URLSearchParams(location.search);
     let opened = false;
+    if ((q.get("session") || q.get("example")) && await serverRestarted()) {
+      history.replaceState(null, "", location.pathname + location.hash);
+      q.delete("session"); q.delete("example");
+      notice("The program was restarted, so it opened with the default inputs. Your saved sessions are on the Sessions page.");
+    }
     loadExampleList().catch((e) => say(sb.msg, e.message, true));
     if (q.get("session")) {
       try { await openSession(q.get("session"), +q.get("revision") || null, true); opened = true; }
@@ -78,6 +110,7 @@ export async function boot() {
     return;
   }
   route();
+  rememberBoot().catch(() => {});
   loadResultsLists().catch((e) => say($("#v-msg"), e.message, true));
   resumeJob().catch(() => {});
   loadJobs().catch(() => {});

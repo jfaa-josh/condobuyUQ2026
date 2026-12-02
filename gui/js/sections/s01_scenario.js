@@ -12,7 +12,7 @@ import { repaints } from "../pages/inputs.js";
 export function section01() {
   return {
     n: 1, id: "scenario", title: "Scenario",
-    intro: "Every sweep in the deck lives here. The full run is alternatives × horizon_years × residency_state × purchase_price × family_loan_repaid_at_sale × rental_manager × personal_use_plan, so the count grows quickly as you add values. Each buy scenario takes about the same run time; section 13 shows the total before you run.",
+    intro: "Every sweep in the deck lives here. The full run is alternatives × horizon_years × residency_state × purchase_price × family_loan_repaid_at_sale × rental_manager × personal_use_plan, so the count grows quickly as you add values. Each buy scenario takes about the same run time; the Run page shows the total before you run.",
     groups: [
       { title: "Sweeps", fields: [
         { path: "scenario.alternatives", label: "Alternatives", kind: "sweep", type: "sweep-cat", options: ["buy"], hint: "Compared against the reference below." },

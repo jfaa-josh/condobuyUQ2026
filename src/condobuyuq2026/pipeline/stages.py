@@ -82,6 +82,7 @@ class BuildStage:
     build: Callable[[RunContext], Any]
     report: Callable[[Any], None] | None = None
     description: str = ""
+    section: str = ""  # the input section it belongs to (its id): where the GUI's Developer page offers it
 
 
 @dataclass
@@ -112,6 +113,7 @@ class CaseStage:
     plots_label: str = ""
     exclude: tuple[str, ...] = ()
     description: str = ""
+    section: str = ""  # the input section it belongs to (its id): where the GUI's Developer page offers it
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -120,24 +122,24 @@ class CaseStage:
 
 BUILD_STAGES: tuple[BuildStage, ...] = (
     BuildStage("forecast_fits", (), snapshot_forecast_model_fits,
-               description="Copy the three founding forecast fits (written by run/manual scripts) into the run"),
+               description="Copy the three founding forecast fits (written by run/manual scripts) into the run", section="forecast_models"),
     BuildStage("forecast_checks", ("forecast_fits",), build_all_forecast_model_checks,
                report=print_forecast_model_check_report,
-               description="Check each founding forecast model against its own data"),
+               description="Check each founding forecast model against its own data", section="forecast_models"),
     BuildStage("derived_latents", ("forecast_fits",),
                lambda ctx: build_all_derived_latent_models(ctx, get_build_horizon_months(ctx.deck)),
                report=print_derived_latent_build_report,
-               description="Weighted mixes of the founding processes"),
+               description="Weighted mixes of the founding processes", section="derived_latents"),
     BuildStage("rental_priors", (), build_rental_operations_prior_models,
                report=print_rental_operations_prior_build_report,
-               description="Occupancy and ADR priors from the rental sources"),
+               description="Occupancy and ADR priors from the rental sources", section="rental_operations"),
     BuildStage("manager_comparison", ("rental_priors", "derived_latents"), build_manager_comparison,
                report=print_manager_comparison_report,
-               description="Year-1 gross and net under each rental manager"),
+               description="Year-1 gross and net under each rental manager", section="rental_operations"),
     BuildStage("carrying_cost_priors", ("forecast_fits", "derived_latents", "rental_priors"),
                lambda ctx: build_all_carrying_cost_prior_models(ctx, get_build_horizon_months(ctx.deck)),
                report=print_carrying_cost_prior_build_report,
-               description="HOA, insurance, maintenance, special assessments, market value, utilities"),
+               description="HOA, insurance, maintenance, special assessments, market value, utilities", section="carrying_costs"),
 )
 
 
@@ -152,49 +154,49 @@ CASE_STAGES: tuple[CaseStage, ...] = (
     CaseStage("rent_reference", "rent", (), lambda c, ctx: compute_rent_reference(c.data, ctx),
               report=lambda c, r, ctx: print_rent_reference_report(r),
               plots=lambda c, r, ctx: save_rent_reference_result_plots(c.reference_id or 0, c.data, r, ctx),
-              plots_label="rent_reference", description="The rent branch's lease cost"),
+              plots_label="rent_reference", description="The rent branch's lease cost", section="rent_reference"),
     CaseStage("capital_markets", "rent", (), lambda c, ctx: compute_capital_markets(c.data, ctx),
               report=lambda c, r, ctx: print_capital_markets_report(r),
               plots=lambda c, r, ctx: save_capital_markets_result_plots(c.reference_id or 0, c.data, r, ctx),
-              plots_label="capital_markets", description="The rent branch's invested portfolio"),
+              plots_label="capital_markets", description="The rent branch's invested portfolio", section="capital_markets"),
     CaseStage("taxes", "rent", ("capital_markets",), lambda c, ctx: compute_renter_taxes(c.results["capital_markets"]),
-              report=lambda c, r, ctx: print_renter_taxes_report(r), description="The portfolio's taxes"),
+              report=lambda c, r, ctx: print_renter_taxes_report(r), description="The portfolio's taxes", section="taxes"),
     # --- buy scenarios ---
     CaseStage("acquisition", "buy", (), lambda c, ctx: compute_acquisition_costs(c.data, ctx),
               report=lambda c, r, ctx: print_acquisition_report(c.data, r),
-              description="Closing costs, cash outlay, loan amount"),
+              description="Closing costs, cash outlay, loan amount", section="acquisition"),
     CaseStage("classification", "buy", (), lambda c, ctx: compute_occupancy_classification(c.data, ctx),
               report=lambda c, r, ctx: print_classification_report(r),
-              description="Loan occupancy class and tax use class"),
+              description="Loan occupancy class and tax use class", section="personal_use"),
     CaseStage("financing", "buy", ("acquisition", "classification"), lambda c, ctx: compute_financing(c.data, ctx),
-              report=lambda c, r, ctx: print_financing_report(r), description="Mortgage rate and amortization"),
+              report=lambda c, r, ctx: print_financing_report(r), description="Mortgage rate and amortization", section="financing"),
     CaseStage("carrying_costs", "buy", ("acquisition",), lambda c, ctx: compute_carrying_costs(c.data, ctx),
               report=_carrying_costs_report,
               plots=lambda c, r, ctx: save_carrying_cost_result_plots(c.data, ctx), plots_label="carrying-cost",
-              description="Property tax, HOA, insurance, maintenance, utilities, special assessments"),
+              description="Property tax, HOA, insurance, maintenance, utilities, special assessments", section="carrying_costs"),
     CaseStage("rental_operations", "buy", (), lambda c, ctx: compute_rental_operations(c.data, ctx),
               report=lambda c, r, ctx: print_rental_operations_report(r),
               plots=lambda c, r, ctx: save_rental_operations_result_plots(c.data, ctx), plots_label="rental",
-              description="Rented nights, ADR, gross and net rent"),
+              description="Rented nights, ADR, gross and net rent", section="rental_operations"),
     CaseStage("personal_use", "buy", (), lambda c, ctx: compute_personal_use(c.data, ctx),
               report=lambda c, r, ctx: print_personal_use_report(r),
               plots=lambda c, r, ctx: save_personal_use_result_plots(c.data, ctx), plots_label="personal_use",
-              description="Alternate lodging cost"),
+              description="Alternate lodging cost", section="personal_use"),
     CaseStage("taxes", "buy", ("acquisition", "classification", "financing", "carrying_costs", "rental_operations"),
               lambda c, ctx: compute_owner_taxes(c.data, ctx),
               report=lambda c, r, ctx: print_taxes_report(r),
               plots=lambda c, r, ctx: save_tax_result_plots(c.data, ctx), plots_label="taxes",
-              exclude=("jurisdiction",), description="The condo's income-tax effect, yearly and at the sale"),
+              exclude=("jurisdiction",), description="The condo's income-tax effect, yearly and at the sale", section="taxes"),
     CaseStage("exit", "buy", ("acquisition", "financing", "taxes"), lambda c, ctx: compute_exit(c.data, ctx),
               report=lambda c, r, ctx: print_exit_report(r),
               plots=lambda c, r, ctx: save_exit_result_plots(c.data, ctx), plots_label="exit",
-              description="Net equity at the sale"),
+              description="Net equity at the sale", section="exit"),
     CaseStage("delta_w", "buy", ("acquisition", "carrying_costs", "rental_operations", "taxes", "exit", "financing",
                                  "rent:capital_markets"),
               lambda c, ctx: compute_delta_w(c.data, c.rent.results if c.rent else {}, ctx),
               report=lambda c, r, ctx: print_delta_w_report(r, c.reference_id or 0),
               plots=lambda c, r, ctx: save_delta_w_result_plots(c.data, ctx), plots_label="delta W",
-              exclude=("cornish_fisher",), description="ΔW = W_buy - W_rent and P(buy beats rent)"),
+              exclude=("cornish_fisher",), description="ΔW = W_buy - W_rent and P(buy beats rent)", section="run"),
 )
 
 

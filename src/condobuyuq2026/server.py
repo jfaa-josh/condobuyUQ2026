@@ -2,7 +2,10 @@
 127.0.0.1 only), then open http://127.0.0.1:8000/ for the GUI. Every endpoint is under /api; the interactive docs are
 at /docs.
 
-  GET    /api/health
+  GET    /api/health                              status, the workspace, and this server process's boot_id (the GUI
+                                                  starts fresh after a restart instead of reopening the address's session)
+  GET    /api/settings                            the program settings (settings.py: every session, not saved in one)
+  PUT    /api/settings              {auto_update_forecasts?}  changes them
   GET    /api/defaults                            the default inputs (presets.py: generic placeholders; the GUI's start)
   PUT    /api/defaults              {inputs, confirm: "default"}  replaces the default inputs file (Developer page)
   GET    /api/examples                            the shipped examples (presets.py)
@@ -34,8 +37,11 @@ at /docs.
   POST   /api/runs/{run_id}/rerun   {stage, case_key?, case_kind?}  re-runs ONE stage from that run (background job)
   GET    /api/jobs                                this server's jobs, newest first (no logs)
   GET    /api/jobs/{job_id}                       a background job: status, run_id when done, its log so far
-  GET    /api/stages                              every pipeline stage (for the GUI's developer re-run)
-  GET    /api/forecast-fits                       the founding forecast fits in the workspace (section 2's picker)
+  GET    /api/stages                              every pipeline stage, with its input section (the Developer page)
+  GET    /api/forecast-fits                       the founding forecast fits in the workspace (section 2's picker), each
+                                                  fit's data months and what each process expects by now (freshness)
+  POST   /api/forecast-models/{name}/update       downloads fresh data and refits that founding model now (background
+                                                  job running its run/manual build script: a LIVE internet call)
   GET    /api/jurisdictions                       the tax-law data files as one tree (the GUI's tax previews)
   GET    /api/plot-types                          every plot type the code can draw (plotting.registry.PLOT_TYPES)
   GET    /api/plots?plot_type=&run_id=            the plot data available (what the visualization page lists)
@@ -71,6 +77,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from condobuyuq2026.context import RunContext
+from condobuyuq2026.freshness import FORECAST_MODEL_BUILD_SCRIPTS, forecast_status, update_forecast_model
 from condobuyuq2026.jurisdictions import jurisdiction_data_tree
 from condobuyuq2026.paths import REPO_ROOT
 from condobuyuq2026.pipeline.run import execute_run, preflight, rerun_stage
@@ -96,11 +103,13 @@ from condobuyuq2026.sessions import (
     save_session,
     validate,
 )
+from condobuyuq2026.settings import load_settings, save_settings
 from condobuyuq2026.store import Store
 from condobuyuq2026.workspace import Workspace
 
 GUI_DIR = REPO_ROOT / "gui"
 WORKSPACE = Workspace.default()
+BOOT_ID = uuid.uuid4().hex[:12]  # new each time the server starts (GET /api/health)
 
 
 
@@ -116,8 +125,19 @@ def _maintain_storage() -> None:
         logging.getLogger("uvicorn.error").warning("storage housekeeping skipped: %s", error)
 
 
+def _migrate_workspace() -> None:
+    """At start: renames founding fits saved under their old dated names (workspace.LEGACY_FIT_NAMES)."""
+    try:
+        renamed = WORKSPACE.migrate_legacy_fit_names()
+        if renamed:
+            logging.getLogger("uvicorn.error").info("renamed forecast fits to stable names: %s", ", ".join(renamed))
+    except OSError as error:
+        logging.getLogger("uvicorn.error").warning("forecast fits not renamed: %s", error)
+
+
 @contextlib.asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    _migrate_workspace()
     _maintain_storage()
     yield
 
@@ -282,6 +302,10 @@ class DeleteSessionsBody(BaseModel):
     session_ids: list[str]
 
 
+class SettingsBody(BaseModel):
+    auto_update_forecasts: bool | None = None
+
+
 class RerunBody(BaseModel):
     stage: str
     case_key: str | None = None
@@ -295,7 +319,18 @@ class RerunBody(BaseModel):
 
 @app.get("/api/health")
 def health() -> Response:
-    return _json({"status": "ok", "workspace": WORKSPACE.root.as_posix()})
+    return _json({"status": "ok", "workspace": WORKSPACE.root.as_posix(), "boot_id": BOOT_ID})
+
+
+@app.get("/api/settings")
+def settings_get() -> Response:
+    return _json(load_settings(WORKSPACE))
+
+
+@app.put("/api/settings")
+def settings_put(body: SettingsBody) -> Response:
+    with _errors():
+        return _json(save_settings(WORKSPACE, body.model_dump(exclude_none=True)))
 
 
 @app.get("/api/defaults")
@@ -422,8 +457,10 @@ def runs_start(body: RunBody) -> Response:
         raise HTTPException(422, {"message": f"the session can't run yet ({len(problems)} problem"
                                   f"{'' if len(problems) == 1 else 's'})", "errors": problems})
 
+    refresh = load_settings(WORKSPACE)["auto_update_forecasts"]
+
     def work() -> str:
-        manifest = execute_run(ctx)
+        manifest = execute_run(ctx, refresh=refresh)
         return str(manifest["run_id"])
     job = _submit("run", f"{body.session_id}@{session['revision']}", work)
     return _json(job.view())
@@ -512,10 +549,10 @@ def jobs_list() -> Response:
 @app.get("/api/stages")
 def stages_list() -> Response:
     """Every pipeline stage (what a developer can re-run from a saved run): build stages, then case stages."""
-    return _json({"stages": [{"name": s.name, "scope": "build", "case_kind": None, "description": s.description}
-                             for s in ordered(BUILD_STAGES)]
-                  + [{"name": s.name, "scope": "case", "case_kind": kind, "description": s.description}
-                     for kind in ("rent", "buy") for s in case_stages(kind)]})
+    return _json({"stages": [{"name": s.name, "scope": "build", "case_kind": None, "description": s.description,
+                              "section": s.section} for s in ordered(BUILD_STAGES)]
+                  + [{"name": s.name, "scope": "case", "case_kind": kind, "description": s.description,
+                      "section": s.section} for kind in ("rent", "buy") for s in case_stages(kind)]})
 
 
 @app.get("/api/jobs/{job_id}")
@@ -529,10 +566,23 @@ def jobs_get(job_id: str) -> Response:
 @app.get("/api/forecast-fits")
 def forecast_fits() -> Response:
     """The founding forecast fits in the workspace (workspace/models/<model_name>/fit.json, built by the run/manual
-    scripts): what forecast_models.<name>.model_name can name."""
-    models = WORKSPACE.models_dir
-    names = sorted(p.parent.name for p in models.glob("*/fit.json")) if models.exists() else []
-    return _json({"fits": names})
+    scripts): what forecast_models.<name>.model_name can name ("fits"), each one's data months ("data") and each
+    process's standard fit and the month its data should reach by now ("processes"): freshness.forecast_status."""
+    status = forecast_status(WORKSPACE)
+    return _json({"fits": list(status["fits"]), "data": status["fits"], "processes": status["processes"]})
+
+
+@app.post("/api/forecast-models/{name}/update")
+def forecast_model_update(name: str) -> Response:
+    """Downloads fresh data for founding model `name` (general, home_price or market) and refits it: a background job
+    running its run/manual build script (a LIVE internet call), queued behind any run."""
+    if name not in FORECAST_MODEL_BUILD_SCRIPTS:
+        raise HTTPException(404, f"no forecast model {name!r}")
+
+    def work() -> None:
+        update_forecast_model(name, WORKSPACE)
+    job = _submit("forecast_update", f"update forecast data: {name}", work)
+    return _json(job.view())
 
 
 @app.get("/api/jurisdictions")

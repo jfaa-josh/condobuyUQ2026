@@ -7,7 +7,7 @@ description: >-
   A one-bedroom ski condo in Keystone (Summit County), Colorado, run as a short-term rental by a property
   manager, compared with renting nearby and investing; Florida residency. Real owner-statement, assessor
   and climate data; other values are illustrative.
-format_version: 2
+format_version: 3
 notes:
   - >-
     Most values are illustrative examples or placeholders, not elicited data: purchase prices, closing
@@ -71,9 +71,9 @@ inputs:
     closing_month: 10
     closing_year: 2026
   forecast_models:
-    general: bls_cpi_all_nsa_1984_1_2026_8
-    home_price: fred_denver_homes_1987_1_2026_8
-    market: yfinance_spx_1984_1_2026_9
+    general: bls_cpi_all_nsa
+    home_price: fred_denver_homes
+    market: yfinance_spx
   derived_latents:
     construction_cost: {market: 0.0, home_price: 0.6, general: 0.4}
     insurance: {market: 0.0, home_price: 0.9, general: 0.1}

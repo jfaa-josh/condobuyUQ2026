@@ -1,4 +1,5 @@
-// Section 13, run settings: report bands, solver settings, warning thresholds (the Run controls are pages/run.js, placed by layout.js).
+// Section 13, run settings: report bands, solver settings, warning thresholds (on the Settings page; the Run controls are
+// pages/run.js, on the Run page: both placed by layout.js).
 // This file is the section's plug-in unit: its schema (`section13()`, rendered by pages/inputs.js), its own
 // editors and its derived preview. sections/index.js lists the sections in order.
 

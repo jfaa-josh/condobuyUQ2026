@@ -5,6 +5,7 @@ import { api, pollJob } from "../core/api.js";
 import { $, button, el, row, say } from "../core/dom.js";
 import { fmtTime } from "../core/format.js";
 import { deck } from "../core/state.js";
+import { loadForecastFits } from "../sections/s02_forecast_models.js";
 import { paintErrors } from "./check.js";
 import { loadJobs } from "./developer.js";
 import { loadResultsLists, viz } from "./results.js";
@@ -35,7 +36,7 @@ export function renderRunControls(box) {
   const status = el("p", "status-line"); status.id = "run-status"; status.setAttribute("role", "status");
   const log = el("pre", "log"); log.id = "run-log"; log.hidden = true;
   box.append(head,
-    el("p", "hint", "Saves the inputs first if they've changed (a new revision of the open session, or a new session), then runs that saved revision. Everything the run produces lands in workspace/condobuy.sqlite and shows on the Results page. The log below is the run's developer log."),
+    el("p", "hint", "Saves the inputs first if they've changed (a new revision of the open session, or a new session), then runs that saved revision. With auto-update on (Settings), out-of-date forecast data is downloaded first. Everything the run produces lands in workspace/condobuy.sqlite and shows on the Results page. The log below is the run's developer log."),
     count, row(go, show), status, log);
 }
 
@@ -81,6 +82,7 @@ export async function watchRun(job) {
   runJob = job; paintJob();
   const j = await pollJob(job.job_id, (v) => { runJob = { ...runJob, ...v }; paintJob(); });
   if (j.status === "completed") { viz.runId = j.run_id; await loadResultsLists().catch((e) => say($("#v-msg"), e.message, true)); }
+  loadForecastFits().catch(() => {});  // the run may have updated the forecast data (auto-update, Settings)
   loadJobs().catch(() => {});
 }
 

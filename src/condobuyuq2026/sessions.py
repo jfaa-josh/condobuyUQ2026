@@ -30,8 +30,9 @@ from typing import Any
 
 from condobuyuq2026.input_deck import validate_deck
 from condobuyuq2026.store import Store
+from condobuyuq2026.workspace import LEGACY_FIT_NAMES
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 # Upgraders for stored inputs: {old format version: function(inputs) -> inputs at old version + 1}.
 
 
@@ -44,7 +45,21 @@ def _v1_to_v2(inputs: dict[str, Any]) -> dict[str, Any]:
     return inputs
 
 
-MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _v1_to_v2}
+def _v2_to_v3(inputs: dict[str, Any]) -> dict[str, Any]:
+    """2026-12-02: the founding fits got stable names (workspace.LEGACY_FIT_NAMES): forecast_models.<name> naming an
+    old dated fit now names its stable successor."""
+    inputs = copy.deepcopy(inputs)
+    models = inputs.get("forecast_models")
+    if isinstance(models, dict):
+        for key, value in models.items():
+            if isinstance(value, str) and value in LEGACY_FIT_NAMES:
+                models[key] = LEGACY_FIT_NAMES[value]
+            elif isinstance(value, dict) and value.get("model_name") in LEGACY_FIT_NAMES:
+                value["model_name"] = LEGACY_FIT_NAMES[value["model_name"]]
+    return inputs
+
+
+MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _v1_to_v2, 2: _v2_to_v3}
 
 
 def migrate_inputs(inputs: dict[str, Any], version: Any) -> dict[str, Any]:

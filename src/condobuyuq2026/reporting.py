@@ -406,11 +406,11 @@ def print_forecast_model_up_to_date(name: str, model_name: str) -> None:
 
 
 def print_stale_forecast_models_warning(stale: list[str]) -> None:
-    """One-line warning that these forecast_models entries are stale but were NOT refreshed (re-run their
-    run/manual build scripts to refresh) -- the run continues on their saved models."""
+    """One-line warning that these forecast_models entries are stale and weren't updated -- the run continues on their
+    saved models."""
     print(
-        f"WARNING: stale forecast_models not refreshed ({', '.join(stale)}) -- "
-        "using saved models; pass --refresh to update"
+        f"WARNING: stale forecast_models not updated ({', '.join(stale)}) -- using the saved fits; update them on "
+        "the Inputs page (section 2) or turn on auto-update in Settings"
     )
 
 

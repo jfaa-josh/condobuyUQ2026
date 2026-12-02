@@ -150,11 +150,11 @@ def preflight(ctx: RunContext) -> list[dict[str, str]]:
         fit = workspace.model_dir(model_name) / "fit.json"
         if not fit.exists() or fit.stat().st_size == 0:
             problems.append({"path": where, "message": f"{where}: no fitted model {model_name!r} in the workspace "
-                             f"({workspace.relative(fit)}); run run/manual/{script} to build it"})
+                             f"({workspace.relative(fit)}); build it with Update now in section 2 (run/manual/{script})"})
         raw = workspace.raw_csv_path(model_name)
         if not raw.exists():
             problems.append({"path": where, "message": f"{where}: no raw data for {model_name!r} in the workspace "
-                             f"({workspace.relative(raw)}); run run/manual/{script} to fetch it"})
+                             f"({workspace.relative(raw)}); fetch it with Update now in section 2 (run/manual/{script})"})
     file_checks: list[tuple[str, Any]] = [
         ("carrying_costs.utilities.seasonal_data_source",
          lambda: load_temperature_seasonal_data(get_utilities_prior_config(deck)["seasonal_data_source"], ctx)),
@@ -173,7 +173,8 @@ def preflight(ctx: RunContext) -> list[dict[str, str]]:
 def execute_run(ctx: RunContext, refresh: bool = False) -> dict[str, Any]:
     """A complete run from a context WITHOUT a run attached (RunContext.from_session / from_example): preflight
     (raises PreflightError listing every problem, before anything is written), the forecast-data freshness check
-    (warning only; refresh=True re-runs stale run/manual scripts -- live API calls), a new "scenario_run" in the
+    (refresh=True first updates stale fits -- live API calls, the GUI's auto_update_forecasts setting -- and a fit
+    still stale after that is a warning), a new "scenario_run" in the
     run database (inputs snapshot = the deck; session recorded if any), run_pipeline, and "failed" status on any
     exception. Returns the manifest. Used by the API server and run_example."""
     started = datetime.now().astimezone()
@@ -186,7 +187,7 @@ def execute_run(ctx: RunContext, refresh: bool = False) -> dict[str, Any]:
         name for name in FORECAST_MODEL_BUILD_SCRIPTS
         if is_forecast_model_stale(name, ctx.deck["forecast_models"][name]["model_name"], ctx.workspace)
     ]
-    if stale_forecasts and not refresh:
+    if stale_forecasts:
         print_stale_forecast_models_warning(stale_forecasts)
     with Store(ctx.workspace) as store:
         run = store.start_run("scenario_run", label=ctx.source, inputs_json=json.dumps(ctx.deck),

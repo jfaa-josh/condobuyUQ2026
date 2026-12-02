@@ -123,9 +123,22 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
 .drives { font-size: 0.8rem; color: var(--muted); }
 
 /* fitted model cards */
-.models { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-.model { background: var(--sunk); border-radius: 10px; padding: 14px; display: grid; gap: 8px; align-content: start; }
-.model select { background: var(--surface); }
+.models { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.model { background: var(--sunk); border-radius: 10px; padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: 8px; align-content: start; min-width: 0; }
+.model select { background: var(--surface); width: 100%; min-width: 0; text-overflow: ellipsis; }
+.model .hint, .model code { overflow-wrap: anywhere; min-width: 0; }
+.model .fm-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 0.85rem; }
+.model .fm-status .pill { white-space: normal; }
+.model .btn { justify-self: start; }
+
+/* a checkbox with its label on one line */
+.check-row { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
+.check-row input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+
+/* a one-off notice at the top of the pages */
+.notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; border-left: 4px solid var(--accent); }
+.notice p { margin: 0; flex: 1 1 260px; }
 
 /* derived preview */
 .preview { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 10px; }

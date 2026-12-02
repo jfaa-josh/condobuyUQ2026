@@ -33,7 +33,7 @@ export function section06() {
       ]},
       { title: "Special assessments · how many × how big (excluded from totals)", fields: [
         { path: "carrying_costs.special_assessment.annual_rate", label: "Expected per year (λ)", kind: "constant", type: "number", step: 0.01, max: 2, unit: "/yr", hint: "0.05 ≈ one every 20 years. 0 turns them off. Source it from the HOA reserve study." },
-        { path: "carrying_costs.special_assessment.k_max", label: "Most counted (k_max)", kind: "constant", type: "number", min: 1, max: 20, step: 1, hint: "More than this is counted as k_max. The run warns if that folded-in chance tops section 13's threshold (default 1%)." },
+        { path: "carrying_costs.special_assessment.k_max", label: "Most counted (k_max)", kind: "constant", type: "number", min: 1, max: 20, step: 1, hint: "More than this is counted as k_max. The run warns if that folded-in chance tops the threshold on the Settings page (section 13; default 1%)." },
         { path: "carrying_costs.special_assessment.timing", label: "Payment timing", kind: "constant", type: "select", options: [["uniform", "uniform · any month equally likely"], ["worst_case_year1", "worst_case_year1 · all at closing"]] },
         { path: "carrying_costs.special_assessment.growth.latent", label: "Size growth driver", kind: "constant", type: "select", options: latentOptions().concat(["none"]), hint: "none keeps sizes in today's dollars." },
         { path: "carrying_costs.special_assessment.size_scenarios", label: "Size scenarios (one assessment)", kind: "constant", type: "custom", render: renderSizeScenarios, wide: true, hint: "Today's dollars. Probabilities are given that an assessment happens, so they must add up to 100%." }

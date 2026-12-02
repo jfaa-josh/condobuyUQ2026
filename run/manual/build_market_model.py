@@ -30,6 +30,7 @@ from condobuyuq2026.raw_data import load_raw_csv, save_raw_csv, to_monthly_serie
 from condobuyuq2026.data_sources import fetch_yfinance_series, filter_monthly
 from condobuyuq2026.models.ou import fit_annual_ou, project_monthly_rate, project_term_structure, save_fit
 from condobuyuq2026.store import Store
+from condobuyuq2026.freshness import STANDARD_FIT_NAMES
 from condobuyuq2026.workspace import Workspace
 
 # =============================================================================
@@ -40,7 +41,7 @@ START_DATE = "1984-01-01"          # one year before the intended 1985 fit windo
                                     # general/home_price's own pulls, for the same reason (the
                                     # first annual (12-month) change needs a prior year of data,
                                     # see models.ou.fit_annual_ou)
-MODEL_NAME = "yfinance_spx_1984_1_2026_9"   # saved to <workspace>/data/raw/<MODEL_NAME>.csv and <workspace>/models/<MODEL_NAME>/
+MODEL_NAME = STANDARD_FIT_NAMES["market"]   # stable: each update rewrites data/raw/<MODEL_NAME>.csv + models/<MODEL_NAME>/
 WORKSPACE = Workspace.default()   # $CONDOBUY_WORKSPACE or <repo>/workspace (see workspace.py)
 DECK = to_deck(load_default_inputs())  # the default inputs: only the run settings (section 13) are read here
 PROJECTION_HORIZON_MONTHS = 120   # the sanity plots project 10 years (runs project their own horizons)

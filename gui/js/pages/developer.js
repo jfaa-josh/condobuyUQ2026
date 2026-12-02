@@ -1,33 +1,42 @@
-// The Developer page: re-run ONE stage from a saved run (every stage runs from saved upstream data: constraint T),
-// save the current inputs as a shipped example or as the default inputs (the ONLY place those tracked files are
-// written, each behind a typed confirmation), the server's background jobs, the inputs as JSON, the API's docs.
+// The Developer page, mirroring the input sections (user, 2026-12-02): one panel per section, in the Inputs/Settings
+// order, holding that section's developer tools -- its pipeline stages to re-run ONE at a time from a saved run (every
+// stage runs from saved upstream data: constraint T; the stages' sections come from GET /api/stages), and for the
+// forecast models, rebuilding each fit from fresh data. The variables themselves stay on the normal pages. Then the
+// general tools: save the current inputs as a shipped example or as the default inputs (the ONLY place those tracked
+// files are written, each behind a typed confirmation), the server's background jobs, the inputs as JSON, the API docs.
 
 import { api, enc, pollJob } from "../core/api.js";
 import { $, button, el, labelled, row, say, table, td } from "../core/dom.js";
 import { fmtTime } from "../core/format.js";
 import { deck } from "../core/state.js";
+import { FORECAST, FORECAST_MODELS, fitStatus, forecastBusy, onForecastChange, updateForecast, updateNote } from "../sections/s02_forecast_models.js";
+import { allSections } from "../sections/index.js";
 import { loadResultsLists, runLabel, vact, viz } from "./results.js";
 import { paintJobView } from "./run.js";
 import { loadExampleList, srv } from "./sessions.js";
 
-export const dev = { runId: null, run: null, stage: null, caseKey: null, job: null };
+// The chosen run, each section's chosen stage and case ({section id: {stage, caseKey}}), and the re-run job being
+// watched (with the section it was started from).
+export const dev = { runId: null, run: null, picks: {}, job: null, jobSection: null };
 
 export function renderDeveloper(host) {
+  const sections = allSections();
+  const nav = el("nav", "nav"); nav.setAttribute("aria-label", "Developer sections");
+  const ol = el("ol"); nav.append(ol);
+  [...sections.map((sec) => [sec.id, String(sec.n), sec.title]), ["general", "·", "General tools"]].forEach(([id, n, title]) => {
+    const li = el("li"), a = el("a"); a.href = "#/developer/dev-" + id; a.append(el("b", null, n), title); li.append(a); ol.append(li);
+  });
+
   const runSel = el("select"); runSel.id = "d-run";
   runSel.addEventListener("change", () => vact(() => selectDevRun(runSel.value)));
-  const stageSel = el("select"); stageSel.id = "d-stage";
-  stageSel.addEventListener("change", () => { dev.stage = stageSel.value; paintDevPanel(); });
-  const caseSel = el("select"); caseSel.id = "d-case";
-  caseSel.addEventListener("change", () => { dev.caseKey = caseSel.value; });
-  const go = button("Re-run this stage", () => vact(startRerun)); go.id = "d-go";
-  const status = el("p", "status-line"); status.id = "d-status";
-  const log = el("pre", "log"); log.id = "d-log"; log.hidden = true;
-  const f1 = el("div", "fields"); f1.append(labelled("From run", runSel, true));
-  const f2 = el("div", "fields"); f2.append(labelled("Stage", stageSel), labelled("Case", caseSel));
-  const rerun = el("div", "panel");
-  rerun.append(el("div", "group-title", "Re-run one stage"),
-    el("p", "hint", "Runs ONE stage in a new run (kind “stage re-run”) from the chosen run's saved inputs, models and upstream results; that run is untouched. For checking a stage in isolation."),
-    f1, f2, row(go), status, log);
+  const f1 = el("div", "fields"); f1.append(labelled("Re-run stages from run", runSel, true));
+  const top = el("div", "panel");
+  top.append(f1, el("p", "hint", "A section's Re-run runs ONE stage in a new run (kind “stage re-run”) from this run's saved inputs, models and upstream results; this run is untouched. For checking a stage in isolation."));
+
+  const list = el("div", "sections");
+  sections.forEach((sec) => list.append(renderDevSection(sec)));
+  const general = el("section", "deck-section"); general.id = "dev-general";
+  const gh = el("div", "sec-head"), h = el("h2"); h.append(el("span", "n", "·"), "General tools"); gh.append(h);
 
   const jobs = el("div", "panel");
   const jobsBox = el("div"); jobsBox.id = "d-jobs";
@@ -39,7 +48,145 @@ export function renderDeveloper(host) {
   const dbg = el("details", "sub"); const pre = el("pre", "log"); pre.id = "debug";
   dbg.append(el("summary", null, "The current inputs as JSON (what a save stores)"), pre);
   more.append(el("div", "group-title", "API and inputs"), p, dbg);
-  host.append(rerun, renderPresets(), jobs, more);
+  general.append(gh, renderPresets(), jobs, more);
+  list.append(general);
+  host.append(nav, top, list);
+}
+
+// One input section's developer panel: its forecast-model tools (section 2 only), then its stages to re-run.
+function renderDevSection(sec) {
+  const s = el("section", "deck-section"); s.id = "dev-" + sec.id;
+  const head = el("div", "sec-head"), h = el("h2");
+  h.append(el("span", "n", String(sec.n)), sec.title); head.append(h, el("code", "eyebrow", sec.id));
+  s.append(head);
+  if (sec.id === "forecast_models") s.append(renderForecastTools());
+  const panel = el("div", "panel"); panel.dataset.devSection = sec.id;
+  const stageSel = el("select"); stageSel.id = "d-stage-" + sec.id;
+  stageSel.addEventListener("change", () => { pick(sec.id).stage = stageSel.value; paintDevSection(sec.id); });
+  const caseSel = el("select"); caseSel.id = "d-case-" + sec.id;
+  caseSel.addEventListener("change", () => { pick(sec.id).caseKey = caseSel.value; });
+  const go = button("Re-run this stage", () => vact(() => startRerun(sec.id))); go.id = "d-go-" + sec.id;
+  const status = el("p", "status-line"); status.id = "d-status-" + sec.id;
+  const log = el("pre", "log"); log.id = "d-log-" + sec.id; log.hidden = true;
+  const none = el("p", "hint", "No pipeline stage belongs to this section."); none.id = "d-none-" + sec.id; none.hidden = true;
+  const f = el("div", "fields"); f.append(labelled("Stage", stageSel), labelled("Case", caseSel));
+  const tools = el("div"); tools.id = "d-tools-" + sec.id; tools.style.display = "grid"; tools.style.gap = "18px";
+  tools.append(f, row(go), status, log);
+  panel.append(el("div", "group-title", "Re-run one stage"), none, tools);
+  s.append(panel);
+  return s;
+}
+
+const pick = (id) => (dev.picks[id] ||= { stage: null, caseKey: null });
+
+// Section 2's tools: rebuild each founding fit from fresh data now (stale or not): its build script, a live download.
+function renderForecastTools() {
+  const panel = el("div", "panel");
+  const rows = el("div", "models");
+  const log = el("pre", "log"); log.hidden = true;
+  const paints = FORECAST_MODELS.map((m) => {
+    const card = el("div", "model");
+    const status = el("div", "fm-status");
+    const script = el("code", "f-key");
+    const go = button("Rebuild now", () => updateForecast(m.key).catch((e) => { FORECAST.last[m.key] = { status: "failed", error: e.message }; })) ;
+    const note = el("p", "status-line");
+    card.append(el("div", "lbl", m.label), script, status, go, note);
+    rows.append(card);
+    return () => {
+      const p = FORECAST.processes[m.key] || {};
+      script.textContent = (p.script || "") + " → " + (p.standard_fit || "");
+      const st = fitStatus(m.key, p.standard_fit);
+      status.textContent = "";
+      status.append(el("span", "pill " + st.cls, st.text));
+      if (st.detail) status.append(el("span", "hint", st.detail));
+      go.disabled = forecastBusy();
+      const n = updateNote(m.key);
+      note.textContent = n.text; note.style.color = n.bad ? "var(--bad)" : ""; note.hidden = !n.text;
+    };
+  });
+  const paint = () => {
+    paints.forEach((fn) => fn());
+    const j = FORECAST.job;
+    log.hidden = !(j && j.log);
+    if (j && j.log) { log.textContent = j.log.split("\n").slice(-60).join("\n"); log.scrollTop = log.scrollHeight; }
+  };
+  onForecastChange(paint);
+  panel.append(el("div", "group-title", "Rebuild the founding fits"),
+    el("p", "hint", "Runs the model's run/manual build script now, whether or not its data is out of date: downloads the whole series again from its public source (internet needed) and refits it in place. Runs that already used the old fit keep their own copy."),
+    rows, log);
+  paint();
+  return panel;
+}
+
+// Fills the run picker from the Results page's run list; the first time, picks the newest completed run.
+export async function paintDeveloper() {
+  const runSel = $("#d-run");
+  if (!runSel) return;
+  runSel.textContent = "";
+  const runs = viz.runs.filter((r) => r.status === "completed");
+  if (!runs.length) runSel.append(new Option("no completed runs yet", ""));
+  runs.forEach((r) => runSel.append(new Option(runLabel(r), r.run_id)));
+  if (!runs.some((r) => r.run_id === dev.runId)) {
+    const first = runs.find((r) => r.kind === "scenario_run") || runs[0];
+    await selectDevRun(first ? first.run_id : null);
+    return;
+  }
+  runSel.value = dev.runId;
+  paintDevPanels();
+}
+
+export async function selectDevRun(runId) {
+  dev.runId = runId || null;
+  dev.run = dev.runId ? await api("GET", "/runs/" + enc(dev.runId)) : null;
+  const runSel = $("#d-run");
+  if (runSel && dev.runId) runSel.value = dev.runId;
+  paintDevPanels();
+}
+
+export function paintDevPanels() {
+  document.querySelectorAll("[data-dev-section]").forEach((p) => paintDevSection(p.dataset.devSection));
+}
+
+// One section's stage picker, case picker, button and job view.
+function paintDevSection(id) {
+  const stageSel = $("#d-stage-" + id);
+  if (!stageSel) return;
+  const mine = viz.stages.filter((s) => s.section === id);
+  $("#d-none-" + id).hidden = mine.length > 0;
+  $("#d-tools-" + id).hidden = mine.length === 0;
+  if (!mine.length) return;
+  const p = pick(id);
+  stageSel.textContent = "";
+  mine.forEach((s) => {
+    const o = new Option((s.scope === "build" ? "build" : s.case_kind) + " · " + s.name + (s.description ? " — " + s.description : ""), s.scope + "|" + (s.case_kind || "") + "|" + s.name);
+    o.title = s.description || ""; stageSel.append(o);
+  });
+  if (p.stage && [...stageSel.options].some((o) => o.value === p.stage)) stageSel.value = p.stage;
+  p.stage = stageSel.value;
+  const [scope, kind] = (p.stage || "||").split("|");
+  const caseSel = $("#d-case-" + id);
+  caseSel.textContent = "";
+  const keys = dev.run && scope === "case" ? dev.run.cases[kind] || [] : [];
+  if (scope === "build") caseSel.append(new Option("— (a build stage: no case)", ""));
+  else if (!keys.length) caseSel.append(new Option("no " + kind + " cases in this run", ""));
+  keys.forEach((k) => caseSel.append(new Option(k, k)));
+  if (p.caseKey && keys.includes(p.caseKey)) caseSel.value = p.caseKey;
+  p.caseKey = caseSel.value;
+  const busy = dev.job && (dev.job.status === "queued" || dev.job.status === "running");
+  $("#d-go-" + id).disabled = !dev.run || !(scope === "build" || !!p.caseKey) || busy;
+  caseSel.disabled = scope === "build";
+  paintJobView(dev.jobSection === id ? dev.job : null, $("#d-status-" + id), $("#d-log-" + id), dev.run ? "" : "Pick a completed run at the top of the page.");
+}
+
+export async function startRerun(id) {
+  const p = pick(id);
+  const [scope, kind, name] = p.stage.split("|");
+  const body = scope === "build" ? { stage: name } : { stage: name, case_key: p.caseKey, case_kind: kind };
+  const job = await api("POST", "/runs/" + enc(dev.runId) + "/rerun", body);
+  dev.job = job; dev.jobSection = id; paintDevPanels();
+  const j = await pollJob(job.job_id, (v) => { dev.job = { ...dev.job, ...v }; paintDevPanels(); });
+  if (j.status === "completed") await loadResultsLists();
+  loadJobs().catch(() => {});
 }
 
 // --- Examples & default inputs (tracked files in the repository) -------------------------------------------------
@@ -120,66 +267,6 @@ async function updateDefaults() {
   await api("PUT", "/defaults", { confirm: confirmText, inputs: deck });
   $("#d-def-confirm").value = "";
   say($("#d-preset-msg"), "Replaced the default inputs (src/condobuyuq2026/defaults/default_inputs.yaml). It's a tracked file: commit it with git.");
-}
-
-// Fills the run picker from the Results page's run list; the first time, picks the newest completed run.
-export async function paintDeveloper() {
-  const runSel = $("#d-run");
-  if (!runSel) return;
-  runSel.textContent = "";
-  const runs = viz.runs.filter((r) => r.status === "completed");
-  if (!runs.length) runSel.append(new Option("no completed runs yet", ""));
-  runs.forEach((r) => runSel.append(new Option(runLabel(r), r.run_id)));
-  if (!runs.some((r) => r.run_id === dev.runId)) {
-    const pick = runs.find((r) => r.kind === "scenario_run") || runs[0];
-    await selectDevRun(pick ? pick.run_id : null);
-    return;
-  }
-  runSel.value = dev.runId;
-  paintDevPanel();
-}
-
-export async function selectDevRun(runId) {
-  dev.runId = runId || null;
-  dev.run = dev.runId ? await api("GET", "/runs/" + enc(dev.runId)) : null;
-  const runSel = $("#d-run");
-  if (runSel && dev.runId) runSel.value = dev.runId;
-  paintDevPanel();
-}
-
-export function paintDevPanel() {
-  const stageSel = $("#d-stage");
-  if (!stageSel) return;
-  stageSel.textContent = "";
-  viz.stages.forEach((s) => {
-    const o = new Option((s.scope === "build" ? "build" : s.case_kind) + " · " + s.name, s.scope + "|" + (s.case_kind || "") + "|" + s.name);
-    o.title = s.description || ""; stageSel.append(o);
-  });
-  if (dev.stage && [...stageSel.options].some((o) => o.value === dev.stage)) stageSel.value = dev.stage;
-  dev.stage = stageSel.value;
-  const [scope, kind] = (dev.stage || "||").split("|");
-  const caseSel = $("#d-case");
-  caseSel.textContent = "";
-  const keys = dev.run && scope === "case" ? dev.run.cases[kind] || [] : [];
-  if (scope === "build") caseSel.append(new Option("— (a build stage: no case)", ""));
-  else if (!keys.length) caseSel.append(new Option("no " + kind + " cases in this run", ""));
-  keys.forEach((k) => caseSel.append(new Option(k, k)));
-  if (dev.caseKey && keys.includes(dev.caseKey)) caseSel.value = dev.caseKey;
-  dev.caseKey = caseSel.value;
-  const busy = dev.job && (dev.job.status === "queued" || dev.job.status === "running");
-  $("#d-go").disabled = !dev.run || !(scope === "build" || !!dev.caseKey) || busy;
-  caseSel.disabled = scope === "build";
-  paintJobView(dev.job, $("#d-status"), $("#d-log"), dev.run ? "" : "Pick a completed run.");
-}
-
-export async function startRerun() {
-  const [scope, kind, name] = dev.stage.split("|");
-  const body = scope === "build" ? { stage: name } : { stage: name, case_key: dev.caseKey, case_kind: kind };
-  const job = await api("POST", "/runs/" + enc(dev.runId) + "/rerun", body);
-  dev.job = job; paintDevPanel();
-  const j = await pollJob(job.job_id, (v) => { dev.job = { ...dev.job, ...v }; paintDevPanel(); });
-  if (j.status === "completed") await loadResultsLists();
-  loadJobs().catch(() => {});
 }
 
 export async function loadJobs() {
