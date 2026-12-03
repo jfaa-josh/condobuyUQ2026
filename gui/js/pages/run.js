@@ -9,7 +9,7 @@ import { loadForecastFits } from "../sections/s02_forecast_models.js";
 import { blocksRun, countProblems, goToNextProblem, paintErrors, problemWords } from "./check.js";
 import { loadJobs } from "./developer.js";
 import { loadResultsLists, viz } from "./results.js";
-import { ab, save, sb, srv } from "./sessions.js";
+import { ab, save, saveAs, srv } from "./sessions.js";
 
 export let runJob = null;  // the run job being watched (its latest view)
 let seen = null;           // the finished job whose outcome was looked at: the app bar stops showing it
@@ -42,7 +42,7 @@ export function renderRunControls(box) {
   d.append(el("summary", null, "Show the log"), log);
   const bar = row(blocked, fix); bar.id = "run-blocked-row";
   box.append(count, row(go, show), bar, msg, status, d,
-    el("p", "hint", "Changed inputs are saved first, as a new revision. With automatic updates on (Settings), out-of-date forecasts are downloaded first."));
+    el("p", "hint", "Your changes are saved first. With automatic updates on (Settings), out-of-date forecasts are downloaded first."));
 }
 
 // What the open inputs will run: one buy scenario per sweep combination + one rent case per (horizon, state).
@@ -104,10 +104,8 @@ export async function startRun() {
   if (isBusy(runJob) || starting) return;
   starting = true; say($("#run-msg"), ""); paintJob();
   try {
-    if (!srv.session || srv.dirty) {
-      if (!sb.note.value.trim()) sb.note.value = "saved for a run";
-      await save(false);
-    }
+    if (!srv.session) { if (!(await saveAs("Name these inputs to run them", "Save and run"))) return; }
+    else if (srv.dirty) await save();
     const job = await api("POST", "/runs", { session_id: srv.session.session_id, revision: srv.session.revision });
     watchRun(job);
   } catch (e) {

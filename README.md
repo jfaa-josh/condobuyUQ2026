@@ -56,7 +56,7 @@ In the browser:
 2. On the **Inputs** tab, fill in one section at a time (the list at the left shows them all; Back and Next are at
    the bottom). Every change is checked at once: amber counts are blanks left to fill in, red counts are mistakes
    to fix. **Go to the next one** takes you to each.
-3. Click **Save as...** in the bar at the top, name the inputs, and click **Save as a new session** (an example's
+3. Click **Save as...** in the bar at the top, name the inputs, and click **Save** (an example's
    copy keeps the example's files).
 4. Click **Run** in the bar at the top. It shows the time as it runs; a couple of dozen comparisons take about a
    minute.
@@ -140,7 +140,7 @@ The three *founding processes* (see [Methodology](#62-the-random-processes)) are
 
 Two inputs name files (both under Ongoing costs). Click **Attach file...** next to the field, or put the file in
 `workspace/inputs/files/` and type its name; a saved
-session stores its files with each revision, and the shipped example carries its own:
+session stores its files, and the shipped example carries its own:
 
 | Field | Required? | Format |
 |---|---|---|
@@ -166,30 +166,36 @@ http://127.0.0.1:8000/. The server only listens on your own computer. The page n
 
 It stays in view as you scroll.
 
-- **What's open:** the session and its revision, the example, or "New inputs, not saved yet".
+- **Current session:** what's open, in a color used on every page: green = a saved session, blue = an example, gray =
+  new inputs not saved yet. Click it to go to Sessions.
 - **unsaved changes:** you've edited since the last save. Opening something else, or leaving the page, asks first.
 - **The checks:** "ready to run", or how many inputs are left to fill in (amber) or need fixing (red). Click it to go
   to the next one.
-- **Save** saves a new revision of the open session. **Save as...** takes you to Sessions to name the inputs.
-- **Run** saves any changes and runs. While it runs, the bar shows the time; when it's done, it links to the results.
+- **Save** saves the open session (off when nothing changed). **Save as...** asks for a name, then saves a new session.
+- **Run** saves any changes (asking for a name first if the inputs were never saved) and runs. While it runs, the bar shows the time; when it's done, it links to the results.
 - **Buy vs. Rent** (the title) goes back to the Start page.
 
 ### 3.2 Sessions
 
-A **session** is a saved set of inputs plus the files they name. **Every save is a new revision**; nothing is ever
-overwritten.
+A **session** is a saved set of inputs plus the files they name.
 
-- **Open now:** what's open, with **Save** and **Save as a new session**, a name, and an optional note per revision.
-- **Saved sessions:** each has **Open** on its row. **All revisions** lists the older ones, each with its own Open.
-- **Examples and blank inputs:** an example (see [3.8](#38-default-inputs-and-examples)) opens **read-only**. Edit
+- **Current session:** a colored card with what's open and when it was saved. **Save**, **Save as...** (a new session;
+  asks for a name and an optional note) and **Rename...** (the name and note only; the inputs don't change).
+- **Saved sessions:** click the box to open the list, type to search, and pick one. Then **Open** or **Delete** it. To
+  delete several, tick their boxes (Ctrl+click and Shift+click work too). Deleting asks first and is permanent. Runs
+  made from a deleted session stay on Results. If the open session is deleted, its inputs stay on screen, unsaved.
+- **Earlier versions** (shows when the picked session has any): each save, including the one Run makes, keeps the
+  previous version. **The last 5 versions are kept, counting the current one**; a new save deletes the oldest. Open an
+  earlier version to look at it or go back to it: saving it makes it the newest. Runs keep their own copy of their
+  inputs, so they never depend on an old version.
+- **Start from an example, or blank:** an example (see [3.8](#38-default-inputs-and-examples)) opens **read-only**. Edit
   anything, but saving makes a **new session**, with the example's files; the example never changes.
-- **Manage** (closed until you click it):
-  - **Back up.** Export downloads the open revision and its files as one file. Import opens such a file as a new
-    session.
-  - **Delete sessions.** Tick them, or click a row (Ctrl+click adds or removes one, Shift+click picks a range), then
-    **Delete selected**. A pop-up lists what will go. Deleting is permanent. A session goes with every revision and
-    file; runs made from it keep their own copy of the inputs.
-  - **Delete one revision.** Pick the session, then the revision.
+- **Export and import:** to email a session, move it to another computer, or keep a spare copy. **Export** saves the open
+  session and its files as one file (if there are unsaved changes, it offers to save them first). In Chrome and Edge
+  you choose the folder; in other browsers it goes to Downloads. **Import** opens such a file, from any folder, as a
+  new session.
+
+Opening anything takes you to Inputs, and a message says what's now open.
 
 The address bar records what's open (`?session=…&revision=…&boot=…` or `?example=…`), so a reload reopens it while
 the server keeps running. After the server restarts, that address opens the default inputs instead, and a note says
@@ -228,8 +234,8 @@ it's a menu at the top. These are the same sections as in the [Input reference](
 ### 3.4 Run
 
 - It says how many ways of buying, and of renting, the inputs produce. Run time grows with the ways of buying.
-- **Run** (here or in the bar at the top) saves changed inputs first (a new revision, note "saved for a run"), then
-  runs that revision in the background. It's off while any input needs attention; **Show me** goes to the next one.
+- **Run** (here or in the bar at the top) saves changed inputs first (inputs never saved before need a name), then
+  runs them in the background. It's off while any input needs attention; **Show me** goes to the next one.
   The server also checks the files a run needs, and lists anything missing at its field.
 - With automatic forecast updates on (Settings tab), the run first downloads newer data for any out-of-date
   forecast model not already checked in the last 12 hours.
@@ -1110,8 +1116,9 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
     when the server starts and after each newly drawn plot. It's kept under 200 MB by removing the plots you
     viewed longest ago, and any plot not viewed for 30 days is removed too. A deleted run's plots go at once.
   - Nothing in the cache is ever needed: a removed plot is redrawn from the database the next time you view it.
-- **Sessions** are stored in the same database, revision by revision, with their input files. Export them (one
-  JSON file each) to back them up or move them.
+- **Sessions** are stored in the same database with their input files: the last 5 versions of each
+  (`sessions.MAX_REVISIONS`; the code calls a version a *revision*). Export them (one JSON file each) to back them up
+  or move them.
 - **Git** tracks code, functionality and settings only (including the tax data, the default inputs and the
   examples); everything
   produced or saved stays in the ignored workspace.
@@ -1139,7 +1146,7 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
   save.
 - **Refresh the forecast data:** leave automatic updates on (Settings tab) and restart the program, or click
   **Update now** on an out-of-date model (Inputs, Forecast models).
-- **Start from the example:** Start page → Open the example → edit → Save as... → Save as a new session.
+- **Start from the example:** Start page → Open the example → edit → Save as...
 - **Share a set of inputs as a new example:** open them, then Developer tab → Save as a new example; commit the new
   folder with git.
 - **Check that a result is numerically stable:** raise the precision settings (Settings tab) and confirm

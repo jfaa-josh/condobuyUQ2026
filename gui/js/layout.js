@@ -17,7 +17,7 @@ export const PAGES = [
   { id: "start", title: "Should you buy the condo, or rent and invest?", tab: false, render: renderStart,
     lede: "Describe the condo and your finances, run the comparison, and see the chance that buying leaves you better off." },
   { id: "sessions", title: "Sessions", wide: true, render: renderSessionsPage,
-    lede: "A session is a saved set of inputs. Every save is kept as a new revision, so nothing is overwritten." },
+    lede: "A session is a saved set of inputs." },
   { id: "inputs", title: "Inputs", wide: true,
     groups: [
       { title: "What to compare", sections: ["scenario"] },

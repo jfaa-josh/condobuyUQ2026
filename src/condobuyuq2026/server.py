@@ -19,8 +19,10 @@ at /docs.
   POST   /api/sessions              {name, inputs, session_id?, note?, files?, files_from_*?}
                                                   saves a NEW session, or a new REVISION of session_id; input files
                                                   not given (base64) come from files_from_session/_revision (else
-                                                  session_id's latest) or files_from_example, then the workspace
+                                                  session_id's latest) or files_from_example, then the workspace.
+                                                  The session's last 5 revisions are kept (sessions.MAX_REVISIONS)
   GET    /api/sessions/{id}?revision=             one revision: inputs + input file names + the session's revisions
+  PATCH  /api/sessions/{id}         {name, note?}  renames a session (every revision)
   DELETE /api/sessions/{id}?revision=             one revision, or the whole session
   POST   /api/sessions/delete    {session_ids}   deletes whole sessions (every revision), then compacts the database
   GET    /api/sessions/{id}/export?revision=      a self-contained JSON document (backup / hand-off)
@@ -110,6 +112,7 @@ from condobuyuq2026.sessions import (
     list_sessions,
     load_session,
     save_session,
+    update_session_details,
     validate,
 )
 from condobuyuq2026.settings import load_settings, save_settings
@@ -194,11 +197,13 @@ def _input_files(store: Store, inputs: dict[str, Any], given: dict[str, str] | N
                  session_id: str | None = None) -> dict[str, bytes]:
     """The input files a save needs: those given (base64), then the revision or example the inputs came from
     (files_from_session/_revision, else session_id's latest; or files_from_example), then the workspace's
-    inputs/files folder for any still missing."""
+    inputs/files folder for any still missing. A revision no longer kept (another tab saved since) = the latest."""
     files = {name: base64.b64decode(content) for name, content in (given or {}).items()}
     source = files_from_session or session_id
     if source is not None:
         revision = files_from_revision if files_from_session else None
+        if revision not in {r["revision"] for r in list_revisions(store, source)}:
+            revision = None
         files = {**load_session(store, source, revision)["files"], **files}
     if files_from_example:
         files = {**load_example(files_from_example)["files"], **files}
@@ -307,6 +312,11 @@ class SaveSessionBody(BaseModel):
     files_from_session: str | None = None  # take the input files not in `files` from this saved revision
     files_from_revision: int | None = None  # (default: session_id's latest revision)
     files_from_example: str | None = None  # ... or from this shipped example
+
+
+class SessionDetailsBody(BaseModel):
+    name: str
+    note: str | None = None
 
 
 class ExampleBody(BaseModel):
@@ -449,6 +459,15 @@ def sessions_get(session_id: str, revision: int | None = None) -> Response:
         session = load_session(store, session_id, revision)
         return _json({**{k: v for k, v in session.items() if k != "files"}, "files": sorted(session["files"]),
                       "revisions": list_revisions(store, session_id)})
+
+
+@app.patch("/api/sessions/{session_id}")
+def sessions_rename(session_id: str, body: SessionDetailsBody) -> Response:
+    if not body.name.strip():
+        raise HTTPException(422, "give the session a name")
+    with _store() as store:
+        update_session_details(store, session_id, body.name.strip(), body.note)
+    return _json({"session_id": session_id})
 
 
 @app.delete("/api/sessions/{session_id}")

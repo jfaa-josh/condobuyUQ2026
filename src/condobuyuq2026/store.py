@@ -8,7 +8,7 @@ Tables (see SCHEMA):
   models         every fitted model a run used or built, by name (a per-run snapshot: models are small)
   cases          the run's buy scenarios and rent cases (kind buy | rent, key = their readable label, fields)
   stage_results  each stage's result for a case (or the run itself: case kind "run"), exact and compressed
-  sessions       the inputs store (sessions.py): every saved revision of every session (inputs in the GUI's shape)
+  sessions       the inputs store (sessions.py): the kept revisions of every session (inputs in the GUI's shape)
   session_files  the input files each session revision names
   plots          plot data: one row per plot a run COULD draw -- plot type (see plotting.registry), owner (what it
                  belongs to: "model:<name>", "buy:<label>", "rent:<label>", "run"), title, the draw function's

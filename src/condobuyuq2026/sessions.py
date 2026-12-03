@@ -8,7 +8,9 @@ forecast model is its model name, and compound blocks carry no `kind` tag. `to_d
 input_deck's validators read (and runs record as their inputs snapshot); `from_deck` is the inverse. Both are exact:
 from_deck(to_deck(x)) == x for a GUI-shaped session and to_deck(from_deck(d)) == d for a deck.
 
-VERSIONS. Every save is a new REVISION of the session (nothing is overwritten; load the latest or any revision).
+VERSIONS. Every save is a new REVISION of the session ("version" in the GUI). The last MAX_REVISIONS are kept: a save
+deletes the oldest beyond that (user, 2026-12-02). Runs keep their own inputs snapshot, so they never need an old one.
+The name and note belong to the whole session (update_session_details).
 Each revision records FORMAT_VERSION; MIGRATIONS upgrades older stored inputs when the format changes.
 
 FILES. Input files the inputs name (carrying_costs.property_tax.market_value.validation_data_source,
@@ -33,6 +35,7 @@ from condobuyuq2026.store import Store
 from condobuyuq2026.workspace import LEGACY_FIT_NAMES
 
 FORMAT_VERSION = 3
+MAX_REVISIONS = 5  # versions kept per session; a save deletes the oldest beyond this
 # Upgraders for stored inputs: {old format version: function(inputs) -> inputs at old version + 1}.
 
 
@@ -232,7 +235,8 @@ def _now() -> str:
 
 def save_session(store: Store, name: str, inputs: dict[str, Any], files: dict[str, bytes],
                  session_id: str | None = None, note: str | None = None) -> dict[str, Any]:
-    """Saves a NEW REVISION (a new session when session_id is None; its id is a short slug of the name + a counter).
+    """Saves a NEW REVISION (a new session when session_id is None; its id is a short slug of the name + a counter) and
+    deletes the session's oldest revisions beyond MAX_REVISIONS.
     `files` = the input files the inputs name ({filename: bytes}); missing ones are an error. Returns
     {"session_id", "revision"}."""
     missing = [f for f in input_file_names(inputs) if f not in files]
@@ -258,7 +262,19 @@ def save_session(store: Store, name: str, inputs: dict[str, Any], files: dict[st
         for filename in input_file_names(inputs):
             conn.execute("INSERT INTO session_files (session_id, revision, filename, content) VALUES (?, ?, ?, ?)",
                          (session_id, revision, filename, files[filename]))
+        kept = [r[0] for r in conn.execute("SELECT revision FROM sessions WHERE session_id = ? ORDER BY revision DESC LIMIT ?",
+                                           (session_id, MAX_REVISIONS))]
+        for table in ("session_files", "sessions"):
+            conn.execute(f"DELETE FROM {table} WHERE session_id = ? AND revision < ?", (session_id, min(kept)))
     return {"session_id": session_id, "revision": revision}
+
+
+def update_session_details(store: Store, session_id: str, name: str, note: str | None) -> None:
+    """Renames a session (and sets its note), on every revision; the inputs don't change."""
+    with store.conn as conn:
+        changed = conn.execute("UPDATE sessions SET name = ?, note = ? WHERE session_id = ?", (name, note, session_id)).rowcount
+    if not changed:
+        raise KeyError(f"no session {session_id!r}")
 
 
 def load_session(store: Store, session_id: str, revision: int | None = None) -> dict[str, Any]:
@@ -295,12 +311,14 @@ def delete_session(store: Store, session_id: str, revision: int | None = None) -
 
 
 def list_sessions(store: Store) -> list[dict[str, Any]]:
-    """Every session's latest revision: {"session_id", "name", "revision", "saved", "revisions"}."""
+    """Every session's latest revision: {"session_id", "name", "revision", "saved", "revisions" (how many are kept),
+    "note"}."""
     rows = store.conn.execute(
-        "SELECT s.session_id, s.name, s.revision, s.saved, c.n FROM sessions s JOIN "
+        "SELECT s.session_id, s.name, s.revision, s.saved, c.n, s.note FROM sessions s JOIN "
         "(SELECT session_id, MAX(revision) AS r, COUNT(*) AS n FROM sessions GROUP BY session_id) c "
         "ON s.session_id = c.session_id AND s.revision = c.r ORDER BY s.saved DESC").fetchall()
-    return [{"session_id": r[0], "name": r[1], "revision": r[2], "saved": r[3], "revisions": r[4]} for r in rows]
+    return [{"session_id": r[0], "name": r[1], "revision": r[2], "saved": r[3], "revisions": r[4], "note": r[5]}
+            for r in rows]
 
 
 def list_revisions(store: Store, session_id: str) -> list[dict[str, Any]]:

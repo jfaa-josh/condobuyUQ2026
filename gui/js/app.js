@@ -8,6 +8,7 @@
 import { api } from "./core/api.js";
 import { $, el, say } from "./core/dom.js";
 import { replaceDeck, setChangeHandler, setInvalidHandler } from "./core/state.js";
+import { toast } from "./core/toast.js";
 import { setTaxData } from "./inputs/tax.js";
 import { setForecastFits } from "./sections/s02_forecast_models.js";
 import { loadSettings } from "./pages/settings.js";
@@ -17,7 +18,7 @@ import { loadJobs } from "./pages/developer.js";
 import { applyTech, buildSections, refresh, renderSectionsPage, showSection } from "./pages/inputs.js";
 import { loadResultsLists } from "./pages/results.js";
 import { resumeJob } from "./pages/run.js";
-import { loadExampleList, loadSessionList, openExample, openSession, renderAppBar, sb, srv } from "./pages/sessions.js";
+import { loadExampleList, loadSessionList, openExample, openSession, renderAppBar, srv } from "./pages/sessions.js";
 
 export function buildShell() {
   const tabs = $("#tabs"), pages = $("#pages");
@@ -83,19 +84,19 @@ export async function boot() {
       q.delete("session"); q.delete("example"); q.delete("boot");
       notice("The program has been restarted since this session was opened, so it started with the default inputs. Your saved sessions are on the Sessions page.");
     }
-    loadExampleList().catch((e) => say(sb.msg, e.message, true));
+    loadExampleList().catch((e) => toast(e.message, true));
     if (q.get("session")) {
       try { await openSession(q.get("session"), +q.get("revision") || null, true); opened = true; }
-      catch (e) { say(sb.msg, "Couldn't open the session in the address (" + e.message + "); showing the default inputs.", true); }
+      catch (e) { toast("Couldn't open the last session (" + e.message + "), so this is a blank start.", true); }
     } else if (q.get("example")) {
       try { await openExample(q.get("example"), true); opened = true; }
-      catch (e) { say(sb.msg, "Couldn't open the example in the address (" + e.message + "); showing the default inputs.", true); }
+      catch (e) { toast("Couldn't open the last example (" + e.message + "), so this is a blank start.", true); }
     }
     if (!opened) {
       replaceDeck((await api("GET", "/defaults")).inputs);
       buildSections();
       validateNow();
-      loadSessionList().catch((e) => say(sb.msg, e.message, true));
+      loadSessionList().catch((e) => toast(e.message, true));
     }
   } catch (e) {
     const box = el("div", "panel");

@@ -15,8 +15,8 @@ import { srv } from "./sessions.js";
 // `want` = the plot pickers' choices so far ({facet: value}), kept when the type or the run changes.
 export const viz = { runs: [], types: [], questions: [], stages: [], runId: null, run: null, summary: null, plots: [], question: null, plotType: null, plotId: null, want: {} };
 export const RUN_KINDS = { scenario_run: "run", model_build: "forecast build", stage_run: "stage re-run" };
-// A session's name (its id once it's deleted) and the revision that ran.
-const sessionLabel = (r) => ((srv.sessions.find((s) => s.session_id === r.session_id) || {}).name || r.session_id) + ", revision " + r.session_revision;
+// A session's name (its id once it's deleted) and the version (stored as `revision`) that ran.
+const sessionLabel = (r) => ((srv.sessions.find((s) => s.session_id === r.session_id) || {}).name || r.session_id) + ", version " + r.session_revision;
 export const runLabel = (r) => fmtTime(r.started) + " · " + (r.session_id ? sessionLabel(r) : r.label || "inputs file")
   + (r.kind === "scenario_run" ? "" : " · " + (RUN_KINDS[r.kind] || r.kind)) + (r.status !== "completed" ? " · " + r.status : "") + " (" + r.run_id.split("-").pop() + ")";
 

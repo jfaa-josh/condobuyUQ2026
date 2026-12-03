@@ -39,4 +39,13 @@ export const scenarioName = (s, only) => Object.entries(SCENARIO_DIMS)
   .filter(([k]) => s[k] != null && (!only || only.includes(k)) && !(k === "family_loan_repaid_at_sale" && !only && s[k]))
   .map(([k, [, fmt]]) => fmt(s[k])).join(" · ");
 
+// "today, 2:14 PM", "yesterday, 9:02 AM", "Nov 30, 2026, 4:25 PM".
+export function fmtWhen(iso) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(+d)) return "";
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()), ago = Math.round((day(new Date()) - day(d)) / 864e5);
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return (ago === 0 ? "today" : ago === 1 ? "yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })) + ", " + time;
+}
+
 export const fmtTime = (iso) => iso ? String(iso).replace("T", " ").slice(0, 16) : "";
