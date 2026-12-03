@@ -150,11 +150,11 @@ def preflight(ctx: RunContext) -> list[dict[str, str]]:
         fit = workspace.model_dir(model_name) / "fit.json"
         if not fit.exists() or fit.stat().st_size == 0:
             problems.append({"path": where, "message": f"{where}: no fitted model {model_name!r} in the workspace "
-                             f"({workspace.relative(fit)}); build it with Update now in section 2 (run/manual/{script})"})
+                             f"({workspace.relative(fit)}); build it with Download and fit under Forecast models (run/manual/{script})"})
         raw = workspace.raw_csv_path(model_name)
         if not raw.exists():
             problems.append({"path": where, "message": f"{where}: no raw data for {model_name!r} in the workspace "
-                             f"({workspace.relative(raw)}); fetch it with Update now in section 2 (run/manual/{script})"})
+                             f"({workspace.relative(raw)}); fetch it with Update now under Forecast models (run/manual/{script})"})
     file_checks: list[tuple[str, Any]] = [
         ("carrying_costs.utilities.seasonal_data_source",
          lambda: load_temperature_seasonal_data(get_utilities_prior_config(deck)["seasonal_data_source"], ctx)),

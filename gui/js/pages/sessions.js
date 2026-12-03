@@ -1,16 +1,19 @@
-// Sessions (the inputs store, sessions.py) and the shipped examples (presets.py): the Sessions page (save, open any
-// revision or an example, delete a revision, pick sessions to delete, input files, export, import) and the app bar shown on every page (what's open ·
-// unsaved flag · check status · Save). An example opens READ-ONLY: saving makes a new session; only the Developer
-// page writes example files.
+// Sessions (the inputs store, sessions.py) and the shipped examples (presets.py): the Sessions page (save the open
+// inputs; one list of saved sessions, each opened from its row; the examples; and, folded away, deleting and backups)
+// and the app bar shown on every page (what's open · unsaved flag · problems · Save · Run). An example opens READ-ONLY:
+// saving makes a new session; only the Developer page writes example files.
 
 import { api, enc } from "../core/api.js";
-import { button, el, row, say } from "../core/dom.js";
+import { button, el, fileInput, labelled, row, say } from "../core/dom.js";
 import { fmtTime } from "../core/format.js";
 import { confirmDialog, pickTable } from "../core/pick.js";
 import { deck, replaceDeck } from "../core/state.js";
-import { validateNow } from "./check.js";
+import { blocksSave, check, countProblems, goTo, goToNextProblem, problemWords, validateNow } from "./check.js";
 import { paintPresets } from "./developer.js";
 import { buildSections } from "./inputs.js";
+import { paintRunNames } from "./results.js";
+import { openJob, startRun } from "./run.js";
+import { paintStart } from "./start.js";
 
 export const srv = {
   boot: null,        // this server process's boot id (GET /api/health), written into the address by setUrl
@@ -20,93 +23,119 @@ export const srv = {
   dirty: false,      // the inputs changed since that revision (or were never saved)
   pendingFiles: {},  // {filename: base64} attached here, saved with the next save
   checked: false,    // a server check has come back since the inputs were loaded
-  errors: [],        // the last server check: [{path, message}]
+  errors: [],        // the last server check: [{path, message, preflight?}] (preflight: found when a run was started)
   sessions: []
 };
 export const sb = {};  // Sessions-page elements
 export const ab = {};  // app-bar elements
 
+// Runs an action; a failure is reported on the Sessions page.
 export async function act(fn) {
   say(sb.msg, "");
-  try { await fn(); } catch (e) { say(sb.msg, e.message, true); location.hash = "#/sessions"; }
+  try { await fn(); } catch (e) {
+    say(sb.msg, e.message, true);
+    if (!(e instanceof RejectedValue)) location.hash = "#/sessions";  // a rejected value is already on screen
+  }
 }
 
-export function fileInput(accept, onFile) {
-  const i = el("input"); i.type = "file"; i.accept = accept; i.hidden = true;
-  i.addEventListener("change", () => { const f = i.files[0]; i.value = ""; if (f) act(() => onFile(f)); });
-  document.body.append(i); return i;
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+
+// Asks before losing unsaved changes; true = go ahead.
+async function okToLose(what) {
+  if (!srv.dirty) return true;
+  return confirmDialog({ title: what + "?", message: "Your unsaved changes to the current inputs will be lost.", confirm: "Lose the changes", cancel: "Keep editing" });
 }
 
 // --- App bar ----------------------------------------------------------------------------------------------------
 export function renderAppBar(host) {
   ab.label = el("span", "name");
   ab.dirty = el("span", "pill warn", "unsaved changes");
-  ab.check = el("a", "pill neutral", "checking…"); ab.check.href = "#/inputs";
-  ab.save = button("Save", () => act(quickSave));
-  host.append(ab.label, ab.dirty, ab.check, ab.save);
+  ab.check = el("button", "pill neutral", "checking…"); ab.check.type = "button";
+  ab.check.addEventListener("click", goToNextProblem);
+  ab.job = el("a", "pill neutral"); ab.job.href = "#/run"; ab.job.hidden = true; ab.job.setAttribute("role", "status");
+  ab.job.addEventListener("click", openJob);
+  ab.save = button("Save", () => act(quickSave), "ghost");
+  ab.run = button("Run", startRun); ab.run.disabled = true;
+  host.append(ab.label, ab.dirty, ab.check, ab.job, ab.save, ab.run);
   paintAppBar();
 }
 
 export function paintAppBar() {
   if (!ab.label) return;
-  const s = srv.session, x = srv.example, n = srv.errors.length;
-  ab.label.textContent = s ? s.name + " · revision " + s.revision : x ? x.name + " · read-only" : "Unsaved inputs (not a session yet)";
+  const s = srv.session, x = srv.example, n = countProblems(), any = n.fix + n.fill > 0;
+  ab.label.textContent = s ? s.name + " · revision " + s.revision : x ? x.name + " · read-only" : "New inputs, not saved yet";
   ab.label.title = s ? s.session_id + ", saved " + fmtTime(s.saved)
-    : x ? "A shipped example: saving makes a new session (the example itself never changes)" : "Starts from the default inputs (generic placeholders)";
+    : x ? "A shipped example: saving makes your own copy (the example itself never changes)" : "Not saved as a session yet";
   ab.dirty.hidden = !srv.dirty;
-  ab.check.className = "pill " + (!srv.checked ? "neutral" : n ? "bad" : "ok");
-  ab.check.textContent = !srv.checked ? "checking…" : n ? "✗ " + n + (n === 1 ? " input fails" : " inputs fail") + " the checks" : "✓ inputs pass the checks";
-  ab.save.textContent = s ? "Save revision" : "Save…";
-  ab.save.title = s ? "Save the inputs as a new revision of " + s.session_id : "Name the inputs and save them as a session";
+  ab.check.className = "pill " + (n.fix ? "bad" : !srv.checked ? "neutral" : any ? "warn" : "ok");
+  ab.check.textContent = n.fix || (srv.checked && any) ? problemWords(n) : !srv.checked ? "checking…" : "✓ ready to run";
+  ab.check.disabled = !any;
+  ab.check.title = any ? "Go to the next one" : "";
+  ab.save.textContent = s ? "Save" : "Save as…";
+  ab.save.title = s ? "Save the inputs as a new revision of " + s.name : "Name the inputs and save them as a session";
 }
 
 // Save from the app bar: a new revision of the open session, or (no session yet) to the Sessions page to name it.
 export async function quickSave() {
   if (srv.session) { await save(false); return; }
+  refuseRejected();
   location.hash = "#/sessions";
   sb.name.focus();
-  say(sb.msg, srv.example ? "An example is read-only: name your copy, then “Save as new session”." : "Name the inputs, then “Save as new session”.");
+  say(sb.msg, srv.example ? "Name your copy, then “Save as a new session”." : "Name the inputs, then “Save as a new session”.");
 }
 
+// A value the page rejected isn't in the inputs, so a save would quietly store the old one: refuse, and show it.
+function refuseRejected() {
+  if (!blocksSave()) return;
+  const p = check.problems.find((x) => x.input);
+  goTo(p.field || p.section, p.input);
+  throw new RejectedValue("Not saved: fix " + p.text);
+}
+class RejectedValue extends Error {}
+
 // --- Sessions page ----------------------------------------------------------------------------------------------
+function panel(title, ...kids) {
+  const p = el("div", "panel sess");
+  p.append(el("h2", "panel-title", title), ...kids);
+  return p;
+}
+
 export function renderSessionsPage(host) {
-  const panel = el("div", "panel sess"); sb.panel = panel;
   sb.state = el("p", "status-line");
-  sb.name = el("input"); sb.name.type = "text"; sb.name.placeholder = "session name"; sb.name.setAttribute("aria-label", "Session name");
-  sb.note = el("input"); sb.note.type = "text"; sb.note.placeholder = "note for this revision (optional)"; sb.note.setAttribute("aria-label", "Revision note");
-  sb.save = button("Save revision", () => act(() => save(false)));
-  sb.saveNew = button("Save as new session", () => act(() => save(true)), "ghost");
-  sb.list = el("select"); sb.list.setAttribute("aria-label", "Saved sessions");
-  sb.rev = el("select"); sb.rev.setAttribute("aria-label", "Revision");
-  sb.list.addEventListener("change", () => act(pickSession));
-  sb.rev.addEventListener("change", paintSession);
-  sb.open = button("Open", () => act(() => openSession(sb.list.value, +sb.rev.value || null)), "ghost");
-  sb.delRev = button("Delete revision", () => act(deleteRevision), "danger");
-  sb.exList = el("select"); sb.exList.setAttribute("aria-label", "Examples");
-  sb.exList.addEventListener("change", paintSession);
-  sb.exOpen = button("Open example", () => act(() => openExample(sb.exList.value)), "ghost");
-  sb.exDesc = el("p", "hint");
-  sb.files = el("p", "hint");
-  const attachIn = fileInput(".csv,.txt,text/csv", attachFile);
-  const importIn = fileInput(".json,application/json", importFile);
-  sb.attach = button("Attach input file…", () => attachIn.click(), "ghost");
-  sb.export = button("Export…", () => act(exportSession), "ghost");
-  sb.import = button("Import…", () => importIn.click(), "ghost");
   sb.msg = el("p", "status-line"); sb.msg.setAttribute("role", "status");
+  sb.name = el("input"); sb.name.type = "text"; sb.name.id = "sess-name"; sb.name.placeholder = "e.g. Keystone one-bedroom";
+  sb.note = el("input"); sb.note.type = "text"; sb.note.id = "sess-note"; sb.note.placeholder = "optional";
+  sb.save = button("Save", () => act(() => save(false)));
+  sb.saveNew = button("Save as a new session", () => act(() => save(true)), "ghost");
+  const names = el("div", "fields"); names.append(labelled("Session name", sb.name), labelled("Note for this revision", sb.note));
+  sb.files = el("p", "hint");
+
+  sb.list = el("div", "stack-sm");
+  sb.exList = el("div", "stack-sm");
+  const blank = button("Start blank", () => act(async () => { if (await openBlank() !== false) location.hash = "#/inputs/scenario"; }), "ghost");
+
+  // Managing: deleting and backups, folded away.
+  const manage = el("details", "panel fold");
+  sb.export = button("Export the open session…", () => act(exportSession), "ghost");
+  const importIn = fileInput(".json,application/json", (f) => act(() => importFile(f)));
+  sb.import = button("Import a session file…", () => importIn.click(), "ghost");
   sb.manage = el("div", "stack-sm");
   sb.delPicked = button("Delete selected", () => act(deletePickedSessions), "danger");
-  panel.append(sb.state, sb.msg,
-    el("div", "group-title", "Save"), row(sb.name, sb.note), row(sb.save, sb.saveNew),
-    el("div", "group-title", "Open a saved session"), row(sb.list, sb.rev), row(sb.open, sb.delRev),
-    el("div", "group-title", "Open an example"), row(sb.exList, sb.exOpen), sb.exDesc,
-    el("p", "hint", "Examples are complete, realistic inputs that ship with the program. One opens read-only: change anything you like, then “Save as new session” keeps your copy (with the example's input files); the example itself never changes."),
-    el("div", "group-title", "Input files & backup"), sb.files,
-    el("p", "hint", "The file-name fields (past reassessments and monthly temperatures, both in section 6) name a file; a session stores those files with each revision. To use a new file, attach it here and type its name in the field. Export saves the open revision (inputs + files) as one JSON file; Import opens such a file as a new session."),
-    row(sb.attach, sb.export, sb.import),
-    el("div", "group-title", "Delete sessions"),
-    el("p", "hint", "Tick the sessions to delete (or click a row; Ctrl+click adds or removes one, Shift+click picks a range), then “Delete selected”. A session goes with every revision and its input files; runs made from it keep their own copy of the inputs."),
-    sb.manage, row(sb.delPicked));
-  host.append(panel);
+  sb.revOf = el("select"); sb.revOf.id = "sess-rev-of"; sb.revOf.addEventListener("change", () => act(pickRevisions));
+  sb.rev = el("select"); sb.rev.id = "sess-rev";
+  sb.delRev = button("Delete this revision", () => act(deleteRevision), "danger");
+  const revs = el("div", "fields"); revs.append(labelled("Session", sb.revOf), labelled("Revision", sb.rev));
+  manage.append(el("summary", null, "Manage: back up, import and delete"),
+    el("h3", "group-title", "Back up"),
+    el("p", "hint", "Export saves the open revision and its files as one file. Import opens such a file as a new session."), row(sb.export, sb.import, importIn),
+    el("h3", "group-title", "Delete sessions"),
+    el("p", "hint", "Tick sessions, or click rows (Ctrl+click adds one, Shift+click picks a range). Every revision and file of a session goes with it; runs made from it keep their own copy of the inputs."),
+    sb.manage, row(sb.delPicked),
+    el("h3", "group-title", "Delete one revision"), revs, row(sb.delRev));
+
+  host.append(panel("Open now", sb.state, sb.msg, names, row(sb.save, sb.saveNew), sb.files),
+    panel("Saved sessions", sb.list),
+    panel("Examples and blank inputs", sb.exList, row(blank)), manage);
 }
 
 export function paintSession() {
@@ -114,23 +143,26 @@ export function paintSession() {
   if (!sb.state) return;
   const s = srv.session, x = srv.example;
   sb.state.textContent = "";
-  if (x && !s) sb.state.append("Open: ", el("b", null, x.name), " (read-only: “Save as new session” keeps your copy).");
-  else if (!s) sb.state.append("These inputs aren't a saved session yet: they start as the default inputs (generic placeholders to fill in). Fill them in and save, or open a saved session or an example.");
-  else sb.state.append("Open: ", el("b", null, s.name), " · ", el("code", null, s.session_id), " · revision " + s.revision + " · saved " + fmtTime(s.saved) + (s.note ? " · “" + s.note + "”" : ""));
+  if (x && !s) sb.state.append(el("b", null, x.name), ". An example is read-only: save it as a new session to keep your copy.");
+  else if (!s) sb.state.append("These inputs aren't saved yet. Give them a name and save them as a new session.");
+  else sb.state.append(el("b", null, s.name), " · revision " + s.revision + " · saved " + fmtTime(s.saved) + (s.note ? " · “" + s.note + "”" : ""));
   if (srv.dirty) sb.state.append(" ", el("span", "pill warn", "unsaved changes"));
-  sb.save.disabled = !s;
-  sb.save.title = s ? "Saves the current inputs as revision " + (Math.max(...s.revisions.map((r) => r.revision)) + 1) + " of " + s.session_id : "Nothing to add a revision to yet: save as a new session";
+  sb.save.hidden = !s;
+  sb.save.title = s ? "Saves the current inputs as revision " + (Math.max(...s.revisions.map((r) => r.revision)) + 1) + " of " + s.name : "";
+  sb.saveNew.classList.toggle("ghost", !!s);
   sb.export.disabled = !s;
-  const picked = !!sb.list.value;
-  sb.open.disabled = !picked;
-  sb.delRev.disabled = !picked || !sb.rev.value;
-  const pend = Object.keys(srv.pendingFiles);
-  sb.files.textContent = (s ? "Input files in this revision: " + (s.files.length ? s.files.join(", ") : "none")
-    : x ? "Input files of this example: " + (x.files.length ? x.files.join(", ") : "none") + " (copied into a new session when you save)"
-    : "Input files: attach them here (or put them in workspace/inputs/files)") + (pend.length ? " · attached, saved with the next save: " + pend.join(", ") : "");
-  sb.exOpen.disabled = !sb.exList.value;
-  const picked_ex = srv.examples.find((e) => e.example_id === sb.exList.value);
-  sb.exDesc.textContent = picked_ex ? picked_ex.description : "";
+  const pend = Object.keys(srv.pendingFiles), have = s ? s.files : x ? x.files : [];
+  sb.files.textContent = (have.length ? "Files: " + have.join(", ") + ". " : "") + (pend.length ? "Attached, kept with the next save: " + pend.join(", ") + "." : "");
+  sb.files.hidden = !sb.files.textContent;
+}
+
+// Where the file an input names stands (shown under the file fields).
+export function inputFileStatus(name) {
+  if (!name) return "";
+  if (name in srv.pendingFiles) return "Attached. It's kept with the next save.";
+  const have = srv.session ? srv.session.files : srv.example ? srv.example.files : [];
+  if (have.includes(name)) return srv.session ? "Saved with this session." : "Comes with this example.";
+  return "Not attached yet. Attach it here, or put it in workspace/inputs/files.";
 }
 
 // The open session or example in the address, with the server's boot id: a reload reopens it only while this server
@@ -144,16 +176,63 @@ export function setUrl() {
 
 export async function loadSessionList() {
   srv.sessions = (await api("GET", "/sessions")).sessions;
-  const keep = sb.list.value || (srv.session && srv.session.session_id);
-  sb.list.textContent = "";
-  if (!srv.sessions.length) sb.list.append(new Option("no saved sessions", ""));
-  srv.sessions.forEach((x) => sb.list.append(new Option(x.name + " · " + x.session_id + " · " + x.revisions + (x.revisions === 1 ? " revision" : " revisions"), x.session_id)));
-  if (keep && srv.sessions.some((x) => x.session_id === keep)) sb.list.value = keep;
+  paintSessionList();
   paintSessionTable();
-  await pickSession();
+  paintStart();
+  paintRunNames();
+  const keep = sb.revOf.value || (srv.session && srv.session.session_id);
+  sb.revOf.textContent = "";
+  if (!srv.sessions.length) sb.revOf.append(new Option("no saved sessions", ""));
+  srv.sessions.forEach((x) => sb.revOf.append(new Option(x.name + " (" + plural(x.revisions, "revision") + ")", x.session_id)));
+  if (keep && srv.sessions.some((x) => x.session_id === keep)) sb.revOf.value = keep;
+  await pickRevisions();
+  paintSession();
 }
 
-// The pick table of every saved session (Delete sessions).
+// Every saved session, with Open on its row; "All revisions" lists them, each with its own Open.
+function paintSessionList() {
+  sb.list.textContent = "";
+  if (!srv.sessions.length) { sb.list.append(el("p", "hint", "None yet.")); return; }
+  const open = srv.session && srv.session.session_id;
+  srv.sessions.forEach((s) => {
+    const item = el("div", "list-row"), text = el("div", "list-text"), name = el("b", null, s.name);
+    text.append(name, el("span", "hint", plural(s.revisions, "revision") + " · saved " + fmtTime(s.saved)), el("code", "f-key tech", s.session_id));
+    if (s.session_id === open) name.append(" ", el("span", "pill ok", "open"));
+    const bar = el("div", "list-actions"), older = el("div", "list-older"); older.hidden = true;
+    if (s.revisions > 1) {
+      const more = button("All revisions", async () => {
+        older.hidden = !older.hidden;
+        if (older.hidden || older.children.length) return;
+        act(async () => {
+          const full = await api("GET", "/sessions/" + enc(s.session_id));
+          full.revisions.forEach((r) => {
+            const line = el("div", "list-row sub"), t = el("div", "list-text");
+            t.append(el("span", null, "Revision " + r.revision + (r.note ? " · “" + r.note + "”" : "")), el("span", "hint", "saved " + fmtTime(r.saved)));
+            line.append(t, button("Open", () => act(() => openSession(s.session_id, r.revision)), "ghost"));
+            older.append(line);
+          });
+        });
+      }, "ghost");
+      bar.append(more);
+    }
+    bar.append(button("Open", () => act(() => openSession(s.session_id, null))));
+    item.append(text, bar);
+    sb.list.append(item, older);
+  });
+}
+
+function paintExamples() {
+  sb.exList.textContent = "";
+  if (!srv.examples.length) sb.exList.append(el("p", "hint", "No examples."));
+  srv.examples.forEach((x) => {
+    const item = el("div", "list-row"), text = el("div", "list-text"), bar = el("div", "list-actions");
+    text.append(el("b", null, x.name), el("span", "hint", x.description));
+    bar.append(button("Open", () => act(() => openExample(x.example_id))));
+    item.append(text, bar); sb.exList.append(item);
+  });
+}
+
+// The pick table of every saved session (Manage).
 export function paintSessionTable() {
   sb.manage.textContent = "";
   const paintButton = (ids) => { sb.delPicked.disabled = !ids.length; sb.delPicked.textContent = ids.length ? "Delete selected (" + ids.length + ")" : "Delete selected"; };
@@ -166,15 +245,15 @@ export function paintSessionTable() {
   sb.manage.append(sb.picker.node);
 }
 
-export async function pickSession() {
-  const id = sb.list.value;
+// The revisions of the session picked under "Delete one revision".
+export async function pickRevisions() {
+  const id = sb.revOf.value;
   sb.rev.textContent = "";
-  if (id) {
-    const s = await api("GET", "/sessions/" + enc(id));
-    s.revisions.forEach((r) => sb.rev.append(new Option("revision " + r.revision + " · " + fmtTime(r.saved) + (r.note ? " · " + r.note : ""), r.revision)));
-    if (srv.session && srv.session.session_id === id) sb.rev.value = String(srv.session.revision);
-  }
-  paintSession();
+  sb.delRev.disabled = !id;
+  if (!id) return;
+  const s = await api("GET", "/sessions/" + enc(id));
+  if (id !== sb.revOf.value) return;  // a newer choice won while this one loaded
+  s.revisions.forEach((r) => sb.rev.append(new Option("revision " + r.revision + " · " + fmtTime(r.saved) + (r.note ? " · " + r.note : ""), r.revision)));
 }
 
 // Swaps the inputs and rebuilds the input pages; inputs the page can't render are refused (the current ones kept).
@@ -189,22 +268,55 @@ export function applyInputs(inputs) {
   }
 }
 
+// What's open changed: forget the old checks and attached files, and look again.
+async function opened() {
+  srv.dirty = false; srv.pendingFiles = {}; srv.checked = false; srv.errors = [];
+  setUrl();
+  buildSections();  // now that srv says what's open (the file fields show where each file stands)
+  await loadSessionList();
+  validateNow();
+}
+
+// The open* functions return false when the user chose to keep their unsaved changes.
 export async function openSession(id, revision, force) {
-  if (!id) return;
-  if (srv.dirty && !force && !confirm("Open " + id + "? Unsaved changes to the current inputs will be lost.")) return;
+  if (!id) return false;
+  if (!force && !(await okToLose("Open this session"))) return false;
   const s = await api("GET", "/sessions/" + enc(id) + (revision ? "?revision=" + revision : ""));
   applyInputs(s.inputs);
   delete s.inputs;
-  srv.session = s; srv.example = null; srv.dirty = false; srv.pendingFiles = {}; srv.checked = false;
+  srv.session = s; srv.example = null;
   sb.name.value = s.name; sb.note.value = "";
-  sb.list.value = id;
-  setUrl();
-  await loadSessionList();
-  validateNow();
+  await opened();
   say(sb.msg, "Opened " + s.name + ", revision " + s.revision + ".");
+  return true;
+}
+
+// Opens a shipped example as read-only inputs (nothing is saved until "Save as a new session").
+export async function openExample(id, force) {
+  if (!id) return false;
+  if (!force && !(await okToLose("Open this example"))) return false;
+  const x = await api("GET", "/examples/" + enc(id));
+  applyInputs(x.inputs);
+  srv.session = null; srv.example = { example_id: x.example_id, name: x.name, files: x.files };
+  sb.name.value = x.name.replace(/^Example:\s*/i, "") + " (my copy)"; sb.note.value = "";
+  await opened();
+  say(sb.msg, "Opened " + x.name + ".");
+  return true;
+}
+
+// Back to the default inputs (blank placeholders).
+export async function openBlank(force) {
+  if (!force && !(await okToLose("Start with blank inputs"))) return false;
+  applyInputs((await api("GET", "/defaults")).inputs);
+  srv.session = null; srv.example = null;
+  sb.name.value = ""; sb.note.value = "";
+  await opened();
+  say(sb.msg, "Started with blank inputs.");
+  return true;
 }
 
 export async function save(asNew) {
+  refuseRejected();
   const s0 = srv.session;
   const name = sb.name.value.trim() || (s0 ? s0.name : "") || "Untitled session";
   const body = { name, inputs: deck, note: sb.note.value.trim() || null };
@@ -217,28 +329,29 @@ export async function save(asNew) {
   delete s.inputs;
   srv.session = s; srv.example = null; srv.dirty = false; srv.pendingFiles = {};
   sb.name.value = s.name; sb.note.value = "";
-  sb.list.value = "";
   setUrl();
   await loadSessionList();
-  say(sb.msg, "Saved " + s.name + " (" + s.session_id + "), revision " + s.revision + ".");
+  say(sb.msg, "Saved " + s.name + ", revision " + s.revision + ".");
 }
 
 export async function deleteRevision() {
-  const id = sb.list.value, rev = +sb.rev.value;
-  if (!id || !rev || !confirm("Delete revision " + rev + " of " + id + "? This can't be undone (runs made from it keep their own copy of the inputs).")) return;
+  const id = sb.revOf.value, rev = +sb.rev.value, s = srv.sessions.find((x) => x.session_id === id);
+  if (!id || !rev) return;
+  const ok = await confirmDialog({ title: "Delete revision " + rev + " of " + (s ? s.name : id) + "?",
+    message: "This can't be undone. Runs made from it keep their own copy of the inputs.", confirm: "Delete the revision" });
+  if (!ok) return;
   await api("DELETE", "/sessions/" + enc(id) + "?revision=" + rev);
   if (srv.session && srv.session.session_id === id && srv.session.revision === rev) { srv.session = null; srv.dirty = true; setUrl(); }
   else if (srv.session && srv.session.session_id === id) srv.session.revisions = srv.session.revisions.filter((r) => r.revision !== rev);
   await loadSessionList();
-  say(sb.msg, "Deleted revision " + rev + " of " + id + ".");
+  say(sb.msg, "Deleted revision " + rev + " of " + (s ? s.name : id) + ".");
 }
 
 export async function deletePickedSessions() {
   const ids = sb.picker ? sb.picker.picked() : [];
   if (!ids.length) return;
-  const n = ids.length, many = n === 1 ? "session" : n + " sessions";
-  const items = ids.map((id) => { const s = srv.sessions.find((x) => x.session_id === id);
-    return s ? s.name + " · " + id + " · " + s.revisions + (s.revisions === 1 ? " revision" : " revisions") : id; });
+  const many = ids.length === 1 ? "session" : ids.length + " sessions";
+  const items = ids.map((id) => { const s = srv.sessions.find((x) => x.session_id === id); return s ? s.name + " · " + id + " · " + plural(s.revisions, "revision") : id; });
   const openGoes = srv.session && ids.includes(srv.session.session_id);
   const ok = await confirmDialog({ title: "Delete " + many + "?",
     message: "Each goes with every revision and its input files. This can't be undone. Runs made from them keep their own copy of the inputs."
@@ -247,9 +360,8 @@ export async function deletePickedSessions() {
   if (!ok) return;
   const r = await api("POST", "/sessions/delete", { session_ids: ids });
   if (openGoes) { srv.session = null; srv.dirty = true; setUrl(); }
-  if (ids.includes(sb.list.value)) sb.list.value = "";
   await loadSessionList();
-  say(sb.msg, "Deleted " + (r.deleted === 1 ? "1 session" : r.deleted + " sessions") + " (" + r.deleted_revisions + (r.deleted_revisions === 1 ? " revision)." : " revisions)."));
+  say(sb.msg, "Deleted " + plural(r.deleted, "session") + " (" + plural(r.deleted_revisions, "revision") + ").");
 }
 
 export async function exportSession() {
@@ -261,43 +373,26 @@ export async function exportSession() {
   a.download = s.session_id + "-rev" + s.revision + ".json";
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  say(sb.msg, "Exported revision " + s.revision + " of " + s.session_id + (srv.dirty ? " (the saved revision: your unsaved changes aren't in it)." : "."));
+  say(sb.msg, "Exported revision " + s.revision + " of " + s.name + (srv.dirty ? " (the saved revision: your unsaved changes aren't in it)." : "."));
 }
 
 export async function importFile(f) {
+  if (!(await okToLose("Import " + f.name))) return;
   let doc;
-  try { doc = JSON.parse(await f.text()); } catch (e) { throw new Error(f.name + " isn't a JSON file."); }
+  try { doc = JSON.parse(await f.text()); } catch (e) { throw new Error(f.name + " isn't a session file."); }
   const r = await api("POST", "/sessions/import", { document: doc });
-  await openSession(r.session_id, r.revision);
+  await openSession(r.session_id, r.revision, true);
 }
 
 export async function loadExampleList() {
   srv.examples = (await api("GET", "/examples")).examples;
-  const keep = sb.exList.value || (srv.example && srv.example.example_id);
-  sb.exList.textContent = "";
-  if (!srv.examples.length) sb.exList.append(new Option("no examples", ""));
-  srv.examples.forEach((x) => sb.exList.append(new Option(x.name, x.example_id)));
-  if (keep && srv.examples.some((x) => x.example_id === keep)) sb.exList.value = keep;
+  paintExamples();
+  paintStart();
   paintSession();
   paintPresets();
 }
 
-// Opens a shipped example as read-only inputs (nothing is saved until "Save as new session").
-export async function openExample(id, force) {
-  if (!id) return;
-  if (srv.dirty && !force && !confirm("Open this example? Unsaved changes to the current inputs will be lost.")) return;
-  const x = await api("GET", "/examples/" + enc(id));
-  applyInputs(x.inputs);
-  srv.session = null; srv.example = { example_id: x.example_id, name: x.name, files: x.files };
-  srv.dirty = false; srv.pendingFiles = {}; srv.checked = false;
-  sb.name.value = x.name.replace(/^Example:\s*/i, "") + " (my copy)"; sb.note.value = "";
-  sb.list.value = ""; sb.exList.value = id;
-  setUrl();
-  await pickSession();
-  validateNow();
-  say(sb.msg, "Opened " + x.name + " (read-only).");
-}
-
+// Keeps a file chosen at a file field; it's stored with the next save.
 export async function attachFile(f) {
   const b64 = await new Promise((ok, bad) => {
     const rd = new FileReader();
@@ -308,5 +403,4 @@ export async function attachFile(f) {
   srv.pendingFiles[f.name] = b64;
   srv.dirty = true;
   paintSession();
-  say(sb.msg, f.name + " attached: it's stored with the next save, if a file-name field names it.");
 }

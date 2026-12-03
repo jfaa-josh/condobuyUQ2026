@@ -9,31 +9,43 @@ import { acqFor } from "../inputs/approx.js";
 
 export function section04() {
   return {
-    n: 4, id: "acquisition", title: "Acquisition",
-    intro: "Purchase closing costs and the cash put in at closing. The loan amount is derived from these, not entered.",
+    n: 4, id: "acquisition", title: "Purchase and cash",
+    intro: "What it costs to buy, and the cash you put in. The loan amount is worked out from these.",
     groups: [
       { title: "Price", fields: [
-        { path: "scenario.purchase_price", label: "Purchase price", kind: "sweep", type: "stub", hint: "Stub only. Set it in section 1.", wide: true }
+        { path: "acquisition.purchase_price", label: "Purchase price", kind: "constant", type: "custom", render: pricesSet, hint: "Set under What to compare.", wide: true }
       ]},
-      { title: "Purchase closing costs · total = fixed_fees + percent_of_price × price", fields: [
-        { path: "acquisition.purchase_closing_costs.fixed_fees", label: "Fixed fees", kind: "constant", type: "money", step: 100, hint: "Title, escrow, recording, attorney. These don't scale with price." },
-        { path: "acquisition.purchase_closing_costs.percent_of_price", label: "Percent of price", kind: "constant", type: "percent", step: 0.05, max: 10, hint: "Origination points, transfer tax. These scale with price." }
+      { title: "Closing costs when you buy", fields: [
+        { path: "acquisition.purchase_closing_costs.fixed_fees", label: "Fixed fees", kind: "constant", type: "money", hint: "Title, escrow, recording, attorney." },
+        { path: "acquisition.purchase_closing_costs.percent_of_price", label: "Plus a percent of the price", kind: "constant", type: "percent", step: 0.05, max: 10, hint: "Loan points, transfer tax." }
       ]},
       { title: "Cash at closing", fields: [
-        { path: "acquisition.personal_cash_at_closing", label: "Personal cash at closing", kind: "constant", type: "money", step: 1000, hint: "Your own money. This is also the rent branch's invested capital." },
-        { path: "acquisition.family_loan", label: "Family loan", kind: "constant", type: "money", step: 1000, hint: "0% interest. Not invested in the rent branch, because it wouldn't exist there. Whether it's repaid from the sale is a section 1 sweep." },
-        { path: "acquisition.initial_furnishing", label: "Initial furnishing", kind: "constant", type: "money", step: 500, hint: "One-time STR setup cost. Kept separate from total cash outlay and not depreciated." }
+        { path: "acquisition.personal_cash_at_closing", label: "Your own cash", kind: "constant", type: "money", hint: "If you rent instead, this is what you invest." },
+        { path: "acquisition.family_loan", label: "Family loan", kind: "constant", type: "money", hint: "No interest. Not there to invest if you rent.", more: "Whether it's paid back from the sale is a choice under What to compare." },
+        { path: "acquisition.initial_furnishing", label: "Furnishing", kind: "constant", type: "money", hint: "One-time cost to set up the rental.", more: "Paid on top of the cash above, and not depreciated for taxes." }
       ]},
-      { title: "Tax basis", fields: [
-        { path: "acquisition.percent_improved", label: "% Improved", kind: "constant", type: "number", unit: "%", step: 1, max: 100, hint: "From the property/listing sheet: the building's share of the value. Only the building is depreciated (section 9). A condo sheet typically shows 100; if it gives land and improvement values instead, enter improvement ÷ (land + improvement) × 100." }
+      { title: "For taxes", fields: [
+        { path: "acquisition.percent_improved", label: "Building's share of the value", kind: "constant", type: "number", unit: "%", step: 1, max: 100, hint: "“% Improved” on the listing sheet; often 100 for a condo.",
+          more: "Only the building wears out for tax purposes (depreciation), not the land. If the sheet gives land and improvement values instead, enter improvement ÷ (land + improvement) × 100." }
       ]}
     ],
     preview: previewAcquisition
   };
 }
 
+// The prices being compared (set in section 1), shown only.
+function pricesSet(wrap) {
+  const box = el("div", "vals");
+  const paint = () => { box.textContent = ""; deck.scenario.purchase_price.forEach((v) => box.append(el("span", "pill neutral mono", usd.format(v)))); };
+  paint(); wrap._repaint = paint;
+  wrap.append(box);
+}
+
 export function previewAcquisition(box) {
   const a = deck.acquisition;
+  const stats = el("div", "stat-row");
+  deck.scenario.purchase_price.slice(0, 4).forEach((p) => { const d = el("div", "stat"); d.append(el("b", null, usd.format(acqFor(p).loan)), el("small", null, "loan at " + usd.format(p))); stats.append(d); });
+  box.append(stats);
   const rows = deck.scenario.purchase_price.map((p) => {
     const r = acqFor(p); const tr = el("tr");
     const loanCell = r.loan < 0 ? (() => { const s = el("span", "pill bad", usd.format(r.loan) + " · invalid"); return s; })() : usd.format(r.loan);
@@ -41,8 +53,8 @@ export function previewAcquisition(box) {
       td(pct(r.loan / p, 1), "num dim"), td(usd.format((p + r.closing) * a.percent_improved / 100), "num dim"));
     return tr;
   });
-  box.append(table([["Price", 1], ["Closing costs", 1], ["Cash outlay", 1], ["Loan amount", 1], ["LTV", 1], ["Building basis", 1]], rows));
+  box.append(table([["Price", 1], ["Closing costs", 1], ["Cash in", 1], ["Loan", 1], ["Loan ÷ price", 1], ["Building value for taxes", 1]], rows));
   const bad = deck.scenario.purchase_price.some((p) => acqFor(p).loan < 0);
-  if (bad) box.append(el("p", "hint", "A negative loan amount means the cash outlay exceeds price plus closing costs. compute_acquisition_costs raises ValueError on this."));
-  box.append(el("p", "hint", "Cash outlay = personal cash + family loan. Initial furnishing (" + usd.format(a.initial_furnishing) + ") is a separate line item, not part of it."));
+  if (bad) box.append(el("p", "f-err key", "Your cash is more than the price plus closing costs, so there would be no loan. Lower the cash: a run stops on this."));
+  box.append(el("p", "hint", "Cash in = your own cash + family loan. Furnishing (" + usd.format(a.initial_furnishing) + ") is on top."));
 }

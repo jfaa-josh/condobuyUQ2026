@@ -10,15 +10,16 @@ import { changed, deck } from "../core/state.js";
 export function section02() {
   return {
     n: 2, id: "forecast_models", title: "Forecast models",
-    intro: "The three founding processes. Each one is fitted from real data as an annualized growth rate on a monthly AR(1) path. These are ground truth: nothing else in the deck feeds back into them. New data comes out every month (Case-Shiller home prices about three months late): each box shows the months its fit was built from. With automatic updates on (Settings, the default), the program downloads newer data by itself when it starts; otherwise Update now does it (internet needed). Every run also checks each model against its own data (the forecast_fit_check and forecast_horizon_check plots); the coverage tolerance is on the Settings page.",
+    intro: "Three forecasts, each fitted to decades of real data, drive every uncertain number in a run. Normally you only check here that they're up to date.",
+    more: "Each forecast is a yearly growth rate that wanders around its long-run average (a monthly AR(1) path). New data comes out every month; home prices arrive about three months late. With automatic updates on (Settings; on by default) the program downloads newer data when it starts. Otherwise use Update now, which needs the internet. Every run also checks each forecast against its own history: see Model checks on the Results page.",
     custom: renderForecastModels
   };
 }
 
 export const FORECAST_MODELS = [
   { key: "general", label: "General inflation", src: "BLS CPI-U, all items, NSA" },
-  { key: "home_price", label: "Home price", src: "S&P/Case-Shiller Denver-Metro HPI, NSA (FRED)" },
-  { key: "market", label: "Market", src: "S&P 500 price return, ^GSPC (Yahoo Finance)" }
+  { key: "home_price", label: "Home prices", src: "S&P/Case-Shiller Denver-Metro HPI, NSA (FRED)" },
+  { key: "market", label: "Stock market", src: "S&P 500 price return, ^GSPC (Yahoo Finance)" }
 ];
 
 // The fits in the workspace and how current they are (GET /api/forecast-fits, loaded at boot by app.js): each process's
@@ -56,7 +57,7 @@ function waiting(key) {
 
 // How current fit `fit` is for process `key`: {cls (pill class), text, detail, stale}.
 export function fitStatus(key, fit) {
-  if (!fit) return { cls: "neutral", text: "no fit chosen", detail: "", stale: false };
+  if (!fit) return { cls: "neutral", text: "no forecast chosen", detail: "", stale: false };
   if (!FORECAST.fits.includes(fit)) return { cls: "bad", text: "not in the workspace", detail: "", stale: true };
   const d = FORECAST.data[fit], p = FORECAST.processes[key];
   if (!d) return { cls: "bad", text: "no data file", detail: "", stale: true };
@@ -113,10 +114,11 @@ export function renderForecastModels(panel) {
   const grid = el("div", "models");
   FORECAST_MODELS.forEach((m) => {
     const card = el("div", "model");
+    card.dataset.paths = JSON.stringify(["forecast_models." + m.key, "forecast_models." + m.key + ".model_name"]);
     const id = "fm-" + m.key;
     const top = el("div", "f-top");
     const lab = el("label", "lbl", m.label); lab.htmlFor = id;
-    top.append(lab, el("span", "kind fitted", "fitted"));
+    top.append(lab, el("span", "kind fitted", "from data"));
     const s = el("select"); s.id = id;
     s.addEventListener("change", () => { deck.forecast_models[m.key] = s.value; changed(); paintCard(); });
     const status = el("div", "fm-status");
@@ -129,14 +131,14 @@ export function renderForecastModels(panel) {
       }
     });
     const note = el("p", "status-line");
-    card.append(top, el("code", "f-key", "forecast_models." + m.key + ".model_name"), s, status, go, note, el("p", "hint", m.src));
+    card.append(top, el("code", "f-key tech", "forecast_models." + m.key + ".model_name"), s, status, go, note, el("p", "hint", m.src));
     grid.append(card);
 
     function paintCard() {
       const current = deck.forecast_models[m.key] || "";
       const fits = !current || FORECAST.fits.includes(current) ? FORECAST.fits : [current, ...FORECAST.fits];
       s.textContent = "";
-      if (!current) s.append(new Option("— choose a fit —", ""));
+      if (!current) s.append(new Option("— choose a forecast —", ""));
       fits.forEach((f) => s.append(new Option(f + (FORECAST.fits.includes(f) ? "" : " (not in the workspace)"), f)));
       s.value = current; s.title = current;
       const st = fitStatus(m.key, current);
@@ -163,5 +165,5 @@ export function renderForecastModels(panel) {
     paintCard();
   });
   panel.append(grid);
-  panel.append(el("p", "hint", "The picker lists the fits saved in the workspace (workspace/models/)."));
+  panel.append(el("p", "hint tech", "The picker lists the fits saved in workspace/models/."));
 }

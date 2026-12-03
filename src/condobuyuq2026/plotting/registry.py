@@ -30,11 +30,14 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class PlotType:
     """One drawable plot: `function` = "module:function" (lazy), what it shows, and what owns its data
-    (model | buy | rent | run)."""
+    (model | buy | rent | run). `title` and `question` are how the GUI's Results page lists it (plain words; the
+    question is one of QUESTIONS)."""
 
     function: str
     description: str
     owner_kind: str
+    title: str
+    question: str
 
     def draw_function(self) -> Callable[..., Any]:
         module, name = self.function.split(":")
@@ -45,66 +48,129 @@ _FP = "condobuyuq2026.plotting.forecast_plots"
 _RP = "condobuyuq2026.plotting.rental_plots"
 _RS = "condobuyuq2026.plotting.result_plots"
 
+# What the Results page's plots answer, in the order it lists them.
+QUESTIONS = ("Should I buy?", "Costs", "Rental income", "Taxes and the sale", "Model checks")
+_BUY, _COSTS, _INCOME, _TAXES, _CHECKS = QUESTIONS
+
+# In the order the Results page lists them within each question.
 PLOT_TYPES: dict[str, PlotType] = {
-    # --- models (built once per run; owner "model:<name>") ---
-    "forecast_term_structure": PlotType(f"{_FP}:plot_term_structure",
-                                        "Founding forecast model: history + projected index level", "model"),
-    "forecast_monthly_rate": PlotType(f"{_FP}:plot_monthly_rate",
-                                      "Founding forecast model: projected annualized growth rate", "model"),
-    "forecast_fit_check": PlotType(f"{_FP}:plot_fit_check",
-                                   "Founding forecast model: every training point over the fitted distribution", "model"),
-    "forecast_horizon_check": PlotType(f"{_FP}:plot_horizon_check",
-                                       "Founding forecast model: projection vs what actually happened, per horizon",
-                                       "model"),
-    "derived_latent_model": PlotType(f"{_FP}:plot_derived_latent_model",
-                                     "Derived latent: its founding components and the combined growth model", "model"),
-    "prior_periods_stairstep": PlotType(f"{_FP}:plot_periods_stairstep",
-                                        "Carrying-cost prior as a stair-step (HOA dues, market value)", "model"),
-    "prior_periods_projection": PlotType(f"{_FP}:plot_periods_projection",
-                                         "Carrying-cost prior projection (insurance, maintenance, utilities)", "model"),
-    "special_assessment_count": PlotType(f"{_FP}:plot_special_assessment_count_by_horizon",
-                                         "Special assessments: chance of k assessments by horizon", "model"),
-    "utilities_year1_breakdown": PlotType(f"{_FP}:plot_utilities_year1_breakdown",
-                                          "Utilities: year-1 cost by category, with occupied days and degree-days",
-                                          "model"),
-    "market_value_calibration": PlotType(f"{_FP}:plot_market_value_calibration",
-                                         "Market value: Denver-to-Keystone calibration line through known values",
-                                         "model"),
-    "market_value_correction": PlotType(f"{_FP}:plot_market_value_correction_diagnostic",
-                                        "Market value: naive proportional reference vs the calibrated stair-step",
-                                        "model"),
-    "rental_prior": PlotType(f"{_RP}:plot_rental_prior",
-                             "Rental prior (occupancy or ADR): fitted per month vs each source", "model"),
-    "manager_comparison": PlotType(f"{_RP}:plot_manager_comparison",
-                                   "Rental managers: year-1 gross and the net you keep under each", "model"),
-    # --- buy scenarios (owner "buy:<label>") ---
-    "carrying_cost_projection": PlotType(f"{_RS}:draw_carrying_cost_projection",
-                                         "Carrying cost over the horizon + final-year distribution", "buy"),
-    "hoa_dues": PlotType(f"{_FP}:plot_periods_stairstep", "HOA dues per month over the horizon", "buy"),
-    "property_tax": PlotType(f"{_RS}:draw_property_tax_distributions", "Property tax distribution by year", "buy"),
-    "special_assessment_cost": PlotType(f"{_FP}:plot_special_assessment_cost",
-                                        "Special assessments: total cost distribution over the horizon", "buy"),
-    "total_carrying_costs": PlotType(f"{_RS}:draw_total_carrying_costs",
-                                     "Total carrying costs per month (special assessments excluded)", "buy"),
-    "monthly_projection": PlotType(f"{_RS}:draw_monthly_projection",
-                                   "A monthly quantity over the horizon (rented nights, ADR, gross rent, lodging, lease)",
-                                   "buy"),
-    "net_rental_income": PlotType(f"{_RS}:draw_net_rental_income",
-                                  "Net rental income per year: gross split into net + each deduction", "buy"),
-    "tax_effects_by_year": PlotType(f"{_RS}:draw_tax_effects_by_year",
-                                    "The condo's income-tax effect each year and at the sale", "buy"),
-    "sale_proceeds": PlotType(f"{_RS}:draw_sale_proceeds", "Sale-price-to-net-equity waterfall", "buy"),
-    "delta_w_distribution": PlotType(f"{_RS}:draw_delta_w_distribution",
-                                     "Buy vs rent: the distribution of ΔW and P(buy beats rent)", "buy"),
-    "delta_w_variance_breakdown": PlotType(f"{_RS}:draw_delta_w_variance_breakdown",
-                                           "What drives the uncertainty in ΔW", "buy"),
-    "delta_w_components": PlotType(f"{_RS}:draw_delta_w_components", "Expected wealth at the sale, buy vs rent", "buy"),
-    "delta_w_difference_fund": PlotType(f"{_RS}:draw_delta_w_difference_fund",
-                                        "Spending gap by source and the difference fund over time", "buy"),
-    # --- rent cases (owner "rent:<label>") ---
-    "portfolio": PlotType(f"{_RS}:draw_portfolio", "Rent branch: the invested portfolio and its taxes", "rent"),
-    # --- the run (owner "run") ---
-    "run_summary": PlotType(f"{_RS}:draw_run_summary", "P(buy beats rent) across every scenario", "run"),
+    # --- Should I buy? ---
+    "delta_w_distribution": PlotType(
+        f"{_RS}:draw_delta_w_distribution",
+        "Every likely gain or loss from buying instead of renting, and the chance that buying wins", "buy",
+        title="How much better or worse buying turns out", question=_BUY),
+    "run_summary": PlotType(
+        f"{_RS}:draw_run_summary",
+        "The chance that buying wins, for every comparison in the run", "run",
+        title="Chance that buying wins, every comparison", question=_BUY),
+    "delta_w_components": PlotType(
+        f"{_RS}:draw_delta_w_components",
+        "What you own at the sale on each side, on average", "buy",
+        title="Where your wealth ends up: buying and renting", question=_BUY),
+    "delta_w_variance_breakdown": PlotType(
+        f"{_RS}:draw_delta_w_variance_breakdown",
+        "Which unknowns move the gain or loss the most", "buy",
+        title="What makes the answer uncertain", question=_BUY),
+    "delta_w_difference_fund": PlotType(
+        f"{_RS}:draw_delta_w_difference_fund",
+        "How much more one side spends each month, and the investment fund that gap feeds", "buy",
+        title="The monthly spending gap, and what it grows to", question=_BUY),
+    "portfolio": PlotType(
+        f"{_RS}:draw_portfolio",
+        "The invested portfolio if you rent, and its taxes", "rent",
+        title="If you rent: your investments", question=_BUY),
+    # --- Costs ---
+    "total_carrying_costs": PlotType(
+        f"{_RS}:draw_total_carrying_costs",
+        "Every ongoing cost, per month (special assessments left out)", "buy",
+        title="All ongoing costs", question=_COSTS),
+    "carrying_cost_projection": PlotType(
+        f"{_RS}:draw_carrying_cost_projection",
+        "One cost over the years, and its range in the final year", "buy",
+        title="Insurance, maintenance and utilities", question=_COSTS),
+    "hoa_dues": PlotType(
+        f"{_FP}:plot_periods_stairstep",
+        "HOA dues per month over the years", "buy",
+        title="HOA dues", question=_COSTS),
+    "property_tax": PlotType(
+        f"{_RS}:draw_property_tax_distributions",
+        "The range of property tax in each year", "buy",
+        title="Property tax", question=_COSTS),
+    "special_assessment_cost": PlotType(
+        f"{_FP}:plot_special_assessment_cost",
+        "The range of what special assessments add up to over the years", "buy",
+        title="Special assessments: total cost", question=_COSTS),
+    "special_assessment_count": PlotType(
+        f"{_FP}:plot_special_assessment_count_by_horizon",
+        "The chance of each number of assessments, by years owned", "model",
+        title="Special assessments: how many", question=_COSTS),
+    "utilities_year1_breakdown": PlotType(
+        f"{_FP}:plot_utilities_year1_breakdown",
+        "The first year's utilities by type, with occupied days and cold weather", "model",
+        title="Utilities in year 1", question=_COSTS),
+    # --- Rental income ---
+    "net_rental_income": PlotType(
+        f"{_RS}:draw_net_rental_income",
+        "Rent each year, split into what you keep and each deduction", "buy",
+        title="Rental income and what's taken out of it", question=_INCOME),
+    "monthly_projection": PlotType(
+        f"{_RS}:draw_monthly_projection",
+        "One monthly amount over the years: rented nights, nightly rate, rent, other lodging or your lease", "buy",
+        title="Month by month: nights, rates, rent, lodging", question=_INCOME),
+    "rental_prior": PlotType(
+        f"{_RP}:plot_rental_prior",
+        "Occupancy or nightly rate each month: the fit against each of your data sources", "model",
+        title="The rental fit against your data", question=_INCOME),
+    "manager_comparison": PlotType(
+        f"{_RP}:plot_manager_comparison",
+        "The first year's rent, and what you keep of it, under each manager", "model",
+        title="What you keep under each manager", question=_INCOME),
+    # --- Taxes and the sale ---
+    "tax_effects_by_year": PlotType(
+        f"{_RS}:draw_tax_effects_by_year",
+        "How owning the condo changes your income tax each year and at the sale", "buy",
+        title="The condo's effect on your taxes", question=_TAXES),
+    "sale_proceeds": PlotType(
+        f"{_RS}:draw_sale_proceeds",
+        "The sale price, then everything taken out of it", "buy",
+        title="From sale price to what you keep", question=_TAXES),
+    # --- Model checks ---
+    "forecast_fit_check": PlotType(
+        f"{_FP}:plot_fit_check",
+        "Every past data point over the fitted distribution", "model",
+        title="Forecast against its own history", question=_CHECKS),
+    "forecast_horizon_check": PlotType(
+        f"{_FP}:plot_horizon_check",
+        "What the forecast would have said in the past, against what happened", "model",
+        title="Past forecasts against what happened", question=_CHECKS),
+    "forecast_term_structure": PlotType(
+        f"{_FP}:plot_term_structure",
+        "The history and the forecast that follows it", "model",
+        title="Forecast level", question=_CHECKS),
+    "forecast_monthly_rate": PlotType(
+        f"{_FP}:plot_monthly_rate",
+        "The forecast's yearly growth rate, month by month", "model",
+        title="Forecast growth rate", question=_CHECKS),
+    "derived_latent_model": PlotType(
+        f"{_FP}:plot_derived_latent_model",
+        "A cost's growth, built from the forecasts that drive it", "model",
+        title="What drives each cost", question=_CHECKS),
+    "prior_periods_projection": PlotType(
+        f"{_FP}:plot_periods_projection",
+        "The insurance, maintenance or utilities model, before it's used in a comparison", "model",
+        title="Insurance, maintenance and utilities models", question=_CHECKS),
+    "prior_periods_stairstep": PlotType(
+        f"{_FP}:plot_periods_stairstep",
+        "The HOA dues or assessor's value model, which moves in steps", "model",
+        title="HOA dues and assessor's value models", question=_CHECKS),
+    "market_value_calibration": PlotType(
+        f"{_FP}:plot_market_value_calibration",
+        "How the area's home prices were fitted to this property's known values", "model",
+        title="Assessor's value: the fit to this property", question=_CHECKS),
+    "market_value_correction": PlotType(
+        f"{_FP}:plot_market_value_correction_diagnostic",
+        "The assessor's value with and without that fit", "model",
+        title="Assessor's value: before and after the fit", question=_CHECKS),
 }
 
 

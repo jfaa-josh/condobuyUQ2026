@@ -103,33 +103,57 @@ export function propertyTaxFor(value) {
   return localBase * lp.rate * ml.local + value * sp.rate * ml.school;
 }
 
-// One cascading combo box per layer: state (only CO) → county enables (only Summit) → municipality enables (only Keystone).
+// Where the condo is: ONE picker for the two places the inputs name it (scenario.property_state and
+// taxes.jurisdiction.state, which must match). If they don't match yet, nothing is selected, so any choice fixes it.
+export function propertyStateSelect(wrap, onChange) {
+  const sel = el("select"); sel.setAttribute("aria-label", "State the condo is in");
+  const paint = () => {
+    const s = deck.scenario, j = deck.taxes.jurisdiction;
+    sel.textContent = "";
+    sel.append(new Option("— choose a state —", ""));
+    Object.entries(TAX_JURISDICTIONS).filter(([, v]) => v.property_tax).forEach(([k, v]) => sel.append(new Option(v.name, k)));
+    sel.value = s.property_state && s.property_state === j.state ? s.property_state : "";
+  };
+  sel.addEventListener("change", () => {
+    const j = deck.taxes.jurisdiction;
+    if (j.state !== (sel.value || null)) { j.county = null; j.municipality = null; }
+    deck.scenario.property_state = sel.value; j.state = sel.value || null;
+    onChange();
+  });
+  paint(); wrap._repaint = paint;
+  wrap.append(sel);
+}
+
+// The state, shown on the Taxes section (chosen in section 1).
+export function jurisdictionState(wrap) {
+  const p = el("p", "plain-value");
+  const paint = () => { const { state } = taxLayers(); p.textContent = state ? state.name : "Not chosen yet"; };
+  paint(); wrap._repaint = paint;
+  wrap.append(p);
+}
+
+// One cascading combo box per layer: the state → county enables (only Summit) → municipality enables (only Keystone).
 export function jurisdictionSelect(level) {
-  return (wrap, onChange, err) => {
+  return (wrap, onChange) => {
     const sel = el("select"); sel.setAttribute("aria-label", "Tax layer: " + level);
     const j = deck.taxes.jurisdiction;
     const paint = () => {
       const { state, county } = taxLayers();
       let opts, enabled;
-      if (level === "state") {
-        opts = [["", "— choose a state —"]].concat(Object.entries(TAX_JURISDICTIONS).map(([k, v]) => [k, v.name + " (" + k + ")"]));
-        enabled = true;
-      } else if (level === "county") {
-        opts = [["", "— none (no county layer) —"]].concat(state ? Object.entries(state.counties).map(([k, v]) => [k, v.name]) : []);
+      if (level === "county") {
+        opts = [["", "— none —"]].concat(state ? Object.entries(state.counties).map(([k, v]) => [k, v.name]) : []);
         enabled = !!state;
       } else {
-        opts = [["", "— none (unincorporated) —"]].concat(county ? Object.entries(county.municipalities).map(([k, v]) => [k, v.name]) : []);
+        opts = [["", "— none (outside any town) —"]].concat(county ? Object.entries(county.municipalities).map(([k, v]) => [k, v.name]) : []);
         enabled = !!county;
       }
       sel.textContent = "";
       opts.forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sel.append(o); });
       sel.value = j[level] || "";
       sel.disabled = !enabled;
-      err.textContent = level === "state" && !j.state ? "Choose the property's state." : "";
     };
     sel.addEventListener("change", () => {
       j[level] = sel.value || null;
-      if (level === "state") { j.county = null; j.municipality = null; }
       if (level === "county") j.municipality = null;
       onChange();
     });

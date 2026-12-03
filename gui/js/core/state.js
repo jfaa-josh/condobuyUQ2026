@@ -17,3 +17,8 @@ export function replaceDeck(inputs) {
 export let onChanged = null;
 export function setChangeHandler(fn) { onChanged = fn; }
 export function changed() { if (onChanged) onChanged(); }
+
+// What a value the page rejects, or its fix, triggers (core/invalid.js; app.js sets it to pages/check.js's handler).
+export let onInvalid = null;
+export function setInvalidHandler(fn) { onInvalid = fn; }
+export function invalidChanged() { if (onInvalid) onInvalid(); }

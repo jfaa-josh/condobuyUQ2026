@@ -5,17 +5,18 @@
 import { el, table, td } from "../core/dom.js";
 import { ratePct, usd } from "../core/format.js";
 import { deck } from "../core/state.js";
-import { acqFor, loanBalance, loanClassesFor } from "../inputs/approx.js";
+import { acqFor, loanBalance, loanClassesFor, LOAN_CLASSES } from "../inputs/approx.js";
 
 export function section12() {
   return {
-    n: 12, id: "exit", title: "Exit",
-    intro: "The buy branch's money at the sale: sale price − selling costs − mortgage payoff − family loan (if repaid, section 1) − sale tax. The sale price is your purchase price grown by forecast_models.home_price, with its full uncertainty band; the sale tax (recapture, capital gain, NIIT, state) comes from the section 9 engine, worked out at every price across the band. The unit is split by its rental share into a rental part and a personal part (IRS Pub. 527): a gain is taxed as usual when held more than 12 months (recapture, then long-term) and at ordinary rates when held 12 months or less (a 1-year horizon); a loss is deductible only on the rental part, as an ordinary loss (section 1231, IRS Pub. 544), so a loss-making sale can save tax.",
+    n: 12, id: "exit", title: "Selling the condo",
+    intro: "What's left after the sale: the price, minus selling costs, the mortgage, the family loan if you pay it back, and tax.",
+    more: "The sale price is your purchase price grown with the home price forecast, with its full range of outcomes; the tax is worked out at every price in that range. The condo is split into a rental part and a personal part by how you used it (IRS Pub. 527). A gain is taxed as usual when you held it over 12 months (recapture, then long-term rates), and at ordinary rates at 12 months or less, so a 1-year comparison. A loss is deductible only on the rental part, as an ordinary loss (section 1231, IRS Pub. 544), so selling at a loss can save tax.",
     groups: [
-      { title: "Selling costs · total = fixed fees + percent × sale price", fields: [
-        { path: "exit.selling_costs.fixed_fees", label: "Fixed fees", kind: "constant", type: "money", step: 100, hint: "Seller-side title, escrow and similar costs that don't scale with price." },
-        { path: "exit.selling_costs.percent_of_price", label: "Percent of price", kind: "constant", type: "percent", step: 0.25, max: 20,
-          hint: "Commission plus other costs that scale with price. Colorado allows no new transfer taxes (TABOR), so Keystone and Summit County have none; the state documentary fee is 0.01%. A private covenant transfer fee can apply to a specific property: check its title documents and add it here." }
+      { title: "Selling costs", fields: [
+        { path: "exit.selling_costs.fixed_fees", label: "Fixed fees", kind: "constant", type: "money", hint: "Your share of title, escrow and similar." },
+        { path: "exit.selling_costs.percent_of_price", label: "Plus a percent of the price", kind: "constant", type: "percent", step: 0.25, max: 20,
+          hint: "Mostly the agents' commission.", more: "Colorado allows no new transfer taxes (TABOR), so Keystone and Summit County have none; the state documentary fee is 0.01%. A private transfer fee can apply to one property: check its title documents and add it here." }
       ]}
     ],
     preview: previewExit
@@ -31,18 +32,17 @@ export function previewExit(box) {
       const loan = acqFor(p).loan, selling = sc.fixed_fees + sc.percent_of_price * p;
       const bal = loan > 0 ? loanBalance(loan, rate, f.loan_term_years, h * 12) : 0, famOut = lr ? fam : 0;
       const tr = el("tr");
-      tr.append(td(res + " · " + cls.replace("_", " ")), td(usd.format(p), "num"), td(h + " yr", "num"), td(usd.format(selling), "num"),
-        td(usd.format(bal), "num"), td(lr ? usd.format(famOut) : "not repaid", "num" + (lr ? "" : " dim")),
+      tr.append(td(res + " · " + LOAN_CLASSES[cls]), td(usd.format(p), "num"), td(h + (h === 1 ? " year" : " years"), "num"), td(usd.format(selling), "num"),
+        td(usd.format(bal), "num"), td(lr ? usd.format(famOut) : "not paid back", "num" + (lr ? "" : " dim")),
         td(usd.format(p - selling - bal - famOut), "num"));
       rows.push(tr);
     })));
   }));
   const stats = el("div", "stat-row");
   [[usd.format(sc.fixed_fees) + " + " + ratePct(sc.percent_of_price), "selling costs"], [usd.format(fam), "family loan"],
-   [s.family_loan_repaid_at_sale.map((v) => v ? "repaid" : "not repaid").join(" & "), "family loan at the sale (section 1)"]]
+   [s.family_loan_repaid_at_sale.map((v) => v ? "paid back" : "not paid back").join(" & "), "family loan at the sale"]]
     .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, v), el("small", null, l)); stats.append(d); });
   box.append(stats,
-    table([["Residence · loan class"], ["Price", 1], ["Horizon", 1], ["Selling costs", 1], ["Loan balance", 1], ["Family loan", 1], ["Equity before tax", 1]], rows),
-    el("p", "hint", "At TODAY's price (no appreciation) and before the sale tax, to show the known deductions. The run grows the price by forecast_models.home_price, "
-      + "adds its uncertainty band, works out the sale tax at every price across it, and saves the sale_proceeds plot data."));
+    table([["Home state · loan"], ["Price", 1], ["Sold after", 1], ["Selling costs", 1], ["Loan balance", 1], ["Family loan", 1], ["Left before tax", 1]], rows),
+    el("p", "hint", "At today's price and before tax, to show the known costs. The run grows the price with the home price forecast and works out the tax."));
 }

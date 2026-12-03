@@ -7,9 +7,18 @@ import { TAX_FEDERAL } from "./tax.js";
 
 // The growth/trend drivers a `latent` field can name: the three founding processes, then the deck's derived latents
 // (the backend checks the same list: input_deck.known_latents).
+export const LATENT_LABELS = { general: "General inflation", home_price: "Home prices", market: "Stock market",
+  construction_cost: "Construction costs", insurance: "Insurance costs", maintenance: "Maintenance costs",
+  adr: "Nightly rental rates", utilities: "Utility costs" };
+export const latentLabel = (name) => LATENT_LABELS[name] || name;
 export function latentOptions() {
-  return ["general", "home_price", "market", ...Object.keys(deck.derived_latents || {})];
+  return ["general", "home_price", "market", ...Object.keys(deck.derived_latents || {})].map((n) => [n, latentLabel(n)]);
 }
+
+// Loan classes, in words.
+export const LOAN_CLASSES = { primary_residence: "main home", second_home: "second home", investment: "investment" };
+// Tax use classes (classification.get_tax_use_class), in words.
+export const TAX_CLASSES = { rental: "rental", mixed_use: "part personal", personal_use: "personal" };
 
 export function acqFor(price) {
   const a = deck.acquisition;

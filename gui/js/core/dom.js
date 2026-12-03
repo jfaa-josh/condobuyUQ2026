@@ -37,4 +37,11 @@ export function labelled(text, control, wide) {
   f.append(top, control); return f;
 }
 
+// A hidden file picker: append it somewhere, click() it, and onFile gets the chosen file.
+export function fileInput(accept, onFile) {
+  const i = el("input"); i.type = "file"; i.accept = accept; i.hidden = true;
+  i.addEventListener("change", () => { const f = i.files[0]; i.value = ""; if (f) onFile(f); });
+  return i;
+}
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

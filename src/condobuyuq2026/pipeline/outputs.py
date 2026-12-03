@@ -72,7 +72,7 @@ def collect_warnings(run: dict[str, Any], stale_forecasts: list[str], rental_pri
     warnings: list[dict[str, str]] = []
     if stale_forecasts:
         warnings.append({"where": "forecast_models", "message": f"out of date, not updated: {', '.join(stale_forecasts)} "
-                         "(newer data should be out; update it in section 2, or turn on auto-update in Settings)"})
+                         "(newer data should be out; update it under Forecast models on the Inputs page, or turn on automatic updates in Settings)"})
     for name, check in (forecast_checks or {}).items():
         warnings += [{"where": f"forecast_models.{name} (distribution check)", "message": m} for m in check["warnings"]]
     for message in rental_prior_results.get("occupancy", {}).get("warnings", []):

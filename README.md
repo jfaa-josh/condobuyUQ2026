@@ -51,19 +51,20 @@ uv run python run/serve.py               # start the local server, then open htt
 
 In the browser:
 
-1. The GUI opens on the **default inputs**: every field with a generic placeholder (zeros and blanks), so the
-   Inputs tab shows a list of things to fill in. To start from something realistic instead, go to the **Sessions**
-   tab and open the shipped example (**Example: condo in Summit County, CO**); it opens read-only.
-2. Edit the inputs; every change is checked immediately (problems appear next to the field, and the tab shows a
-   red count). On the **Sessions** tab, type a name and click **Save as new session** (an example's copy keeps
-   the example's input files).
-3. On the **Run** tab, check the scenario count and click **Run this session**. The log shows progress; a run
-   of a couple of dozen scenarios takes well under a minute.
-4. Click **Show its results** (or open the **Results** tab): the summary table, warnings, and every plot.
+1. The **Start page** offers three ways in: **open the example** (Example: condo in Summit County, CO),
+   **continue** your latest saved session, or **start blank**.
+2. On the **Inputs** tab, fill in one section at a time (the list at the left shows them all; Back and Next are at
+   the bottom). Every change is checked at once: amber counts are blanks left to fill in, red counts are mistakes
+   to fix. **Go to the next one** takes you to each.
+3. Click **Save as...** in the bar at the top, name the inputs, and click **Save as a new session** (an example's
+   copy keeps the example's files).
+4. Click **Run** in the bar at the top. It shows the time as it runs; a couple of dozen comparisons take about a
+   minute.
+5. Click **Run done · see results** (or open the **Results** tab). The answer is at the top, then every plot.
 
 A run needs some files in the *workspace* (fitted forecast models, their raw data, and your input files). A
 fresh clone has none of them: download the forecast data with each model's **Download and fit** button (Inputs,
-section 2; see [2.3](#23-the-forecast-data-download-once-then-keep-it-current)), and see
+Forecast models; see [2.3](#23-the-forecast-data-download-once-then-keep-it-current)), and see
 [Setup in detail](#2-setup-in-detail) for the rest. If anything is missing, the run refuses to start and lists
 exactly what to fix.
 
@@ -108,8 +109,8 @@ The three *founding processes* (see [Methodology](#62-the-random-processes)) are
 
 - **Automatically (normal use):** with **Keep the forecast data up to date automatically** on (Settings tab; on by
   default), the program updates every out-of-date model **when it starts**, in the background, and again when you
-  switch the setting on; each run also checks before it starts, as a backstop. While it works, the models' boxes in
-  Inputs, section 2 say "Updating automatically". A run started meanwhile waits for it.
+  switch the setting on; each run also checks before it starts, as a backstop. While it works, the models' boxes
+  (Inputs, Forecast models) say "Updating automatically". A run started meanwhile waits for it.
 - **By hand:** each box shows the months of data its fit was built from and its state. **Update now** (out of
   date) or **Download and fit** (a fresh install: no data yet) downloads the whole series again and refits it in
   the background. On a fresh install, the first download by hand also picks that fit in the open inputs.
@@ -137,7 +138,8 @@ The three *founding processes* (see [Methodology](#62-the-random-processes)) are
 
 ### 2.4 Your input files
 
-Two inputs name files. Attach them on the GUI's Sessions tab (or put them in `workspace/inputs/files/`); a saved
+Two inputs name files (both under Ongoing costs). Click **Attach file...** next to the field, or put the file in
+`workspace/inputs/files/` and type its name; a saved
 session stores its files with each revision, and the shipped example carries its own:
 
 | Field | Required? | Format |
@@ -160,80 +162,96 @@ that folder's `README.md`.
 Start the server with `uv run python run/serve.py` (`--port 8001` for another port) and open
 http://127.0.0.1:8000/. The server only listens on your own computer. The page needs the server running.
 
-### 3.1 The app bar (every page)
+### 3.1 The bar at the top (every page)
 
-- **Session · revision**: what you're editing (or "Unsaved inputs (not a session yet)").
-- **unsaved changes**: you've edited since the last save. Leaving the page asks first.
-- **Check status**: ✓ when every input passes the run's own validation, or a red count of failures (click it to
-  go to the Inputs tab).
-- **Save revision / Save…**: saves the open session as a new revision, or takes you to Sessions to name it.
+It stays in view as you scroll.
+
+- **What's open:** the session and its revision, the example, or "New inputs, not saved yet".
+- **unsaved changes:** you've edited since the last save. Opening something else, or leaving the page, asks first.
+- **The checks:** "ready to run", or how many inputs are left to fill in (amber) or need fixing (red). Click it to go
+  to the next one.
+- **Save** saves a new revision of the open session. **Save as...** takes you to Sessions to name the inputs.
+- **Run** saves any changes and runs. While it runs, the bar shows the time; when it's done, it links to the results.
+- **Buy vs. Rent** (the title) goes back to the Start page.
 
 ### 3.2 Sessions
 
-A **session** is a saved set of inputs plus the input files they name. **Every save is a new revision**; nothing
-is ever overwritten.
+A **session** is a saved set of inputs plus the files they name. **Every save is a new revision**; nothing is ever
+overwritten.
 
-- **Save revision** / **Save as new session**, with a name and an optional note per revision.
-- **Open a saved session**: pick a session and any revision, then **Open**. The address bar records it
-  (`?session=…&revision=…&boot=…`), so a reload reopens it while the server keeps running. After the server is
-  restarted, that address (a reload, a bookmark, or the browser's address-bar suggestion) starts fresh with the
-  default inputs instead, and a note says so; your sessions are still on this tab. (`boot` identifies the server
-  run that wrote the address.)
-- **Delete revision** (the picked revision) and **Delete sessions**. To delete sessions, tick them in the table at
-  the bottom of the page, then click **Delete selected**. You can also click a row to pick just that session;
-  Ctrl+click adds or removes a row, and Shift+click picks a range. A pop-up lists what will go and asks you to
-  confirm. Deleting is permanent. A session goes with every revision and its input files, and runs made from it
-  keep their own copy of the inputs.
-- **Attach input file…**: upload a file; it's stored with the next save if a file-name field names it.
-- **Export…**: downloads the open revision (inputs + files) as one JSON file: your backup. **Import…** opens such a
-  file as a new session.
-- **Open an example**: opens a shipped example (see [3.8](#38-default-inputs-and-examples)) **read-only**: edit
-  anything, but saving makes a **new session** (carrying the example's input files); the example never changes.
-  The address bar records it (`?example=…`).
+- **Open now:** what's open, with **Save** and **Save as a new session**, a name, and an optional note per revision.
+- **Saved sessions:** each has **Open** on its row. **All revisions** lists the older ones, each with its own Open.
+- **Examples and blank inputs:** an example (see [3.8](#38-default-inputs-and-examples)) opens **read-only**. Edit
+  anything, but saving makes a **new session**, with the example's files; the example never changes.
+- **Manage** (closed until you click it):
+  - **Back up.** Export downloads the open revision and its files as one file. Import opens such a file as a new
+    session.
+  - **Delete sessions.** Tick them, or click a row (Ctrl+click adds or removes one, Shift+click picks a range), then
+    **Delete selected**. A pop-up lists what will go. Deleting is permanent. A session goes with every revision and
+    file; runs made from it keep their own copy of the inputs.
+  - **Delete one revision.** Pick the session, then the revision.
 
-Saving never requires valid inputs (drafts are fine); running does (see [Validation](#4-validation-whats-checked)).
+The address bar records what's open (`?session=…&revision=…&boot=…` or `?example=…`), so a reload reopens it while
+the server keeps running. After the server restarts, that address opens the default inputs instead, and a note says
+so. (`boot` identifies the server run that wrote the address.)
+
+Saving doesn't need finished inputs (drafts are fine). The one exception: a value the page itself rejects, such as a
+blank number or one out of range, was never stored. Save and Run wait until you fix it (see
+[Validation](#4-validation-whats-checked)).
 
 ### 3.3 Inputs
 
-Sections 1–12 (section 13 is on the Settings tab), one panel each, with a section navigation bar. Each field shows
-its label, its kind (`constant`, `sweep`, ...), its deck path, and a hint. Most sections end with a **derived
-preview**: an approximate, instant calculation to sanity-check your entries (the real math runs on the server).
+One section at a time. The list at the left groups them by topic and shows each one's counts; on a narrow screen
+it's a menu at the top. These are the same sections as in the [Input reference](#5-input-reference):
 
-Validation runs on every edit: each problem appears under its field and is counted on the section bar and the
-tab; the list at the top of the page links to each one.
+| In the GUI | Reference | In the GUI | Reference |
+|---|---|---|---|
+| What to compare | [5.1](#51-scenario-every-sweep-lives-here) | Cost of renting instead | [5.10](#510-rent-reference) |
+| Purchase and cash | [5.4](#54-acquisition) | Investing the cash instead | [5.11](#511-capital-markets) |
+| Mortgage | [5.5](#55-financing) | Selling the condo | [5.12](#512-exit) |
+| Ongoing costs | [5.6](#56-carrying-costs) | Forecast models | [5.2](#52-forecast-models-the-three-founding-processes) |
+| Renting it out | [5.7](#57-rental-operations) | What drives each cost | [5.3](#53-derived-latents) |
+| Using it yourself | [5.8](#58-personal-use) | How results are calculated (Settings tab) | [5.13](#513-run-on-the-settings-tab) |
+| Taxes | [5.9](#59-taxes) | | |
 
-Section 2's boxes also show how current each forecast model's data is, with a button to download newer data (see
-[2.3](#23-the-forecast-data-download-once-then-keep-it-current)).
+- Each field has a one-line hint; **More** has the rest. A **compared** badge marks the inputs that take several
+  values.
+- **Show technical names** (under the list) adds each field's name in the code and its kind. Your browser remembers
+  the choice.
+- **Quick check**, at the end of most sections, shows key numbers worked out from your entries. They're approximate:
+  the run does the real math. **Show the details** opens the tables.
+- The condo's state is asked once, under What to compare. Taxes follows it, and asks for the county and town.
+- Property-tax rates are entered in mills, as on the bill (38.219). The inputs store the fraction (0.038219).
+- Forecast models also shows how current each model's data is, with a button to download newer data (see
+  [2.3](#23-the-forecast-data-download-once-then-keep-it-current)).
 
 ### 3.4 Run
 
-- The **Run** panel shows how many buy scenarios and rent cases the current inputs produce (run time grows with
-  the number of buy scenarios).
-- **Run this session** saves the inputs first if they've changed (a new revision, note "saved for a run"), then
-  runs that saved revision in the background. It refuses while any input fails validation, and the server also
-  checks the workspace files (fitted models, raw data, input files) before starting: every problem is listed
-  at its field.
+- It says how many ways of buying, and of renting, the inputs produce. Run time grows with the ways of buying.
+- **Run** (here or in the bar at the top) saves changed inputs first (a new revision, note "saved for a run"), then
+  runs that revision in the background. It's off while any input needs attention; **Show me** goes to the next one.
+  The server also checks the files a run needs, and lists anything missing at its field.
 - With automatic forecast updates on (Settings tab), the run first downloads newer data for any out-of-date
-  forecast model not already checked in the last 12 hours (normally the update at start-up has done it already).
-- The log below shows the run's progress. Runs execute one at a time; a page reload keeps watching a running job.
-- How a run reports and computes (section 13) is on the Settings tab.
+  forecast model not already checked in the last 12 hours.
+- **Show the log** follows the run. Runs go one at a time; a page reload keeps watching a running one.
 
 ### 3.5 Results
 
-The visualization page. Pick a **run** (newest first, or "All runs"), then a **plot type** (grouped: models,
-rent cases, buy scenarios, the whole run; the count shows how many this run saved), then its **saved data**
-(which scenario or model). The plot is drawn on demand from the saved data. Above the plots: the run's status,
-scenario count, run time, session, its **warnings**, and the **summary across scenarios** (see
-[Reading the results](#7-reading-the-results)).
+Pick a **run** (newest first). Then, from top to bottom:
 
-**Delete runs** (bottom of the page) works like deleting sessions:
-- Tick runs in the table, or click a row (Ctrl+click and Shift+click as above), then click **Delete selected**
-  and confirm in the pop-up. A run goes with its results, models and plot data.
-- A **stage re-run** is a run of its own. It's kept when the run it came from is deleted, because it holds copies
-  of everything it used; its "From" column then says "(source deleted)". It's deleted only when you pick it.
-- A run in progress can't be deleted until it finishes.
-- Below the table you'll see how much disk space the database and the plot cache take (see
-  [Data, storage and reproducibility](#10-data-storage-and-reproducibility)).
+- **The answer:** which side is more likely to win, buying's best chance, and one row per comparison with the chance
+  that buying wins, the typical gain or loss, and its likely range (see [7.1](#71-the-answer-results-tab)). The
+  summary plot is under it. **Show all columns** has every saved number.
+- **Warnings** about this run, closed until you click them.
+- **Plots:** pick the question, then the plot, then the years, price, manager, plan and so on. Only choices this run
+  has are listed. A plot is drawn when you first view it. Pick "All runs" to look across runs, including stage
+  re-runs.
+- **Manage** (closed until you click it): tick runs and **Delete selected**.
+  - A run goes with its results, models and plot data. A run in progress can't be deleted until it finishes.
+  - A **stage re-run** is a run of its own, deleted only when you pick it: it holds copies of everything it used. If
+    the run it came from is gone, "From" says "(source deleted)".
+  - It also shows the disk space taken by the database and the plot pictures (see
+    [Data, storage and reproducibility](#10-data-storage-and-reproducibility)).
 
 ### 3.6 Settings
 
@@ -242,19 +260,20 @@ Things most people never need to change.
 - **Program settings** apply to every session and aren't saved in one (they live in `workspace/settings.json`):
   - **Keep the forecast data up to date automatically** (on by default): updates out-of-date forecast data when the
     program starts and before each run; see [2.3](#23-the-forecast-data-download-once-then-keep-it-current).
-- **Section 13, Run**: reporting bands, solver settings and warning thresholds ([5.13](#513-run-on-the-settings-tab)).
-  These are inputs like any other: saved with each session and checked the same way.
+- **How results are calculated**: the ranges shown, the precision, and when to warn
+  ([5.13](#513-run-on-the-settings-tab)). These are inputs like any other: saved with each session and checked the
+  same way.
 
 ### 3.7 Developer
 
-One panel per input section, in the same order as the Inputs and Settings tabs (the inputs themselves stay
-there), holding that section's developer tools:
+One panel per input section, in the order the Inputs and Settings tabs show them (the inputs themselves stay there),
+holding that section's developer tools:
 
 - **Re-run one stage**: pick a saved run at the top of the page; each section offers its own pipeline stages (a
   build stage, or a case stage for one scenario), re-run into a new "stage re-run" with the same inputs, models and
-  upstream results, so a stage can be checked in isolation. (ΔW is under section 13, Run; the loan and tax
-  classification is under section 8, Personal use.)
-- **Section 2, Forecast models**: **Rebuild now** for each founding fit runs its build script (a live download)
+  upstream results, so a stage can be checked in isolation. (ΔW is under How results are calculated; the loan and
+  tax classification is under Using it yourself.)
+- **Forecast models**: **Rebuild now** for each founding fit runs its build script (a live download)
   whether or not its data is out of date, with the script's log.
 
 Then the general tools:
@@ -270,7 +289,7 @@ Then the general tools:
 
 Two kinds of inputs ship with the program, tracked in git next to the code (not in your workspace):
 
-- **The default inputs** (`src/condobuyuq2026/defaults/default_inputs.yaml`): what the GUI opens with. Every input
+- **The default inputs** (`src/condobuyuq2026/defaults/default_inputs.yaml`): the blank inputs the GUI starts with. Every input
   field is present with a generic placeholder (zeros, blanks, one generic manager/plan/source/bill), except
   section 13 (`run`), whose values are the real recommended settings. Its only purpose is to give you a complete,
   empty form; running it means nothing.
@@ -291,8 +310,9 @@ Validation makes sure the inputs are **valid** (complete, of the right type, wit
 other), so a run doesn't fail halfway. It does **not** judge whether your numbers are **sensible**: garbage in,
 garbage out. Four layers, from earliest to latest:
 
-1. **Instant checks in the browser.** Simple limits as you type (e.g. number ranges, weights adding up to 1).
-   Convenience hints only.
+1. **Instant checks in the browser.** A value the page can't accept (a blank number, text, out of range) gets a red
+   outline and a message. It isn't stored: the inputs keep the last good value. So that nothing runs or saves with a
+   value you don't see, **Save and Run are blocked** until it's fixed.
 2. **Input validation** (`input_deck.validate_deck`, the single source of truth): runs on every edit in the GUI
    and again before any run. It checks:
    - **types and limits**: numbers are numbers, fractions are in range, months are 1–12, whole numbers where
@@ -304,8 +324,10 @@ garbage out. Four layers, from earliest to latest:
      tax data (the property state needs property-tax data); derived-latent weights' squares add up to ≤ 1; the
      outer band lies outside the report band; size-scenario probabilities and utility weights add up to 1.
 
-   Every problem is shown under its field, counted on the section bar and the page tab, and listed at the top of
-   the page (each links to its field). The Input reference ([section 5](#5-input-reference)) gives each field's
+   Every problem is shown in plain words under its field, counted in the section list and on the page tab, and
+   listed at the top of the page (each links to its field; hover for the exact message). A blank that hasn't been
+   filled in counts as **left to fill in** (amber); anything else is **to fix** (red). Both block Run, not Save. Some
+   checks can't run until a blank is filled in, so more may appear as you go. The Input reference ([section 5](#5-input-reference)) gives each field's
    limits.
 3. **Preflight**, when a run is started: everything in layer 2 plus the **workspace files** a run needs: the three
    fitted forecast models and their raw data exist, and the input files the inputs name exist and have the right
@@ -323,7 +345,8 @@ special-assessment tail, tax and ΔW flags): notes about the results, not valida
 ## 5. Input reference
 
 Every input, section by section: what to enter, its units and limits, and how the model uses it. The GUI shows a
-condensed hint for each field; this is the full reference. Money is in USD. **Closing-date dollars** means dollars
+short hint for each field; this is the full reference. The GUI uses plainer section names
+([3.3](#33-inputs) has the list); "section N" below means 5.N. Money is in USD. **Closing-date dollars** means dollars
 as of the closing month. Limits listed here are enforced: a value outside them shows an error at its field and
 blocks a run.
 
@@ -487,7 +510,7 @@ market data behind it:
 | `market_value.first_reassessment_year` | whole number ≥ 1 | See above. |
 | `market_value.latent` | a latent | The trend for later reassessments (normally `home_price`). |
 | `market_value.validation_data_source` | a file name, or blank | **Optional.** The assessor's actual past reassessments of this property (CSV `effective_year, window_start, window_end, assessed_value`, windows as `YYYY-MM`), one row per cycle fully **in the past**. Don't add a row for the current cycle (it's built from `initial_price` and could drift out of sync). Hand-collected, so keep a copy. A named file must exist (a run refuses to start otherwise); a saved session stores it. Blank = calibrate from `initial_price` alone. |
-| `mill_levy.local`, `mill_levy.school` | fractions of **assessed** value ≥ 0 | The parcel's own levies, one per component of the state's model (Colorado: local, school), as plain fractions, not mills: 38.219 mills = 0.038219. Copy them from the parcel's tax bill or assessor page: levies are set per tax area (the county, school district, fire, water/sanitation and metro districts covering the parcel), so they differ within one town. Local = every levy except the school district's. The Town of Keystone itself levies 0 mills. |
+| `mill_levy.local`, `mill_levy.school` | fractions of **assessed** value ≥ 0 | The parcel's own levies, one per component of the state's model (Colorado: local, school), stored as plain fractions: 38.219 mills = 0.038219 (the GUI asks for mills and converts). Copy them from the parcel's tax bill or assessor page: levies are set per tax area (the county, school district, fire, water/sanitation and metro districts covering the parcel), so they differ within one town. Local = every levy except the school district's. The Town of Keystone itself levies 0 mills. |
 
 #### HOA dues (`hoa_dues_annual`, known value + growth)
 
@@ -948,17 +971,23 @@ shocks; each carrying cost's level). Then:
 
 ## 7. Reading the results
 
-### 7.1 The summary across scenarios (Results tab)
+### 7.1 The answer (Results tab)
 
-One row per buy scenario:
+One row per comparison. Values that are the same in every row are listed once above the table.
 
-| Column | Meaning |
+| Column | Meaning | Saved as |
+|---|---|---|
+| Chance buying wins | P(ΔW > 0), special assessments left out | `p_buy_beats_rent` |
+| With special assessments | the same with them added (missing if they're off) | `p_buy_beats_rent_with_special_assessments` |
+| Typical gain or loss | the middle outcome of ΔW: how much wealthier buying leaves you than renting, after tax | `delta_w_median` |
+| Likely range | ΔW's low and high ends (the percentages follow `report_quantiles`) | `delta_w_p10`, `delta_w_p90` |
+
+**Show all columns** adds the rest of what the run saved:
+
+| Saved as | Meaning |
 |---|---|
-| `scenario` + the swept values | which scenario |
-| `reference_id` | which rent case it's compared with |
-| `p_buy_beats_rent` | P(ΔW > 0), special assessments excluded |
-| `p_buy_beats_rent_with_special_assessments` | the same with the overlay (blank if special assessments are off) |
-| `delta_w_mean`, `delta_w_median`, `delta_w_p10`, `delta_w_p90`, `delta_w_sd` | ΔW's distribution (the band columns follow `report_quantiles`) |
+| `scenario`, `reference_id` | the scenario's label in the code, and which rent case it's compared with |
+| `delta_w_mean`, `delta_w_sd` | ΔW's average and standard deviation |
 | `w_buy_expected`, `w_rent_expected` | each branch's expected wealth at the sale |
 | `fund_holder_at_sale` | which household holds the difference fund at the end (`rent` = buying cost more overall) |
 | `top_variance_source`, `top_variance_share` | the biggest driver of ΔW's uncertainty and its share |
@@ -973,25 +1002,31 @@ flags, and ΔW flags (e.g. Cornish-Fisher not monotone).
 
 Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99%), with the median.
 
-| Group | Plot type | Shows |
+| Question | Plot in the GUI | Plot type in the code |
 |---|---|---|
-| Models | `forecast_term_structure`, `forecast_monthly_rate` | a founding model's projected index level / annualized growth rate (from its build script) |
-| | `forecast_fit_check`, `forecast_horizon_check` | a founding model against its own history |
-| | `derived_latent_model` | a derived latent's components and combined growth |
-| | `prior_periods_stairstep`, `prior_periods_projection` | carrying-cost priors (HOA, market value; insurance, maintenance, utilities) |
-| | `special_assessment_count` | the chance of k assessments by horizon |
-| | `utilities_year1_breakdown` | year-1 utilities by category, occupied days, degree-days, calibrated values |
-| | `market_value_calibration`, `market_value_correction` | the Denver-to-Keystone line; naive vs calibrated stair-step |
-| | `rental_prior` | occupancy or ADR per month: the fit vs each source |
-| | `manager_comparison` | year-1 gross and net under each manager |
-| Buy scenarios | `carrying_cost_projection`, `hoa_dues`, `property_tax`, `special_assessment_cost`, `total_carrying_costs` | carrying costs |
-| | `monthly_projection` | rented nights, ADR, gross rent, lodging (and the lease, for rent cases) |
-| | `net_rental_income` | gross split into net + each deduction |
-| | `tax_effects_by_year` | the condo's tax effect each year and at the sale |
-| | `sale_proceeds` | sale price → net equity waterfall |
-| | `delta_w_distribution`, `delta_w_variance_breakdown`, `delta_w_components`, `delta_w_difference_fund` | ΔW, its drivers, expected wealth by branch, the spending gap and fund |
-| Rent cases | `portfolio` | the invested portfolio and its taxes |
-| Run | `run_summary` | P(buy beats rent) across every scenario |
+| Should I buy? | How much better or worse buying turns out (ΔW) | `delta_w_distribution` |
+| | Chance that buying wins, every comparison | `run_summary` |
+| | Where your wealth ends up: buying and renting | `delta_w_components` |
+| | What makes the answer uncertain | `delta_w_variance_breakdown` |
+| | The monthly spending gap, and what it grows to (the difference fund) | `delta_w_difference_fund` |
+| | If you rent: your investments | `portfolio` |
+| Costs | All ongoing costs | `total_carrying_costs` |
+| | Insurance, maintenance and utilities | `carrying_cost_projection` |
+| | HOA dues; Property tax | `hoa_dues`; `property_tax` |
+| | Special assessments: total cost; how many | `special_assessment_cost`; `special_assessment_count` |
+| | Utilities in year 1 | `utilities_year1_breakdown` |
+| Rental income | Rental income and what's taken out of it | `net_rental_income` |
+| | Month by month: nights, rates, rent, lodging (and the lease, for renting) | `monthly_projection` |
+| | The rental fit against your data | `rental_prior` |
+| | What you keep under each manager | `manager_comparison` |
+| Taxes and the sale | The condo's effect on your taxes | `tax_effects_by_year` |
+| | From sale price to what you keep | `sale_proceeds` |
+| Model checks | Forecast against its own history; Past forecasts against what happened | `forecast_fit_check`; `forecast_horizon_check` |
+| | Forecast level; Forecast growth rate (from a forecast's build script) | `forecast_term_structure`; `forecast_monthly_rate` |
+| | What drives each cost | `derived_latent_model` |
+| | Insurance, maintenance and utilities models | `prior_periods_projection` |
+| | HOA dues and assessor's value models | `prior_periods_stairstep` |
+| | Assessor's value: the fit to this property; before and after the fit | `market_value_calibration`; `market_value_correction` |
 
 ---
 
@@ -1092,25 +1127,26 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
 
 ## 11. How-to recipes
 
-- **Compare two prices / managers / personal-use plans:** add the values to the sweep in section 1; each becomes
-  its own scenarios in the same summary.
-- **Try "what if I ignore the manager's projection":** set that source's `include: false` (section 7).
-- **Turn off special assessments:** `carrying_costs.special_assessment.annual_rate: 0`.
-- **Model a self-managed rental:** add a manager with `managed_by: self` and its fees, and add its name to
-  `scenario.rental_manager` (a non-resident self-managed unit gets a second-home loan).
-- **Model a family loan that's forgiven:** sweep `scenario.family_loan_repaid_at_sale: [true, false]`.
-- **Use new temperature normals or assessor history:** attach the file on the Sessions tab, type its name in the
-  field, save.
+- **Compare two prices / managers / personal-use plans:** add the values under What to compare; every
+  combination gets its own row in the answer.
+- **Try "what if I ignore the manager's projection":** untick **Use it** on that source
+  (Renting it out).
+- **Turn off special assessments:** set How many per year to 0 (Ongoing costs).
+- **Model a self-managed rental:** add a manager you run yourself, with its fees (Renting it out), and tick it
+  under What to compare (a non-resident self-managed unit gets a second-home loan).
+- **Model a family loan that's forgiven:** tick both paid back and not paid back (What to compare).
+- **Use new temperature normals or assessor history:** **Attach file...** next to the field (Ongoing costs), then
+  save.
 - **Refresh the forecast data:** leave automatic updates on (Settings tab) and restart the program, or click
-  **Update now** on an out-of-date model (Inputs, section 2).
-- **Start from the example:** Sessions tab → Open an example → edit → Save as new session.
+  **Update now** on an out-of-date model (Inputs, Forecast models).
+- **Start from the example:** Start page → Open the example → edit → Save as... → Save as a new session.
 - **Share a set of inputs as a new example:** open them, then Developer tab → Save as a new example; commit the new
   folder with git.
-- **Check that a result is numerically stable:** raise the solver settings (Settings tab, section 13) and confirm
+- **Check that a result is numerically stable:** raise the precision settings (Settings tab) and confirm
   it doesn't move.
 - **Back up everything:** export each session; copy `workspace/` (especially `inputs/files/` and `models/`).
 - **Run from a clean slate on another machine:** clone, `uv sync`, start the server, click **Download and fit** on
-  each forecast model (Inputs, section 2), import your exported sessions (they carry their input files).
+  each forecast model (Inputs, Forecast models), import your exported sessions (they carry their input files).
 
 ---
 
@@ -1121,8 +1157,11 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
   Inputs are validated by `input_deck.py` (the single source of truth; the GUI shows its errors). Models
   (definitions) live in `models/`; fitted instances live in each run. The API server is `server.py` (FastAPI;
   endpoint list in its docstring; interactive docs at `/docs`).
-- The GUI is `gui/index.html` + `gui/css/app.css` + ES modules in `gui/js/`: `layout.js` lists the pages (move a
-  section or reorder tabs there), `sections/sNN_<id>.js` holds one deck section each (fields, editors, preview).
+- The GUI is `gui/index.html` + `gui/css/app.css` + ES modules in `gui/js/`: `layout.js` lists the pages and the
+  groups of sections (move a section or reorder tabs there), `sections/sNN_<id>.js` holds one deck section each
+  (fields, editors, preview). A section's number is internal and stays fixed; the GUI shows titles in `layout.js`'s
+  order. `core/invalid.js` tracks the values the page rejected; `pages/check.js` turns every problem into plain words.
+  A plot's title and question come from `plotting/registry.py` (`PLOT_TYPES`, `QUESTIONS`).
   Each pipeline stage names its input section (`section=` in `pipeline/stages.py`), which places it on the
   Developer tab.
 - Program settings: `settings.py` (stored in the workspace, `GET/PUT /api/settings`). Forecast-data freshness and

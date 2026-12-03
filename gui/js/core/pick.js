@@ -1,7 +1,8 @@
 // Picking several things for one action (deleting sessions or runs): a table with a checkbox on every row, plus the
 // usual list gestures on the row itself -- click picks just that row, Ctrl/Cmd+click adds or removes it,
 // Shift+click picks the range from the last row clicked. The header checkbox picks every row (or none). Rows marked
-// `disabled` can't be picked. And the confirmation pop-up (a modal <dialog>) every delete goes through.
+// `disabled` can't be picked. And the confirmation pop-up (a modal <dialog>) every delete
+// and every loss of unsaved changes goes through.
 
 import { button, el } from "./dom.js";
 
@@ -53,7 +54,7 @@ export function pickTable(columns, rows, onChange) {
 
 // Resolves true only on the confirm button; Cancel, Escape or a click outside resolve false. `items` (what the action
 // touches) is listed, the first 12 by name.
-export function confirmDialog({ title, message, items = [], confirm = "Delete" }) {
+export function confirmDialog({ title, message, items = [], confirm = "Delete", cancel: cancelText = "Cancel" }) {
   return new Promise((resolve) => {
     const d = el("dialog", "dialog"), inner = el("div", "dialog-in");
     inner.append(el("h3", null, title));
@@ -64,7 +65,7 @@ export function confirmDialog({ title, message, items = [], confirm = "Delete" }
       if (items.length > 12) ul.append(el("li", "hint", "… and " + (items.length - 12) + " more"));
       inner.append(ul);
     }
-    const cancel = button("Cancel", () => d.close("cancel"), "ghost");
+    const cancel = button(cancelText, () => d.close("cancel"), "ghost");
     const ok = button(confirm, () => d.close("ok"), "danger-solid");
     const actions = el("div", "sess-row dialog-actions"); actions.append(cancel, ok);
     inner.append(actions); d.append(inner);

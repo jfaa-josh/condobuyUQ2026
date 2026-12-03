@@ -4,33 +4,36 @@
 
 import { el, row } from "../core/dom.js";
 import { changed, deck } from "../core/state.js";
+import { latentLabel } from "../inputs/approx.js";
 
 export function section03() {
   return {
-    n: 3, id: "derived_latents", title: "Derived latents",
-    intro: "Each latent X is a weighted mix of the three founding processes plus its own idiosyncratic share: X = a·market + b·home_price + c·general + √(1 − a² − b² − c²)·shock. The weights are hand-set placeholders for now.",
+    n: 3, id: "derived_latents", title: "What drives each cost",
+    intro: "How closely each cost follows the three forecasts. Whatever the sliders leave over moves on its own.",
+    more: "The math: X = a·market + b·home_price + c·general + √(1 − a² − b² − c²)·shock, where a, b and c are the sliders and the shock is independent of everything else. The squares of the three sliders can't add up to more than 1. The example's settings are placeholders set by hand.",
     custom: renderLatents
   };
 }
 
 export const LATENT_INFO = {
-  construction_cost: "Growth for hoa_dues_annual and special_assessment severity.",
-  insurance: "Growth for insurance_annual.",
-  maintenance: "Growth for maintenance_annual.",
-  adr: "Growth for adr, the rent branch's lease cost, and alternate lodging cost.",
-  utilities: "Growth for utilities."
+  construction_cost: "Used for HOA dues and the size of special assessments.",
+  insurance: "Used for the insurance premium.",
+  maintenance: "Used for maintenance.",
+  adr: "Used for your nightly rate, the cost of renting instead, and lodging elsewhere.",
+  utilities: "Used for utilities."
 };
 
-export const DRIVERS = [["market", "Market", "--s-market"], ["home_price", "Home price", "--s-home"], ["general", "General", "--s-general"]];
+export const DRIVERS = [["market", "Stock market", "--s-market"], ["home_price", "Home prices", "--s-home"], ["general", "Inflation", "--s-general"]];
 
 export function renderLatents(panel) {
   const grid = el("div", "latents");
   Object.keys(deck.derived_latents).forEach((name) => {
     const w = deck.derived_latents[name];
     const card = el("div", "latent");
+    card.dataset.paths = JSON.stringify(["derived_latents." + name]);
     const top = el("div", "top");
     const badge = el("span", "pill");
-    top.append(el("h3", null, name), badge);
+    top.append(el("h3", null, latentLabel(name)), badge, el("code", "f-key tech", "derived_latents." + name));
     card.append(top);
     const stack = el("div", "stack"); stack.setAttribute("role", "img");
     const segs = DRIVERS.map(([, , c]) => { const i = el("i"); i.style.background = "var(" + c + ")"; return i; });
@@ -45,9 +48,10 @@ export function renderLatents(panel) {
       sq.forEach((v, i) => { segs[i].style.width = (v / norm * 100) + "%"; });
       idio.style.width = over ? "0%" : ((1 - s) * 100) + "%";
       badge.className = "pill " + (over ? "bad" : "ok");
-      badge.textContent = over ? "Σw² = " + s.toFixed(2) + " > 1" : "Σw² = " + s.toFixed(2);
-      stack.setAttribute("aria-label", "Variance share: " + DRIVERS.map(([k], i) => k + " " + Math.round(sq[i] * 100) + "%").join(", ") + (over ? "" : ", idiosyncratic " + Math.round((1 - s) * 100) + "%"));
-      legend.textContent = over ? "The sum of squared weights must be ≤ 1. A run rejects this." : "Idiosyncratic share " + Math.round((1 - s) * 100) + "% of variance (weight " + Math.sqrt(1 - s).toFixed(2) + ").";
+      badge.textContent = over ? "too high" : Math.round(s * 100) + "% explained";
+      badge.title = "Sum of the squared weights: " + s.toFixed(2);
+      stack.setAttribute("aria-label", "Variance share: " + DRIVERS.map(([k], i) => k + " " + Math.round(sq[i] * 100) + "%").join(", ") + (over ? "" : ", on its own " + Math.round((1 - s) * 100) + "%"));
+      legend.textContent = over ? "Lower one of the sliders: together they explain more than 100% (" + Math.round(s * 100) + "%)." : "The other " + Math.round((1 - s) * 100) + "% moves on its own.";
     };
     DRIVERS.forEach(([k, label, c]) => {
       const row = el("div", "w");
@@ -61,7 +65,7 @@ export function renderLatents(panel) {
       row.append(lab, r, out);
       card.append(row);
     });
-    card.append(stack, legend, el("p", "drives", LATENT_INFO[name]));
+    card.append(stack, legend, el("p", "drives", LATENT_INFO[name] || ""));
     paint();
     grid.append(card);
   });

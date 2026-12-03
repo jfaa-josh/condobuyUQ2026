@@ -5,21 +5,22 @@
 import { el, table, td } from "../core/dom.js";
 import { pct, usd } from "../core/format.js";
 import { deck } from "../core/state.js";
-import { acqFor, loanClassesFor, payment } from "../inputs/approx.js";
+import { acqFor, loanClassesFor, LOAN_CLASSES, payment } from "../inputs/approx.js";
 
 export function section05() {
   return {
-    n: 5, id: "financing", title: "Financing",
-    intro: "One mortgage rate per loan occupancy class. The class is derived: primary residence only when residency state equals property state. Otherwise it's second home or investment, depending on the scenario's rental manager (section 7: managed_by self → second home, company → investment).",
+    n: 5, id: "financing", title: "Mortgage",
+    intro: "One interest rate for each type of loan. The program picks the type for each comparison.",
+    more: "Main home: your home state is the condo's state. Otherwise, a condo a company manages gets an investment loan, and one you manage yourself gets a second-home loan (see Managed by under Renting it out).",
     groups: [
-      { title: "Mortgage rate by loan occupancy class", fields: [
-        { path: "financing.mortgage_rate.primary_residence", label: "Primary residence", kind: "constant", type: "percent", step: 0.125, max: 20 },
+      { title: "Interest rate by type of loan", fields: [
+        { path: "financing.mortgage_rate.primary_residence", label: "Main home", kind: "constant", type: "percent", step: 0.125, max: 20 },
         { path: "financing.mortgage_rate.second_home", label: "Second home", kind: "constant", type: "percent", step: 0.125, max: 20 },
-        { path: "financing.mortgage_rate.investment", label: "Investment", kind: "constant", type: "percent", step: 0.125, max: 20, hint: "Typically 0.5–1 point over second home for a managed STR." }
+        { path: "financing.mortgage_rate.investment", label: "Investment", kind: "constant", type: "percent", step: 0.125, max: 20, hint: "Usually 0.5–1 point above a second home." }
       ]},
       { title: "Loan terms", fields: [
-        { path: "financing.non_warrantable_premium", label: "Non-warrantable premium", kind: "constant", type: "percent", step: 0.125, max: 5, hint: "Added on top of the applicable rate. Use 0 if the project is warrantable." },
-        { path: "financing.loan_term_years", label: "Loan term", kind: "constant", type: "number", unit: "yr", min: 1, max: 40, step: 1 }
+        { path: "financing.non_warrantable_premium", label: "Extra rate for this building", kind: "constant", type: "percent", step: 0.125, max: 5, hint: "0 if the condo project is “warrantable”.", more: "Lenders charge more when a condo project doesn't meet the usual rules (non-warrantable). Added to the rate above." },
+        { path: "financing.loan_term_years", label: "Loan length", kind: "constant", type: "number", unit: "years", min: 1, max: 40, step: 1 }
       ]}
     ],
     preview: previewFinancing
@@ -28,16 +29,16 @@ export function section05() {
 
 export function previewFinancing(box) {
   const f = deck.financing, s = deck.scenario;
-  const classes = [["primary_residence", "Primary"], ["second_home", "Second home"], ["investment", "Investment"]];
+  const classes = [["primary_residence", "Main home"], ["second_home", "Second home"], ["investment", "Investment"]];
   const reachable = {
     primary_residence: s.residency_state.includes(s.property_state),
     second_home: s.residency_state.some((r) => r !== s.property_state),
     investment: s.residency_state.some((r) => r !== s.property_state)
   };
-  const pills = el("div", "ids");
+  const pills = el("div", "ids key");
   s.residency_state.forEach((r) => {
-    pills.append(el("span", "pill " + (r === s.property_state ? "ok" : "warn"),
-      r + " resident → " + loanClassesFor(r).join(" / ") + (r === s.property_state ? "" : " (§7 managers' managed_by)")));
+    pills.append(el("span", "pill neutral",
+      "Home state " + r + ": " + loanClassesFor(r).map((c) => LOAN_CLASSES[c]).join(" or ") + " loan"));
   });
   const rows = s.purchase_price.map((p) => {
     const loan = acqFor(p).loan; const tr = el("tr");
@@ -51,5 +52,5 @@ export function previewFinancing(box) {
   });
   box.append(pills,
     table([["Price", 1], ["Loan", 1]].concat(classes.map(([k, l]) => [l + " · " + pct(f.mortgage_rate[k] + f.non_warrantable_premium), 1])), rows),
-    el("p", "hint", "Monthly principal and interest over a " + f.loan_term_years + "-year term, with the non-warrantable premium included. Grayed-out columns can't occur with the current residency sweep."));
+    el("p", "hint", "Monthly payment over " + f.loan_term_years + " years, extra rate included. Grayed-out columns can't happen with the home states you're comparing."));
 }

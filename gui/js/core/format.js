@@ -25,4 +25,18 @@ export const tableFor = (byYear, year) => { const ys = Object.keys(byYear).map(N
 export const fmtBytes = (n) => n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1).replace(/\.0$/, "") + " GB"
   : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1).replace(/\.0$/, "") + " MB" : n > 0 ? Math.max(1, Math.round(n / 1024)) + " KB" : "0 KB";
 
+// A buy scenario in words: "5 years · $375,000 · FL · company_b · two_weeks". `s` has the swept fields (a row of the
+// run summary, or built from the inputs); `only` limits it to some of them.
+export const SCENARIO_DIMS = {
+  horizon_years: ["Years", (v) => v + (v === 1 ? " year" : " years")],
+  purchase_price: ["Price", (v) => usd.format(v)],
+  residency_state: ["Home state", (v) => v],
+  family_loan_repaid_at_sale: ["Family loan", (v) => v ? "loan paid back" : "loan not paid back"],
+  rental_manager: ["Manager", (v) => v],
+  personal_use_plan: ["Personal-use plan", (v) => v]
+};
+export const scenarioName = (s, only) => Object.entries(SCENARIO_DIMS)
+  .filter(([k]) => s[k] != null && (!only || only.includes(k)) && !(k === "family_loan_repaid_at_sale" && !only && s[k]))
+  .map(([k, [, fmt]]) => fmt(s[k])).join(" · ");
+
 export const fmtTime = (iso) => iso ? String(iso).replace("T", " ").slice(0, 16) : "";

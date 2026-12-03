@@ -44,7 +44,8 @@ at /docs.
   POST   /api/forecast-models/{name}/update       downloads fresh data and refits that founding model now (background
                                                   job running its run/manual build script: a LIVE internet call)
   GET    /api/jurisdictions                       the tax-law data files as one tree (the GUI's tax previews)
-  GET    /api/plot-types                          every plot type the code can draw (plotting.registry.PLOT_TYPES)
+  GET    /api/plot-types                          every plot type the code can draw, its plain title and the
+                                                  question it answers (plotting.registry.PLOT_TYPES, QUESTIONS)
   GET    /api/plots?plot_type=&run_id=            the plot data available (what the visualization page lists)
   GET    /api/plots/{plot_id}.png                 a plot, drawn on demand from its saved data (then cached)
   GET    /                                        the GUI (gui/index.html; its modules and styles under /gui/)
@@ -98,7 +99,7 @@ from condobuyuq2026.presets import (
     save_example,
 )
 from condobuyuq2026.plotting.cache import MAX_AGE_DAYS, MAX_BYTES, cache_size, cached_plot, prune, remove_plots
-from condobuyuq2026.plotting.registry import PLOT_TYPES, render_plot
+from condobuyuq2026.plotting.registry import PLOT_TYPES, QUESTIONS, render_plot
 from condobuyuq2026.serialization import encode
 from condobuyuq2026.sessions import (
     delete_session,
@@ -636,8 +637,10 @@ def jurisdictions() -> Response:
 
 @app.get("/api/plot-types")
 def plot_types() -> Response:
-    return _json({"plot_types": [{"name": name, "description": spec.description, "owner_kind": spec.owner_kind}
-                                 for name, spec in PLOT_TYPES.items()]})
+    return _json({"plot_types": [{"name": name, "description": spec.description, "owner_kind": spec.owner_kind,
+                                  "title": spec.title, "question": spec.question}
+                                 for name, spec in PLOT_TYPES.items()],
+                  "questions": list(QUESTIONS)})
 
 
 @app.get("/api/plots")

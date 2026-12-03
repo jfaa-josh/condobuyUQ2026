@@ -410,7 +410,7 @@ def print_stale_forecast_models_warning(stale: list[str]) -> None:
     saved models."""
     print(
         f"WARNING: stale forecast_models not updated ({', '.join(stale)}) -- using the saved fits; update them on "
-        "the Inputs page (section 2) or turn on auto-update in Settings"
+        "the Inputs page (Forecast models) or turn on automatic updates in Settings"
     )
 
 

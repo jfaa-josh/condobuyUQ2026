@@ -10,6 +10,7 @@ import { $, button, el, labelled, row, say, table, td } from "../core/dom.js";
 import { fmtTime } from "../core/format.js";
 import { deck } from "../core/state.js";
 import { FORECAST, FORECAST_MODELS, fitStatus, forecastBusy, onForecastChange, updateForecast, updateNote } from "../sections/s02_forecast_models.js";
+import { sectionOrder } from "../layout.js";
 import { allSections } from "../sections/index.js";
 import { loadResultsLists, runLabel, vact, viz } from "./results.js";
 import { paintJobView } from "./run.js";
@@ -20,11 +21,11 @@ import { loadExampleList, srv } from "./sessions.js";
 export const dev = { runId: null, run: null, picks: {}, job: null, jobSection: null };
 
 export function renderDeveloper(host) {
-  const sections = allSections();
+  const order = sectionOrder(), sections = allSections().sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   const nav = el("nav", "nav"); nav.setAttribute("aria-label", "Developer sections");
   const ol = el("ol"); nav.append(ol);
-  [...sections.map((sec) => [sec.id, String(sec.n), sec.title]), ["general", "·", "General tools"]].forEach(([id, n, title]) => {
-    const li = el("li"), a = el("a"); a.href = "#/developer/dev-" + id; a.append(el("b", null, n), title); li.append(a); ol.append(li);
+  [...sections.map((sec) => [sec.id, sec.title]), ["general", "General tools"]].forEach(([id, title]) => {
+    const li = el("li"), a = el("a"); a.href = "#/developer/dev-" + id; a.append(title); li.append(a); ol.append(li);
   });
 
   const runSel = el("select"); runSel.id = "d-run";
@@ -36,7 +37,7 @@ export function renderDeveloper(host) {
   const list = el("div", "sections");
   sections.forEach((sec) => list.append(renderDevSection(sec)));
   const general = el("section", "deck-section"); general.id = "dev-general";
-  const gh = el("div", "sec-head"), h = el("h2"); h.append(el("span", "n", "·"), "General tools"); gh.append(h);
+  const gh = el("div", "sec-head"), h = el("h2"); h.append("General tools"); gh.append(h);
 
   const jobs = el("div", "panel");
   const jobsBox = el("div"); jobsBox.id = "d-jobs";
@@ -57,7 +58,7 @@ export function renderDeveloper(host) {
 function renderDevSection(sec) {
   const s = el("section", "deck-section"); s.id = "dev-" + sec.id;
   const head = el("div", "sec-head"), h = el("h2");
-  h.append(el("span", "n", String(sec.n)), sec.title); head.append(h, el("code", "eyebrow", sec.id));
+  h.append(sec.title); head.append(h, el("code", "eyebrow", sec.id + " · README 5." + sec.n));
   s.append(head);
   if (sec.id === "forecast_models") s.append(renderForecastTools());
   const panel = el("div", "panel"); panel.dataset.devSection = sec.id;
@@ -215,7 +216,7 @@ function renderPresets() {
     el("p", "hint", "Overwrites the example's inputs and input files with the current ones; its notes (where its values came from) are kept."),
     f2, row(button("Update this example", () => presetAct(updateExample), "danger")),
     el("div", "group-title", "Replace the default inputs"),
-    el("p", "hint", "The default inputs are what the GUI opens with: generic placeholders, plus section 13's real settings. Replacing them with real values defeats their purpose; use an example for that."),
+    el("p", "hint", "The default inputs are what the GUI opens with: generic placeholders, plus the real run settings. Replacing them with real values defeats their purpose; use an example for that."),
     f3, row(button("Replace the default inputs", () => presetAct(updateDefaults), "danger")), msg);
   return panel;
 }
