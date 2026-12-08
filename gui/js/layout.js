@@ -14,14 +14,15 @@ import { renderProgramSettings } from "./pages/settings.js";
 import { renderStart } from "./pages/start.js";
 
 export const PAGES = [
-  { id: "start", title: "Should you buy the condo, or rent and invest?", tab: false, render: renderStart,
-    lede: "Describe the condo and your finances, run the comparison, and see the chance that buying leaves you better off." },
+  { id: "start", title: "Should you buy the property?", tab: false, render: renderStart,
+    lede: "Describe the property and your finances, pick what buying is up against, and see the chance that buying leaves you better off." },
   { id: "sessions", title: "Sessions", wide: true, render: renderSessionsPage,
     lede: "A session is a saved set of inputs." },
   { id: "inputs", title: "Inputs", wide: true,
     groups: [
       { title: "What to compare", sections: ["scenario"] },
-      { title: "The condo and the loan", sections: ["acquisition", "financing", "carrying_costs"] },
+      { title: "Property information", sections: ["property"] },
+      { title: "Buying and the loan", sections: ["acquisition", "financing", "carrying_costs"] },
       { title: "Renting it out and using it", sections: ["rental_operations", "personal_use"] },
       { title: "Your taxes", sections: ["taxes"] },
       { title: "If you don't buy", sections: ["rent_reference", "capital_markets"] },

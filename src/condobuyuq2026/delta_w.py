@@ -86,6 +86,7 @@ from condobuyuq2026.context import RunContext
 from condobuyuq2026.models.prior_store import load_carrying_cost_prior_fit, load_market_value_change_magnitude
 from condobuyuq2026.carrying_costs import utilities_scenario_periods, market_value_periods_to_tax_periods
 from condobuyuq2026.models.periods import resolve_period
+from condobuyuq2026.horizon import year_count, year_end_month
 from condobuyuq2026.input_deck import (
     DERIVED_LATENT_COMPONENTS,
     MONTH_KEYS,
@@ -93,6 +94,7 @@ from condobuyuq2026.input_deck import (
     get_closing_date,
     get_derived_latents,
     get_outer_band,
+    get_comparison,
     get_personal_use_inputs,
     get_rent_reference_inputs,
     get_solver_settings,
@@ -301,21 +303,25 @@ def _flow_terms(scenario: dict[str, Any], factors: _Factors,
     # The condo's income-tax effect, paid at each scenario year's end (base schedule, without the fund).
     for year, tax in scenario["taxes"]["annual_schedule"]["tax"].items():
         if tax:
-            flows.append((int(year) * 12, float(tax), 0.0, None, {}, "income tax (condo)"))
+            flows.append((year_end_month(int(year), hm), float(tax), 0.0, None, {}, "income tax (property)"))
 
     furnishing = float(scenario["acquisition"].get("initial_furnishing") or 0.0)
     if furnishing:
         flows.append((0, furnishing, 0.0, None, {}, "furnishing"))
 
     # Alternate lodging (moves every month) and the lease (resets each closing anniversary); same math as
-    # grown_cost.project_grown_monthly_cost.
-    personal = get_personal_use_inputs(deck)
-    lease = get_rent_reference_inputs(deck)
-    for costs, latent, renew, sign, source in (
-        (personal["alternate_lodging_cost_by_month"], personal["alternate_lodging_growth_latent"], 1, 1.0,
-         "alternate lodging"),
-        (lease["lease_cost_by_month"], lease["lease_growth_latent"], LEASE_RENEWAL_MONTHS, -1.0, "lease"),
-    ):
+    # grown_cost.project_grown_monthly_cost. Only when the other side rents a place to live (scenario.comparison
+    # rent_and_invest): under invest_only your housing is the same either way, so neither side pays for it here.
+    housing = []
+    if get_comparison(deck) == "rent_and_invest":
+        personal = get_personal_use_inputs(deck)
+        lease = get_rent_reference_inputs(deck)
+        housing = [
+            (personal["alternate_lodging_cost_by_month"], personal["alternate_lodging_growth_latent"], 1, 1.0,
+             "alternate lodging"),
+            (lease["lease_cost_by_month"], lease["lease_growth_latent"], LEASE_RENEWAL_MONTHS, -1.0, "lease"),
+        ]
+    for costs, latent, renew, sign, source in housing:
         mu, _, loadings = factors.latent(latent)
         for h in range(hm):
             if costs[calendar[h]] > 0:
@@ -380,7 +386,7 @@ class _FundLedger:
         return sum(lot[2] for lot in self.lots)
 
     def _year(self, h: int) -> int:
-        return min(h // 12 + 1, self.hm // 12)
+        return min(h // 12 + 1, year_count(self.hm))
 
     def _realize(self, h: int, gain: float, held_months: int, liquidation: bool) -> None:
         key = "investment_ltcg" if held_months > LONG_TERM_HOLDING_MONTHS else "interest_income"  # ST = ordinary
@@ -460,7 +466,7 @@ def _run_ledger(scenario: dict[str, Any], reference_result: dict[str, Any], expe
                 factors: _Factors, ctx: RunContext) -> dict[str, Any]:
     """Runs the fund on the expected path with yearly taxes by holder (see _FundLedger)."""
     hm = factors.horizon_months
-    horizon_years = hm // 12
+    horizon_years = year_count(hm)  # the last holding year (short when hm isn't a whole number of years)
     deck = ctx.deck
     inputs = get_capital_markets_inputs(deck)
     taxes_inputs = get_taxes_inputs(deck)
@@ -688,7 +694,7 @@ def compute_delta_w(scenario: dict[str, Any], reference_result: dict[str, Any],
         breakeven_assessment, compound_factor, outcomes) -- see the module docstring;
       "flags": approximation warnings; "ci", "outer_ci"."""
     deck = ctx.deck
-    hm = int(scenario["horizon_years"]) * 12
+    hm = int(scenario["horizon_months"])
     factors = _Factors(hm, ctx)
     solver = get_solver_settings(deck)
     ci, outer_ci = factors.ci, get_outer_band(deck)

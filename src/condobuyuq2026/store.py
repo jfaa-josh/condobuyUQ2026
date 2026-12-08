@@ -196,9 +196,16 @@ class RunHandle:
     """One run's view of the store: what builders and stages write to and read back from during (and after) a
     run. Every write commits immediately, so a crashed run keeps what it got to."""
 
-    def __init__(self, store: Store, run_id: str) -> None:
+    def __init__(self, store: Store, run_id: str, model_prefix: str = "") -> None:
         self.store = store
         self.run_id = run_id
+        self.model_prefix = model_prefix
+
+    def scoped(self, model_prefix: str) -> RunHandle:
+        """The same run, with model names (and model-plot owners) under `model_prefix` -- how a run comparing several
+        closing dates keeps each date's models apart (pipeline.run; e.g. "c2026-10/"). Reads fall back to the
+        unprefixed name, so models every closing date shares (the forecast fits, derived latents) are found."""
+        return RunHandle(self.store, self.run_id, model_prefix)
 
     @property
     def _conn(self) -> sqlite3.Connection:
@@ -208,18 +215,25 @@ class RunHandle:
     def save_model(self, name: str, payload: Any) -> None:
         with self._conn:
             self._conn.execute("INSERT OR REPLACE INTO models (run_id, name, payload) VALUES (?, ?, ?)",
-                               (self.run_id, name, pack_json(payload)))
+                               (self.run_id, self.model_prefix + name, pack_json(payload)))
+
+    def _model_row(self, name: str) -> Any:
+        for candidate in dict.fromkeys((self.model_prefix + name, name)):
+            row = self._conn.execute("SELECT payload FROM models WHERE run_id = ? AND name = ?",
+                                     (self.run_id, candidate)).fetchone()
+            if row is not None:
+                return row
+        return None
 
     def load_model(self, name: str) -> Any:
-        row = self._conn.execute("SELECT payload FROM models WHERE run_id = ? AND name = ?",
-                                 (self.run_id, name)).fetchone()
+        row = self._model_row(name)
         if row is None:
-            raise FileNotFoundError(f"model {name!r} isn't in run {self.run_id} -- its build step hasn't run yet")
+            raise FileNotFoundError(f"model {self.model_prefix + name!r} isn't in run {self.run_id} -- its build step "
+                                    "hasn't run yet")
         return unpack_json(row[0])
 
     def has_model(self, name: str) -> bool:
-        return self._conn.execute("SELECT 1 FROM models WHERE run_id = ? AND name = ?",
-                                  (self.run_id, name)).fetchone() is not None
+        return self._model_row(name) is not None
 
     def copy_models_from(self, run_id: str) -> int:
         """Copies every model of run `run_id` into this run (byte for byte). Returns how many."""
@@ -272,7 +286,10 @@ class RunHandle:
 
     # -- plots --
     def save_plot(self, plot_type: str, owner: str, title: str, payload: dict[str, Any]) -> None:
-        """Plot data: the registered draw function's keyword arguments (minus save_path)."""
+        """Plot data: the registered draw function's keyword arguments (minus save_path). A model plot's owner
+        ("model:<name>") gets the handle's model prefix, like the model itself."""
+        if self.model_prefix and owner.startswith("model:"):
+            owner = "model:" + self.model_prefix + owner[len("model:"):]
         with self._conn:
             self._conn.execute(
                 "INSERT INTO plots (run_id, plot_type, owner, title, payload) VALUES (?, ?, ?, ?, ?)",

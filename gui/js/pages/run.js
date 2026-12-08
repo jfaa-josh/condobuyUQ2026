@@ -4,7 +4,9 @@
 import { api, pollJob } from "../core/api.js";
 import { $, button, el, row, say } from "../core/dom.js";
 import { fmtTime } from "../core/format.js";
+import { comparisonOf } from "../core/brand.js";
 import { deck } from "../core/state.js";
+import { sweptLists } from "../sections/s01_scenario.js";
 import { loadForecastFits } from "../sections/s02_forecast_models.js";
 import { blocksRun, countProblems, goToNextProblem, paintErrors, problemWords } from "./check.js";
 import { loadJobs } from "./developer.js";
@@ -41,17 +43,19 @@ export function renderRunControls(box) {
   const d = el("details", "sub"), log = el("pre", "log"); log.id = "run-log"; d.id = "run-log-box"; d.hidden = true;
   d.append(el("summary", null, "Show the log"), log);
   const bar = row(blocked, fix); bar.id = "run-blocked-row";
-  box.append(count, row(go, show), bar, msg, status, d,
+  const warn = el("ul", "warnlist run-warn"); warn.id = "run-warn";
+  box.append(count, warn, row(go, show), bar, msg, status, d,
     el("p", "hint", "Your changes are saved first. With automatic updates on (Settings), out-of-date forecasts are downloaded first."));
 }
 
-// What the open inputs will run: one buy scenario per sweep combination + one rent case per (horizon, state).
+// What the open inputs will run: one buy scenario per sweep combination + one case of the other side per (closing date,
+// holding time, tax home state).
 function runCounts() {
   const s = deck.scenario;
-  if (!s) return null;
-  const buy = [s.alternatives, s.horizon_years, s.residency_state, s.purchase_price, s.family_loan_repaid_at_sale, s.rental_manager, s.personal_use_plan]
-    .reduce((n, v) => n * v.length, 1);
-  return { buy, rent: s.horizon_years.length * s.residency_state.length };
+  if (!s || !s.horizon_months) return null;
+  const lists = sweptLists();
+  const buy = Object.values(lists).reduce((n, v) => n * v.length, 1);
+  return { buy, rent: s.closing_date.length * s.horizon_months.length * s.residency_state.length };
 }
 
 function elapsed(j) {
@@ -63,12 +67,17 @@ export function paintJob() {
   const go = $("#run-go");
   if (!go) return;
   const c = runCounts(), busy = isBusy(runJob), blocked = blocksRun();
-  $("#run-count").textContent = !c ? "" : c.buy ? "This works out " + c.buy + (c.buy === 1 ? " way" : " ways") + " of buying, against " + c.rent + (c.rent === 1 ? " way" : " ways") + " of renting. Change these under What to compare."
+  $("#run-count").textContent = !c ? "" : c.buy ? "This works out " + c.buy + (c.buy === 1 ? " way" : " ways") + " of buying, against " + c.rent + (c.rent === 1 ? " way" : " ways") + " of " + comparisonOf(deck).other + ". Change these under What to compare."
     : "Nothing to run yet.";
   go.disabled = busy || blocked || starting || !srv.checked;
   go.textContent = busy ? "Running…" : "Run";
   $("#run-blocked").textContent = blocked ? "Before it can run: " + problemWords(countProblems()) + "." : "";
   $("#run-blocked-row").hidden = !blocked;
+  // Warnings (e.g. tax residency) never block the run: they're shown above it.
+  const warn = $("#run-warn");
+  warn.textContent = "";
+  (srv.warnings || []).forEach((w) => warn.append(el("li", null, "Note: " + w.message)));
+  warn.hidden = !warn.children.length;
   $("#run-fix").hidden = !blocked;
   $("#run-show").hidden = !(runJob && runJob.status === "completed" && runJob.run_id);
   paintJobView(runJob, $("#run-status"), $("#run-log"), "");

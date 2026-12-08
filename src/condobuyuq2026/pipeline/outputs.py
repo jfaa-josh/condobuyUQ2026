@@ -33,7 +33,7 @@ from condobuyuq2026.input_deck import (
 from condobuyuq2026.paths import REPO_ROOT
 from condobuyuq2026.results import scenario_label
 
-SWEPT_FIELDS = ("alternative", "horizon_years", "residency_state", "purchase_price", "family_loan_repaid_at_sale",
+SWEPT_FIELDS = ("closing_date", "horizon_months", "residency_state", "purchase_price", "gift_or_loan_repaid_at_sale",
                 "rental_manager", "personal_use_plan")
 
 
@@ -48,8 +48,11 @@ def summary_table(run: dict[str, Any], ctx: RunContext) -> pd.DataFrame:
         overlay = dw["overlay"]
         rows.append({
             "scenario": scenario_label(scenario),
+            "comparison": scenario["comparison"],
             **{field: scenario[field] for field in SWEPT_FIELDS},
             "reference_id": scenario["reference_id"],
+            # The property state's statutory-residency test says this tax home is doubtful under this plan (taxes.py).
+            "residency_doubtful": bool(scenario["taxes"].get("residency_at_risk", False)),
             "p_buy_beats_rent": dw["p_buy_beats_rent"],
             "p_buy_beats_rent_with_special_assessments": overlay["p_buy_beats_rent"] if overlay["enabled"] else None,
             "delta_w_mean": dw["mean"],

@@ -7,7 +7,7 @@ description: >-
   A one-bedroom ski condo in Keystone (Summit County), Colorado, run as a short-term rental by a property
   manager, compared with renting nearby and investing; Florida residency. Real owner-statement, assessor
   and climate data; other values are illustrative.
-format_version: 3
+format_version: 4
 notes:
   - >-
     Most values are illustrative examples or placeholders, not elicited data: purchase prices, closing
@@ -34,11 +34,10 @@ notes:
     'Comms-Fees' (~4.8% of gross) and its mgmt_fee_fraction 0.50 its 50/50 owner split; company_b is an
     example full-service manager's quote whose fee covers channel commissions.
   - >-
-    carrying_costs.property_tax.market_value: validation_data_source holds the county assessor's actual
-    past reassessment of this unit, the 2023-2024 cycle (effective 2023, averaging window 2021-01..2022-06):
-    $523,800, hand-collected. initial_price 555,400 is the assessed value at closing (example closing
-    October 2026, first_reassessment_year 1 = January 2027). mill_levy local 0.038219 and school 0.015343
-    are example levies.
+    property.assessor_values: the county assessor's actual values of this unit. 2023 (averaging window
+    2021-01..2022-06): $523,800, hand-collected; 2025: $555,400, the value in effect at the example's October
+    2026 closing (the next reassessment is 2027). mill_levy local 0.038219 and school 0.015343 are example
+    levies. property.address is a placeholder.
   - >-
     carrying_costs.utilities: seasonal_data_source is Keystone, CO's monthly averages of the average daily
     high and low from Weather Spark climate normals (https://weatherspark.com/y/3543/), fetched 2026-09-29,
@@ -51,29 +50,50 @@ notes:
     value.
   - >-
     personal_use.plans: ski_and_summer = a ski week (jan), 3 June nights, a summer week (jul) and holidays
-    (dec); two_weeks = 14 nights, right at the IRC 280A line (rental class). scenario.family_loan_repaid_at_sale
+    (dec); two_weeks = 14 nights, right at the IRC 280A line (rental class). scenario.gift_or_loan_repaid_at_sale
     is [true]; [true, false] runs both.
   - >-
     exit.selling_costs: fixed_fees 1,500 = sell-side title/escrow; percent_of_price 0.06 = commission
     plus remaining closing costs (examples). capital_markets.dividends.yield 0.013 reflects the S&P 500's
     recent ~1.2-1.5%.
+  - >-
+    rental_operations.managers 'self' (manage it yourself, added 2026-12-07): channel_commission_fraction
+    0.03 is an illustrative host-side booking-site fee; no management fee. Not compared in this example.
+  - >-
+    property: bedrooms and bathrooms from the regional 1b/1ba estimate's unit type; the other records
+    (address, square feet, year built) are left blank.
 inputs:
   scenario:
-    reference: rent
-    alternatives: [buy]
-    horizon_years: [1, 5, 10]
+    comparison: rent_and_invest
+    gift_or_loan: true
+    rental_property: true
+    horizon_months: [12, 60, 120]
     residency_state: [FL]
-    property_state: CO
     purchase_price: [375000, 400000]
-    family_loan_repaid_at_sale: [true]
+    closing_date: [2026-10]
+    gift_or_loan_repaid_at_sale: [true]
     rental_manager: [vail_properties, company_b]
     personal_use_plan: [ski_and_summer, two_weeks]
-    closing_month: 10
-    closing_year: 2026
-  forecast_models:
-    general: bls_cpi_all_nsa
-    home_price: fred_denver_homes
-    market: yfinance_spx
+  property:
+    address: 123 Example Rd, Unit 1
+    property_type: condo
+    bedrooms: 1
+    bathrooms: 1
+    square_feet: null
+    year_built: null
+    state: CO
+    county: summit
+    municipality: keystone
+    percent_improved: 100
+    assessor_values:
+      - {year: 2023, value: 523800}
+      - {year: 2025, value: 555400}
+    mill_levy: {local: 0.038219, school: 0.015343}
+    hoa_annual_dues: 8700
+    hoa_annual_association_dues: 325
+    hoa_association_month: jan
+    heating_type: 1
+  forecast_models: {general: bls_cpi_all_nsa, home_price: fred_denver_homes, market: yfinance_spx}
   derived_latents:
     construction_cost: {market: 0.0, home_price: 0.6, general: 0.4}
     insurance: {market: 0.0, home_price: 0.9, general: 0.1}
@@ -82,10 +102,9 @@ inputs:
     utilities: {market: 0.3, home_price: 0.0, general: 0.7}
   acquisition:
     purchase_closing_costs: {fixed_fees: 2500, percent_of_price: 0.0}
-    percent_improved: 100
     personal_cash_at_closing: 200000
-    family_loan: 100000
     initial_furnishing: 0
+    gift_or_loan: 100000
   financing:
     mortgage_rate: {primary_residence: 0.0625, second_home: 0.065, investment: 0.0725}
     non_warrantable_premium: 0.0
@@ -93,15 +112,9 @@ inputs:
   carrying_costs:
     property_tax:
       market_value:
-        initial_price: 555400
         reassessment_frequency_years: 2
-        first_reassessment_year: 1
         latent: home_price
-        validation_data_source: example_condo_market_value_history.csv
-      mill_levy: {local: 0.038219, school: 0.015343}
     hoa_dues_annual:
-      initial_annual_dues: 8700
-      initial_annual_association_dues: 325
       growth: {latent: construction_cost}
     special_assessment:
       annual_rate: 0.05
@@ -129,7 +142,6 @@ inputs:
         sewer: {weight: 0.1, occupancy_fraction: 0.5}
         trash: {weight: 0.0, occupancy_fraction: 0.0}
         internet: {weight: 0.0, occupancy_fraction: 0.0}
-      heating_type: 1
       heating_share: 0.55
       occupied_setpoint_f: 68
       vacant_setpoint_f: 50
@@ -142,6 +154,7 @@ inputs:
       growth: {latent: maintenance}
   rental_operations:
     managers:
+      - {name: self, managed_by: self, channel_commission_fraction: 0.03, mgmt_fee_fraction: 0.0}
       - name: vail_properties
         managed_by: company
         channel_commission_fraction: 0.048
@@ -256,7 +269,6 @@ inputs:
       dec: 3200
     alternate_lodging_growth_latent: adr
   taxes:
-    jurisdiction: {state: CO, county: summit, municipality: keystone}
     filing_status: mfj
     household_agi: 450000
     other_itemized_deductions: 0

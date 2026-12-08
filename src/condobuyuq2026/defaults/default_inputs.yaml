@@ -3,20 +3,37 @@
 # Change it on the GUI's Developer page ("Update the default inputs") or by hand. What each field means:
 # README.md, section 5 ("Input reference"). Worked, realistic inputs: src/condobuyuq2026/examples/.
 
-format_version: 3
+format_version: 4
 inputs:
   scenario:
-    reference: rent
-    alternatives: [buy]
-    horizon_years: [1]
+    comparison: rent_and_invest
+    gift_or_loan: false
+    rental_property: true
+    horizon_months: [12]
     residency_state: []
-    property_state: ''
     purchase_price: [0]
-    family_loan_repaid_at_sale: [true]
+    closing_date: [2026-01]
+    gift_or_loan_repaid_at_sale: [true]
     rental_manager: [manager_1]
     personal_use_plan: [plan_1]
-    closing_month: 1
-    closing_year: 2026
+  property:
+    address: ''
+    property_type: null
+    bedrooms: null
+    bathrooms: null
+    square_feet: null
+    year_built: null
+    state: null
+    county: null
+    municipality: null
+    percent_improved: 0
+    assessor_values:
+      - {year: 2026, value: 0}
+    mill_levy: {local: 0.0, school: 0.0}
+    hoa_annual_dues: 0
+    hoa_annual_association_dues: 0
+    hoa_association_month: jan
+    heating_type: 0
   forecast_models: {general: '', home_price: '', market: ''}
   derived_latents:
     construction_cost: {market: 0.0, home_price: 0.0, general: 0.0}
@@ -26,10 +43,9 @@ inputs:
     utilities: {market: 0.0, home_price: 0.0, general: 0.0}
   acquisition:
     purchase_closing_costs: {fixed_fees: 0, percent_of_price: 0.0}
-    percent_improved: 0
     personal_cash_at_closing: 0
-    family_loan: 0
     initial_furnishing: 0
+    gift_or_loan: 0
   financing:
     mortgage_rate: {primary_residence: 0.0, second_home: 0.0, investment: 0.0}
     non_warrantable_premium: 0.0
@@ -37,15 +53,9 @@ inputs:
   carrying_costs:
     property_tax:
       market_value:
-        initial_price: 0
         reassessment_frequency_years: 1
-        first_reassessment_year: 1
         latent: home_price
-        validation_data_source: ''
-      mill_levy: {local: 0.0, school: 0.0}
     hoa_dues_annual:
-      initial_annual_dues: 0
-      initial_annual_association_dues: 0
       growth: {latent: construction_cost}
     special_assessment:
       annual_rate: 0.0
@@ -68,7 +78,6 @@ inputs:
         sewer: {weight: 0.0, occupancy_fraction: 0.0}
         trash: {weight: 0.0, occupancy_fraction: 0.0}
         internet: {weight: 0.0, occupancy_fraction: 0.0}
-      heating_type: 0
       heating_share: 0.0
       occupied_setpoint_f: 0
       vacant_setpoint_f: 0
@@ -81,6 +90,7 @@ inputs:
       growth: {latent: maintenance}
   rental_operations:
     managers:
+      - {name: self, managed_by: self, channel_commission_fraction: 0.0, mgmt_fee_fraction: 0.0}
       - name: manager_1
         managed_by: company
         channel_commission_fraction: 0.0
@@ -126,7 +136,6 @@ inputs:
       dec: 0
     alternate_lodging_growth_latent: adr
   taxes:
-    jurisdiction: {state: null, county: null, municipality: null}
     filing_status: mfj
     household_agi: 0
     other_itemized_deductions: 0

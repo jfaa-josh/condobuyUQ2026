@@ -4,9 +4,10 @@
 // them on the server.
 
 import { $, el } from "../core/dom.js";
+import { paintBrand } from "../core/brand.js";
 import { changed, deck } from "../core/state.js";
 import { helpText, renderField } from "../inputs/fields.js";
-import { PAGES, pageSections } from "../layout.js";
+import { INPUTS_PAGE, PAGES, pageSections } from "../layout.js";
 import { allSections } from "../sections/index.js";
 import { inputsChanged, paintErrors } from "./check.js";
 import { paintJob } from "./run.js";
@@ -17,6 +18,7 @@ export let building = false;
 const shown = {};  // {page id: the section it shows}
 
 export function refresh() {
+  paintBrand(deck);
   previews.forEach(paintPreview);
   repaints.forEach((fn) => fn());
   paintJob();
@@ -75,16 +77,34 @@ export function renderSection(sec) {
   s.append(head, intro);
   const panel = el("div", "panel");
   if (sec.custom) sec.custom(panel);
+  // `when` (a section, group or field): shown only while it returns true, e.g. a switch under What to compare.
+  const showWhen = (node, when) => { if (when) repaints.push(() => { node.hidden = !when(); }); };
   (sec.groups || []).forEach((g) => {
-    panel.append(el("h3", "group-title", g.title));
+    const grp = el("div", "group");
+    grp.append(el("h3", "group-title", g.title));
+    if (g.intro) grp.append(el("p", "hint group-intro", g.intro));
     const fields = el("div", "fields");
     g.fields.forEach((f) => {
       const node = renderField(f, changed);
       if (node._repaint) repaints.push(node._repaint);
+      showWhen(node, f.when);
       fields.append(node);
     });
-    panel.append(fields);
+    grp.append(fields);
+    showWhen(grp, g.when);
+    panel.append(grp);
   });
+  if (sec.when) {
+    const off = el("div", "panel off-note"), link = el("a", null, "What to compare"); link.href = "#/" + INPUTS_PAGE + "/scenario";
+    off.append(el("p", null, sec.offText || "Not used with your choices under "), link);
+    s.append(off);
+    repaints.push(() => {
+      const on = sec.when();
+      panel.hidden = intro.hidden = !on; off.hidden = on;
+      document.querySelectorAll('.side-nav a[data-sec="' + sec.id + '"]').forEach((a) => { a.parentElement.hidden = !on; });
+      document.querySelectorAll('.side-pick option[value="' + sec.id + '"]').forEach((o) => { o.hidden = o.disabled = !on; });
+    });
+  }
   if (sec.preview) {
     const pv = el("div", "preview"), ph = el("div", "sec-head");
     ph.append(el("h3", null, "Quick check"), el("span", "hint", "approximate; the run does the real math"));
@@ -98,11 +118,18 @@ export function renderSection(sec) {
 }
 
 // Back / Next under a section of a one-at-a-time page.
-function stepper(page, ids, i, titles) {
+// Sections switched off (a section's `when`) are skipped.
+function stepper(page, ids, i, titles, byId) {
   const bar = el("nav", "stepper"); bar.setAttribute("aria-label", "Previous and next section");
   const link = (href, text, cls) => { const a = el("a", "btn " + cls, text); a.href = href; return a; };
-  bar.append(i > 0 ? link("#/" + page.id + "/" + ids[i - 1], "← " + titles[ids[i - 1]], "ghost") : el("span"),
-    i < ids.length - 1 ? link("#/" + page.id + "/" + ids[i + 1], titles[ids[i + 1]] + " →", "ghost") : link("#/run", "Run →", ""));
+  const on = (id) => !byId[id].when || byId[id].when();
+  const paint = () => {
+    const prev = ids.slice(0, i).filter(on).pop(), next = ids.slice(i + 1).find(on);
+    bar.textContent = "";
+    bar.append(prev ? link("#/" + page.id + "/" + prev, "← " + titles[prev], "ghost") : el("span"),
+      next ? link("#/" + page.id + "/" + next, titles[next] + " →", "ghost") : link("#/run", "Run →", ""));
+  };
+  paint(); repaints.push(paint);
   return bar;
 }
 
@@ -120,7 +147,7 @@ export function buildSections() {
       ids.forEach((id, i) => {
         if (!byId[id]) throw new Error("layout.js names an unknown section: " + id);
         const node = renderSection(byId[id]);
-        if (p.groups) node.append(stepper(p, ids, i, titles));
+        if (p.groups) node.append(stepper(p, ids, i, titles, byId));
         host.append(node);
       });
       if (p.groups) showSection(p.id, shown[p.id]);

@@ -57,7 +57,7 @@ PLOT_TYPES: dict[str, PlotType] = {
     # --- Should I buy? ---
     "delta_w_distribution": PlotType(
         f"{_RS}:draw_delta_w_distribution",
-        "Every likely gain or loss from buying instead of renting, and the chance that buying wins", "buy",
+        "Every likely gain or loss from buying instead of the other side, and the chance that buying wins", "buy",
         title="How much better or worse buying turns out", question=_BUY),
     "run_summary": PlotType(
         f"{_RS}:draw_run_summary",
@@ -66,7 +66,7 @@ PLOT_TYPES: dict[str, PlotType] = {
     "delta_w_components": PlotType(
         f"{_RS}:draw_delta_w_components",
         "What you own at the sale on each side, on average", "buy",
-        title="Where your wealth ends up: buying and renting", question=_BUY),
+        title="Where your wealth ends up: buying and the other side", question=_BUY),
     "delta_w_variance_breakdown": PlotType(
         f"{_RS}:draw_delta_w_variance_breakdown",
         "Which unknowns move the gain or loss the most", "buy",
@@ -78,7 +78,7 @@ PLOT_TYPES: dict[str, PlotType] = {
     "portfolio": PlotType(
         f"{_RS}:draw_portfolio",
         "The invested portfolio if you rent, and its taxes", "rent",
-        title="If you rent: your investments", question=_BUY),
+        title="If you don't buy: your investments", question=_BUY),
     # --- Costs ---
     "total_carrying_costs": PlotType(
         f"{_RS}:draw_total_carrying_costs",
@@ -128,8 +128,8 @@ PLOT_TYPES: dict[str, PlotType] = {
     # --- Taxes and the sale ---
     "tax_effects_by_year": PlotType(
         f"{_RS}:draw_tax_effects_by_year",
-        "How owning the condo changes your income tax each year and at the sale", "buy",
-        title="The condo's effect on your taxes", question=_TAXES),
+        "How owning the property changes your income tax each year and at the sale", "buy",
+        title="The property's effect on your taxes", question=_TAXES),
     "sale_proceeds": PlotType(
         f"{_RS}:draw_sale_proceeds",
         "The sale price, then everything taken out of it", "buy",

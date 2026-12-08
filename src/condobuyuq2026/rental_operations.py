@@ -22,6 +22,7 @@ import pandas as pd
 from scipy.stats import norm
 
 from condobuyuq2026.context import RunContext
+from condobuyuq2026.horizon import holding_years
 from condobuyuq2026.input_deck import (
     MONTH_KEYS,
     get_closing_date,
@@ -29,6 +30,7 @@ from condobuyuq2026.input_deck import (
     get_rental_manager,
     get_rental_operations_inputs,
     get_report_quantiles,
+    rental_enabled,
 )
 from condobuyuq2026.models.fits import get_growth_fit
 from condobuyuq2026.models.ou import project_term_structure
@@ -98,6 +100,11 @@ def _sum_moments(mu: np.ndarray, cov: np.ndarray, index: np.ndarray) -> tuple[fl
     return mean, max(variance, 0.0)
 
 
+# The "manager" of a property that isn't rented out: no fees, you keep everything (of nothing).
+NO_MANAGER: dict[str, Any] = {"name": None, "managed_by": None, "channel_commission_fraction": 0.0, "mgmt_fee_fraction": 0.0,
+              "keep_fraction": 1.0}
+
+
 def compute_rental_operations(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """Projects one scenario's rental nights, ADR, gross revenue, fees and net rental income over its
     horizon (see the MODEL comment above). Returns:
@@ -108,12 +115,17 @@ def compute_rental_operations(scenario: dict[str, Any], ctx: RunContext) -> dict
       "horizon": {"gross_mean", "gross_sd", "net_mean", gross_*/net_* bands};
       "fees": {"manager", "channel_commission_fraction", "mgmt_fee_fraction", "keep_fraction"} (the scenario's
         rental_manager, see input_deck.get_rental_manager); "personal_use_plan" (the plan whose nights you keep
-        for yourself). scenario needs "horizon_years", "rental_manager" and "personal_use_plan";
+        for yourself). scenario needs "horizon_months", "rental_manager" and "personal_use_plan";
       "ci", "outer_ci"; "terms" (the log-space structure, for the ΔW stage -- see the comment at the return)."""
     deck = ctx.deck
-    inputs = get_rental_operations_inputs(deck)
-    manager = get_rental_manager(scenario, deck)
-    priors = load_rental_priors(ctx)
+    renting = rental_enabled(deck)
+    # Not rented out: the rental inputs aren't used (or checked); "general" just gives the growth a valid latent.
+    inputs: dict[str, Any] = get_rental_operations_inputs(deck) if renting else {"occupancy_adr_correlation": 0.0,
+                                                                  "adr_growth_latent": "general"}
+    # Not rented out (scenario.rental_property off): no manager, no priors, every month inactive -- the same
+    # result shape with zero revenue, so the later stages need no special case.
+    manager = get_rental_manager(scenario, deck) if renting else NO_MANAGER
+    priors = load_rental_priors(ctx) if renting else None
     rentable = rentable_nights_by_month(ctx, scenario["personal_use_plan"])
     closing_month = get_closing_date(deck)["closing_month"]
     report_quantiles = get_report_quantiles(deck)
@@ -122,7 +134,7 @@ def compute_rental_operations(scenario: dict[str, Any], ctx: RunContext) -> dict
     quantiles = {"median": 0.5, "lo": ci[0], "hi": ci[1], "lo_outer": outer_ci[0], "hi_outer": outer_ci[1]}
     rho = inputs["occupancy_adr_correlation"]
 
-    horizon_months = int(scenario["horizon_years"]) * 12
+    horizon_months = int(scenario["horizon_months"])
     # The adr latent's growth factor from closing (h = 0 -> 1): median path and log-variance by month.
     growth = project_term_structure(get_growth_fit(inputs["adr_growth_latent"], ctx), 1.0, horizon_months, ci=ci)
     growth_mu = np.log(growth["median"].to_numpy())
@@ -131,6 +143,9 @@ def compute_rental_operations(scenario: dict[str, Any], ctx: RunContext) -> dict
     # Year-1 capped nights per calendar month (no growth on nights).
     nights_effective: dict[str, dict[str, float] | None] = {}
     for m in MONTH_KEYS:
+        if priors is None:
+            nights_effective[m] = None
+            continue
         occupancy = priors["occupancy"][m]
         if occupancy["hard_zero"] or rentable[m] <= 0:
             nights_effective[m] = None
@@ -150,9 +165,9 @@ def compute_rental_operations(scenario: dict[str, Any], ctx: RunContext) -> dict
     for h in range(horizon_months):
         m = MONTH_KEYS[(closing_month - 1 + h) % 12]
         nights = nights_effective[m]
-        adr = priors["adr"][m]
+        adr = priors["adr"][m] if priors is not None else None
         row: dict[str, Any] = {"h": h, "calendar_month": m, "year": int(years[h])}
-        if nights is None or adr["hard_zero"]:
+        if nights is None or adr is None or adr["hard_zero"]:
             row.update({f"{k}_{band}": 0.0 for k in ("nights", "gross") for band in (*BAND_NAMES, "mean")})
             row.update({f"adr_{band}": math.nan for band in (*BAND_NAMES, "mean")})
             rows.append(row)
@@ -202,7 +217,7 @@ def compute_rental_operations(scenario: dict[str, Any], ctx: RunContext) -> dict
         return out
 
     annual_rows = []
-    for year in range(1, int(scenario["horizon_years"]) + 1):
+    for year in holding_years(horizon_months):  # a short final year sums only its months
         index = np.flatnonzero(years == year)
         summary = summarize(index)
         gross_mean = summary["gross_mean"]

@@ -59,7 +59,7 @@ def build_manager_comparison(ctx: RunContext) -> dict[str, Any]:
     rentable = rentable_nights_by_month(ctx, plan)
 
     year_1 = compute_rental_operations(
-        {"horizon_years": 1, "rental_manager": managers[0]["name"], "personal_use_plan": plan}, ctx
+        {"horizon_months": 12, "rental_manager": managers[0]["name"], "personal_use_plan": plan}, ctx
     )["annual"].loc[1]
     bands = ("median", "lo", "hi", "lo_outer", "hi_outer")
     pooled_gross = {"mean": float(year_1["gross_mean"]), **{b: float(year_1[f"gross_{b}"]) for b in bands}}

@@ -11,7 +11,7 @@ import { deck } from "../core/state.js";
 export function section13() {
   return {
     n: 13, id: "run", title: "How results are calculated",
-    intro: "How a run reports results and how precisely it computes them. Nothing here describes the condo or your finances. Saved with each session.",
+    intro: "How a run reports results and how precisely it computes them. Nothing here describes the property or your finances. Saved with each session.",
     more: "Models are projected as far as your longest comparison (Years until you sell), so there's no setting for that. Every run saves its inputs, models, results and plot data in one database (workspace/condobuy.sqlite), so it can be rerun exactly.",
     groups: [
       { title: "Ranges shown", fields: [
@@ -129,13 +129,13 @@ export function previewRun(box) {
   const checks = runChecks();
   const pills = el("div", "ids key");
   checks.forEach(([label, ok]) => pills.append(el("span", "pill " + (ok ? "ok" : "bad"), (ok ? "✓ " : "✗ ") + label)));
-  const maxH = Math.max(...s.horizon_years);
+  const maxH = Math.max(...s.horizon_months) / 12;
   // ΔW shape cost relative to the default grouping, for the longest horizon: ~ (pieces)^4, pieces ∝ months / grouping.
   const pieces = (g) => 2 * 8 * Math.ceil(maxH * 12 / g) + 2;
   const rel = Math.pow(pieces(sv.delta_w_moment_grouping_months) / pieces(12), 4);
   const stats = el("div", "stat-row");
   [[pct(q[0], 1) + "–" + pct(q[q.length - 1], 1), "likely range"], [pct(r.outer_band.lo, 1) + "–" + pct(r.outer_band.hi, 1), "wide range"],
-   [maxH * 12 + " months", "projected (your longest comparison)"],
+   [Math.round(maxH * 12) + " months", "projected (your longest comparison)"],
    [rel < 1.05 && rel > 0.95 ? "default" : (rel >= 1 ? "~" + Math.round(rel).toLocaleString() + "× slower" : "~" + (1 / rel).toFixed(0) + "× faster"), "run time, against yearly grouping"]]
     .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, v), el("small", null, l)); stats.append(d); });
   box.append(stats, pills, bandSketch(),

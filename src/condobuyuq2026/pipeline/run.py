@@ -27,12 +27,13 @@ from condobuyuq2026.freshness import (
 )
 from condobuyuq2026.input_deck import (
     DERIVED_LATENT_COMPONENTS,
+    deck_for_closing,
+    get_closing_dates,
     get_forecast_model_name,
-    get_market_value_config,
+    get_property_address,
     get_utilities_prior_config,
     validate_deck,
 )
-from condobuyuq2026.models.market_value import load_market_value_history
 from condobuyuq2026.models.utilities import load_temperature_seasonal_data
 from condobuyuq2026.pipeline.outputs import collect_warnings, finish_run, summary_table
 from condobuyuq2026.presets import load_example
@@ -46,7 +47,8 @@ from condobuyuq2026.reporting import (
     print_stale_forecast_models_warning,
 )
 from condobuyuq2026.results import reference_label, save_run_summary, scenario_label
-from condobuyuq2026.scenarios import get_scenario_set
+from condobuyuq2026.scenarios import get_scenario_set, upgrade_case_fields
+from condobuyuq2026.sessions import migrate_deck
 from condobuyuq2026.store import Store
 from condobuyuq2026.workspace import Workspace
 
@@ -73,14 +75,35 @@ def _buy_case(scenario: dict[str, Any], rent: Case | None) -> Case:
                 reference_id=scenario["reference_id"])
 
 
-def run_cases(ctx: RunContext) -> dict[str, Any]:
-    """S5 + S6: the scenario set, then each buy scenario's rent case (once per reference_id, before the first buy
-    scenario that uses it) and the buy scenario itself, stage by stage. Returns {"reference_cases",
-    "reference_results", "scenarios"} (each scenario dict carrying every stage's result)."""
+def closing_context(ctx: RunContext, closing_date: str) -> RunContext:
+    """The context every stage of one closing date's scenarios runs in: the inputs with that ONE closing date
+    (input_deck.deck_for_closing) and, when the run compares several closing dates, the run's models under the
+    prefix "c<closing_date>/" (store.RunHandle.scoped), so each date's closing-dependent models are kept apart."""
+    several = len(get_closing_dates(ctx.deck)) > 1
+    run = ctx.run.scoped(f"c{closing_date}/" if several else "") if ctx.run is not None else None
+    return dataclasses.replace(ctx, deck=deck_for_closing(ctx.deck, closing_date), run=run)
+
+
+def run_builds(stages: list[Any], ctx: RunContext) -> dict[str, Any]:
+    """Runs the build stages that apply to these inputs, in order; returns {name: summary}."""
+    builds: dict[str, Any] = {}
+    for stage in stages:
+        if not stage.applies(ctx.deck):
+            continue
+        builds[stage.name] = stage.build(ctx)
+        if stage.report is not None:
+            stage.report(builds[stage.name])
+    return builds
+
+
+def run_cases(ctx: RunContext, reference_cases: dict[int, dict[str, Any]], scenarios: list[dict[str, Any]]) -> None:
+    """S6 for one closing date's scenarios (ctx = closing_context): each buy scenario's rent case (once per
+    reference_id, before the first buy scenario that uses it) and the buy scenario itself, stage by stage (only the
+    stages that apply to these inputs). Each scenario dict ends up carrying every stage's result."""
     run = ctx.require_run()
-    reference_cases, scenarios = get_scenario_set(ctx)
     rent_cases: dict[int, Case] = {}
-    rent_stages, buy_stages = case_stages("rent"), case_stages("buy")
+    rent_stages = [s for s in case_stages("rent") if s.applies(ctx.deck)]
+    buy_stages = [s for s in case_stages("buy") if s.applies(ctx.deck)]
     buy_stage_names = {s.name for s in buy_stages}
     for scenario in scenarios:
         reference_id = scenario["reference_id"]
@@ -98,26 +121,32 @@ def run_cases(ctx: RunContext) -> dict[str, Any]:
         for stage in buy_stages:
             run_stage(stage, case, ctx)
         print()  # blank line -- groups this scenario's reference/alternative/result together
-    return {"reference_cases": reference_cases,
-            "reference_results": {rid: case.results for rid, case in rent_cases.items()},
-            "scenarios": scenarios}
 
 
 def run_pipeline(ctx: RunContext, stale_forecasts: list[str], started: datetime) -> dict[str, Any]:
-    """A full run (see the module docstring); ctx has its run attached. Marks the run completed (with its manifest)
-    and returns the manifest."""
-    builds: dict[str, Any] = {}
-    for stage in ordered(BUILD_STAGES):
-        builds[stage.name] = stage.build(ctx)
-        if stage.report is not None:
-            stage.report(builds[stage.name])
+    """A full run (see the module docstring); ctx has its run attached. The build stages that don't depend on the
+    closing date run once; then, for each closing date (scenario.closing_date), the closing-dependent builds and
+    that date's scenarios (closing_context). Marks the run completed (with its manifest) and returns the manifest."""
+    stages = ordered(BUILD_STAGES)
+    shared = run_builds([s for s in stages if not s.per_closing], ctx)
     print()
-    run = run_cases(ctx)
+    reference_cases, scenarios = get_scenario_set(ctx)
+    warnings: list[dict[str, str]] = []
+    for closing in get_closing_dates(ctx.deck):
+        date = closing["closing_date"]
+        cctx = closing_context(ctx, date)
+        builds = {**shared, **run_builds([s for s in stages if s.per_closing], cctx)}
+        print()
+        mine = [s for s in scenarios if s["closing_date"] == date]
+        run_cases(cctx, reference_cases, mine)
+        for warning in collect_warnings({"scenarios": mine}, stale_forecasts, builds.get("rental_priors", {}),
+                                        builds["carrying_cost_priors"], cctx, builds["forecast_checks"]):
+            if warning not in warnings:
+                warnings.append(warning)
+    run = {"reference_cases": reference_cases, "scenarios": scenarios}
     table = summary_table(run, ctx)
     save_run_summary(table, ctx)
     print_run_summary_report(len(table))
-    warnings = collect_warnings(run, stale_forecasts, builds["rental_priors"], builds["carrying_cost_priors"], ctx,
-                                builds["forecast_checks"])
     manifest = finish_run(run, ctx, started, warnings)
     print_run_manifest_report(manifest, len(warnings), ctx.require_run().store.path)
     return manifest
@@ -155,13 +184,11 @@ def preflight(ctx: RunContext) -> list[dict[str, str]]:
         if not raw.exists():
             problems.append({"path": where, "message": f"{where}: no raw data for {model_name!r} in the workspace "
                              f"({workspace.relative(raw)}); fetch it with Update now under Forecast models (run/manual/{script})"})
+    first = closing_context(ctx, get_closing_dates(deck)[0]["closing_date"])  # the files don't depend on the date
     file_checks: list[tuple[str, Any]] = [
         ("carrying_costs.utilities.seasonal_data_source",
-         lambda: load_temperature_seasonal_data(get_utilities_prior_config(deck)["seasonal_data_source"], ctx)),
+         lambda: load_temperature_seasonal_data(get_utilities_prior_config(deck)["seasonal_data_source"], first)),
     ]
-    if get_market_value_config(deck)["validation_data_source"]:
-        file_checks.append(("carrying_costs.property_tax.market_value.validation_data_source",
-                            lambda: load_market_value_history(ctx)))
     for where, load in file_checks:
         try:
             load()
@@ -175,8 +202,9 @@ def execute_run(ctx: RunContext, refresh: bool = False) -> dict[str, Any]:
     (raises PreflightError listing every problem, before anything is written), the forecast-data freshness check
     (refresh=True first updates stale fits -- live API calls, the GUI's auto_update_forecasts setting -- and a fit
     still stale after that is a warning), a new "scenario_run" in the
-    run database (inputs snapshot = the deck; session recorded if any), run_pipeline, and "failed" status on any
-    exception. Returns the manifest. Used by the API server and run_example."""
+    run database (inputs snapshot = the deck; session recorded if any; label = the property's address, then where
+    the inputs came from when that isn't a session -- user 2026-12-07: the address names the runs), run_pipeline,
+    and "failed" status on any exception. Returns the manifest. Used by the API server and run_example."""
     started = datetime.now().astimezone()
     problems = preflight(ctx)
     if problems:
@@ -190,7 +218,8 @@ def execute_run(ctx: RunContext, refresh: bool = False) -> dict[str, Any]:
     if stale_forecasts:
         print_stale_forecast_models_warning(stale_forecasts)
     with Store(ctx.workspace) as store:
-        run = store.start_run("scenario_run", label=ctx.source, inputs_json=json.dumps(ctx.deck),
+        label = " · ".join(part for part in (get_property_address(ctx.deck), ctx.source) if part) or None
+        run = store.start_run("scenario_run", label=label, inputs_json=json.dumps(ctx.deck),
                               session_id=ctx.session[0] if ctx.session else None,
                               session_revision=ctx.session[1] if ctx.session else None)
         ctx = dataclasses.replace(ctx, run=run)
@@ -239,19 +268,29 @@ def rerun_stage(source_run_id: str, stage_name: str, case_key: str | None = None
         label = f"{stage_name}" + (f" {case_kind}:{case_key}" if case_key else "") + f" from {source_run_id}"
         new = store.start_run("stage_run", label=label, inputs_json=inputs_json)
         new.copy_models_from(source_run_id)
-        ctx = RunContext(deck=json.loads(inputs_json), workspace=workspace, run=new)
+        folder = workspace.input_files_dir  # an old run's input files (its CSV of past assessor's values)
+        files = {f.name: f.read_bytes() for f in folder.iterdir() if f.is_file()} if folder.is_dir() else {}
+        ctx = RunContext(deck=migrate_deck(json.loads(inputs_json), files), workspace=workspace, run=new)
         try:
             if case_key is None:
                 build = find_stage(stage_name)
                 if isinstance(build, CaseStage):
                     raise ValueError(f"{stage_name!r} is a case stage: pass case_key")
-                result = build.build(ctx)
+                if not build.applies(ctx.deck):
+                    raise ValueError(f"{stage_name!r} doesn't apply to this run's inputs (switched off)")
+                if build.per_closing:  # once per closing date, as the run built it
+                    result = {c["closing_date"]: build.build(closing_context(ctx, c["closing_date"]))
+                              for c in get_closing_dates(ctx.deck)}
+                    if len(result) == 1:
+                        result = next(iter(result.values()))
+                else:
+                    result = build.build(ctx)
             else:
                 stage = find_stage(stage_name, case_kind)
                 assert isinstance(stage, CaseStage)
                 case = load_case(source, case_kind, case_key, stage)
                 new.save_case(case.kind, case.key, source.load_case(case_kind, case_key))
-                result = run_stage(stage, case, ctx)
+                result = run_stage(stage, case, closing_context(ctx, case.data["closing_date"]))
             new.finish("completed")
         except BaseException:
             new.finish("failed")
@@ -263,20 +302,31 @@ def load_case(run: Any, case_kind: str, case_key: str, stage: CaseStage) -> Case
     """A case rebuilt from a saved run: its fields plus every upstream stage result `stage` needs (and, for a buy
     case, its rent case with the rent results it needs)."""
     same, rent_needs = _closure(stage)
-    fields = run.load_case(case_kind, case_key)
+    saved = run.load_case(case_kind, case_key)
+    fields = upgrade_case_fields(saved)  # an old run's fields in today's shape (scenarios.upgrade_case_fields)
     reference_id = fields.get("reference_id")
     if case_kind == "rent":
         case = Case("rent", case_key, {k: v for k, v in fields.items() if k != "reference_id"}, reference_id=reference_id)
     else:
         rent = None
         if rent_needs:
-            rent_key = reference_label(reference_id, fields)
-            rent_fields = run.load_case("rent", rent_key)
+            if reference_id is None:
+                raise ValueError(f"saved buy case {case_key!r} has no reference_id: can't find its rent case")
+            rent_key = _rent_key_of(run, int(reference_id), saved)
+            rent_fields = upgrade_case_fields(run.load_case("rent", rent_key))
             rent = Case("rent", rent_key, {k: v for k, v in rent_fields.items() if k != "reference_id"},
                         reference_id=reference_id)
             for name in rent_needs:
                 rent.results[name] = run.load_stage_result("rent", rent_key, name)
-        case = _buy_case(dict(fields), rent)
+        case = Case("buy", case_key, fields, results=fields, rent=rent, reference_id=reference_id)
     for name in same:
         case.results[name] = run.load_stage_result(case_kind, case_key, name)
     return case
+
+
+def _rent_key_of(run: Any, reference_id: int, buy_fields: dict[str, Any]) -> str:
+    """The saved key of the rent case a buy case pairs with: the one whose saved reference_id matches."""
+    for key in run.case_keys("rent"):
+        if run.load_case("rent", key).get("reference_id") == reference_id:
+            return key
+    return reference_label(reference_id, buy_fields)

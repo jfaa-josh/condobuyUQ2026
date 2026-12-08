@@ -43,7 +43,7 @@ def compute_personal_use(scenario: dict[str, Any], ctx: RunContext) -> dict[str,
     projection = project_grown_monthly_cost(
         inputs["alternate_lodging_cost_by_month"],
         inputs["alternate_lodging_growth_latent"],
-        int(scenario["horizon_years"]),
+        int(scenario["horizon_months"]),
         "lodging",
         ctx,
     )

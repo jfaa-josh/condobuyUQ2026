@@ -6,34 +6,25 @@ import { el, row, table, td } from "../core/dom.js";
 import { DAYS, MONTH_KEYS, mean, pct, usd } from "../core/format.js";
 import { accept, note, reject } from "../core/invalid.js";
 import { deck } from "../core/state.js";
-import { latentOptions } from "../inputs/approx.js";
+import { assessorValueAtClosing, firstClosing, latentOptions } from "../inputs/approx.js";
 import { monthGrid, numInput, removeButton, sumPill } from "../inputs/fields.js";
 import { propertyTaxFor } from "../inputs/tax.js";
 import { repaints } from "../pages/inputs.js";
 
 export function section06() {
-  const driver = (path, label, extra) => ({ path, label: label || "Grows with", kind: "constant", type: "select", options: latentOptions().concat(extra || []) });
+  const driver = (path, label, extra, hint) => ({ path, label: label || "Grows with", kind: "constant", type: "select", options: latentOptions().concat(extra || []), hint });
   return {
     n: 6, id: "carrying_costs", title: "Ongoing costs",
-    intro: "What it costs to own the condo. Each cost starts at today's amount and grows with the forecast you pick.",
+    intro: "What it costs to own the property. Each cost starts at today's amount and grows with the forecast you pick.",
     more: "Property tax follows Colorado's reassessment cycle. Special assessments are worked out on their own and left out of every total; results show the chance of buying winning with and without them.",
     groups: [
-      { title: "Property tax: the assessor's value", fields: [
-        { path: "carrying_costs.property_tax.market_value.initial_price", label: "Assessor's value at closing", kind: "constant", type: "money", hint: "The county's value, not the sale price." },
-        { path: "carrying_costs.property_tax.market_value.first_reassessment_year", label: "First reassessment", kind: "constant", type: "number", unit: "years", min: 1, max: 10, step: 1, hint: "1 = the January after the closing year.", more: "Point to the next cycle, not the one already in effect." },
-        { path: "carrying_costs.property_tax.market_value.reassessment_frequency_years", label: "Then every", kind: "constant", type: "number", unit: "years", min: 1, max: 10, step: 1, hint: "Colorado: every 2 years." },
-        driver("carrying_costs.property_tax.market_value.latent"),
-        { path: "carrying_costs.property_tax.market_value.validation_data_source", label: "Past reassessments file", kind: "constant", type: "file", optional: true, wide: true, hint: "Optional: past values of this property make the forecast fit it better.",
-          more: "A CSV file with columns effective_year, window_start, window_end (as YYYY-MM) and assessed_value, one row per past cycle, never the current one. Left blank, the forecast starts from the assessor's value alone." }
-      ]},
-      { title: "Property tax: this property's rates, from its tax bill", fields: [
-        { path: "carrying_costs.property_tax.mill_levy.local", label: "All local rates except schools", kind: "constant", type: "mills", step: 0.001, max: 1000, hint: "In mills, as on the bill, e.g. 38.219.", more: "Add up every levy except the school district's. Rates are set per tax area, so they can differ within one town. The Town of Keystone itself levies 0." },
-        { path: "carrying_costs.property_tax.mill_levy.school", label: "School rate", kind: "constant", type: "mills", step: 0.001, max: 1000, hint: "The school district's levy, in mills." }
+      { title: "Property tax: how the assessor's value changes", fields: [
+        { path: "carrying_costs.property_tax.market_value.reassessment_frequency_years", label: "Reassessed every", kind: "constant", type: "number", unit: "years", min: 1, max: 10, step: 1,
+          hint: "Colorado: every 2 years.", aliases: ["carrying_costs.property_tax.market_value.first_reassessment_year"], more: "The next reassessment is this many years after the latest one under Property information." },
+        driver("carrying_costs.property_tax.market_value.latent", "Grows with", null, "The assessor's values and the tax rates are under Property information.")
       ]},
       { title: "HOA dues", fields: [
-        { path: "carrying_costs.hoa_dues_annual.initial_annual_dues", label: "Dues per year", kind: "constant", type: "money", hint: "The monthly dues × 12." },
-        { path: "carrying_costs.hoa_dues_annual.initial_annual_association_dues", label: "Once-a-year charge", kind: "constant", type: "money", hint: "Billed in January. 0 if there isn't one." },
-        driver("carrying_costs.hoa_dues_annual.growth.latent")
+        driver("carrying_costs.hoa_dues_annual.growth.latent", "Grows with", null, "Today's dues are under Property information.")
       ]},
       { title: "Special assessments (left out of the totals)", fields: [
         { path: "carrying_costs.special_assessment.annual_rate", label: "How many per year", kind: "constant", type: "number", step: 0.01, max: 2, unit: "a year", hint: "0.05 is about one every 20 years; 0 turns them off.", more: "The HOA's reserve study is the best source." },
@@ -50,14 +41,12 @@ export function section06() {
       ]},
       { title: "Utilities: the bills", fields: [
         { path: "carrying_costs.utilities.bills", label: "Bills and estimates", kind: "constant", type: "custom", render: renderBills, wide: true, hint: "A year of real bills per row, an estimate, or both. The ticked ones are averaged.", more: "Each is first restated from its own year to closing-date dollars with inflation. The model reproduces exactly that average for the occupancy below." },
-        { path: "carrying_costs.utilities.calibration_occupied_days_by_month", label: "How much the condo was used when those bills were paid", kind: "constant", type: "custom", render: renderCalibration, wide: true },
+        { path: "carrying_costs.utilities.calibration_occupied_days_by_month", label: "How much the property was used when those bills were paid", kind: "constant", type: "custom", render: renderCalibration, wide: true },
         { path: "carrying_costs.utilities.components", label: "What the bill is made of", kind: "constant", type: "custom", render: renderComponents, wide: true, hint: "Share of bill: 0 if the HOA pays it. Depends on use: the part that rises with occupied days.", more: "Depends on use is the part of each utility's non-heating cost that scales with occupied days; the rest is the same every day." },
         { path: "carrying_costs.utilities.additional_flat_monthly", label: "New monthly costs", kind: "constant", type: "custom", render: renderAddOns, wide: true, hint: "Costs the previous owner didn't pay, such as guest internet." },
         driver("carrying_costs.utilities.growth.latent")
       ]},
-      { title: "Utilities: heating", fields: [
-        { path: "carrying_costs.utilities.heating_type", label: "Heating type", kind: "constant", type: "select", numeric: true, options: [[0, "included in the HOA"], [1, "electric resistance"], [2, "cold-climate heat pump"], [3, "heat pump with electric backup"], [4, "gas (not supported yet)"]],
-          more: "Efficiency used (COP): electric resistance 1.0, cold-climate heat pump 2.0, heat pump with backup 1.5." },
+      { title: "Utilities: heating (the heating type is under Property information)", fields: [
         { path: "carrying_costs.utilities.heating_share", label: "Heating's share of that bill", kind: "constant", type: "percent", step: 1, max: 99, hint: "About 55% for electric heat at 9,000 ft.", more: "The share of the heating fuel's bill, stated as if the heat were electric resistance (heat pumps scale it by their efficiency). Rough check: 1 − (a summer month's electric bill with no heating ÷ the year's average monthly electric bill)." },
         { path: "carrying_costs.utilities.occupied_setpoint_f", label: "Thermostat, occupied", kind: "constant", type: "number", unit: "°F", min: 32, max: 90, step: 1 },
         { path: "carrying_costs.utilities.vacant_setpoint_f", label: "Thermostat, empty", kind: "constant", type: "number", unit: "°F", min: 32, max: 90, step: 1, hint: "Not above the occupied setting." },
@@ -107,7 +96,7 @@ export function renderCalibration(wrap, onChange, err) {
   const u = deck.carrying_costs.utilities;
   const s = el("select"); s.setAttribute("aria-label", "Calibration occupancy");
   [["history", "the previous owner's real nights (from Renting it out)"],
-   ["plan", "the same as you'll use it (your first personal-use plan)"],
+   ["plan", "the same as you'll use it (your first personal-use plan, plus rented nights)"],
    ["map", "I'll enter the occupied days"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; s.append(o); });
   s.value = typeof u.calibration_occupied_days_by_month === "string" ? u.calibration_occupied_days_by_month : "map";
   const gridBox = el("div");
@@ -123,7 +112,9 @@ export function renderCalibration(wrap, onChange, err) {
     const billYears = [...new Set(deck.carrying_costs.utilities.bills.filter((b) => b.include && b.kind === "history").map((b) => b.year))].sort();
     const histYears = [...new Set(hist.map((x) => x.year))].sort();
     const mismatch = billYears.length && billYears.join() !== histYears.join();
-    note.textContent = c === "history"
+    s.options[0].disabled = !deck.scenario.rental_property;
+    note.textContent = c === "history" && !deck.scenario.rental_property ? "Not with Rental property off (What to compare): pick another."
+      : c === "history"
       ? (hist.length ? "Uses: " + hist.map((x) => x.label).join("; ") + "." + (mismatch ? " Check the years: the bills are from " + billYears.join(", ") + ", the nights from " + histYears.join(", ") + "." : "")
         : "No rental history has the owner's nights yet (Renting it out). A run needs one.")
       : c === "plan" ? "Your predicted rented nights plus your own nights under your first plan." : "Occupied days (rented + owner) in each calendar month.";
@@ -203,7 +194,7 @@ export function renderBills(wrap, onChange, err) {
   };
   const add = el("button", "btn ghost", "Add bills or an estimate"); add.type = "button";
   add.addEventListener("click", () => {
-    list.push({ label: "New entry", include: true, kind: "estimate", year: deck.scenario.closing_year, average_monthly_cost: 120 });
+    list.push({ label: "New entry", include: true, kind: "estimate", year: firstClosing().year, average_monthly_cost: 120 });
     paint(); onChange();
   });
   paint();
@@ -211,14 +202,15 @@ export function renderBills(wrap, onChange, err) {
 }
 
 export function previewCarrying(box) {
-  const c = deck.carrying_costs, pt = c.property_tax, u = c.utilities, sa = c.special_assessment;
-  const tax = propertyTaxFor(pt.market_value.initial_price, deck.scenario.closing_year);
-  const hoa = c.hoa_dues_annual.initial_annual_dues + c.hoa_dues_annual.initial_annual_association_dues;
+  const c = deck.carrying_costs, u = c.utilities, sa = c.special_assessment;
+  const p = deck.property;
+  const now = assessorValueAtClosing(), tax = propertyTaxFor(now ? now.value : 0);
+  const hoa = (p.hoa_annual_dues || 0) + (p.hoa_annual_association_dues || 0);
   const addOns = u.additional_flat_monthly.reduce((a, x) => a + (x.amount_usd || 0), 0) * 12;
   const bills = u.bills.filter((b) => b.include);
   const billAvg = bills.length ? mean(bills.map((b) => b.average_monthly_cost)) : 0;
   const util = billAvg * 12 + addOns;
-  const items = [["Property tax", tax, "assessor's value × state rates × this property's rates"], ["HOA dues", hoa, "dues + association charge"],
+  const items = [["Property tax", tax, "assessor's value × state rates × this property's rates"], ["HOA dues", hoa, "dues + once-a-year charge"],
     ["Insurance", c.insurance_annual.initial_guess_premium, "guess"], ["Maintenance", c.maintenance_annual.initial_guess_mean, "guess"],
     ["Utilities", util, "average of " + bills.length + " bill entr" + (bills.length === 1 ? "y" : "ies") + " × 12" + (addOns ? " + new costs" : "") + " (the run restates each by CPI first)"]];
   const total = items.reduce((a, [, v]) => a + v, 0);
@@ -237,6 +229,6 @@ export function previewCarrying(box) {
     el("span", "pill " + (Math.abs(wsum - 1) < 1e-6 ? "ok" : "bad"), "utility shares " + pct(wsum, 1)),
     el("span", "pill " + (Math.abs(psum - 1) < 1e-6 ? "ok" : "bad"), "assessment chances " + pct(psum, 1)),
     el("span", "pill " + (u.vacant_setpoint_f <= u.occupied_setpoint_f ? "ok" : "bad"), "thermostat " + u.vacant_setpoint_f + "°F ≤ " + u.occupied_setpoint_f + "°F"),
-    el("span", "pill " + (u.heating_type === 4 ? "bad" : "ok"), u.heating_type === 4 ? "gas heat not supported yet" : "heating type ok"));
+    el("span", "pill " + (p.heating_type === 4 ? "bad" : "ok"), p.heating_type === 4 ? "gas heat not supported yet" : "heating type ok"));
   box.append(checks, el("p", "hint", "Year-1 values in today's dollars, no growth. The run's utilities differ a little: it turns the bill into a daily cost for a vacant and an occupied day, then each scenario multiplies those by its own predicted days (rented nights + that scenario's personal-use plan)."));
 }

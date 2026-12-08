@@ -17,7 +17,8 @@ field. Stages call the getters they need; nothing else reads the raw deck's wrap
 VALIDATE ONCE, UP FRONT. `validate_deck(deck)` runs every getter and returns every error (not just the first);
 pipeline.run.preflight runs it before a run starts, and sessions.validate runs it for the GUI. Cross-field rules
 live here too (e.g. sweep names must exist in rental_operations.managers / personal_use.plans, every `latent`
-must name a founding process or a derived latent, taxes.jurisdiction.state must equal scenario.property_state).
+must name a founding process or a derived latent). The inputs of a switched-off part (renting out, the gift or
+0% loan, the lease and alternate lodging under the invest_only comparison) are kept but not checked (`_when`).
 
 Model fits are loaded by models.fits (not here): this module never touches the workspace.
 """
@@ -32,8 +33,6 @@ from typing import Any, cast
 from condobuyuq2026.jurisdictions import available_jurisdictions, property_tax_states
 
 DERIVED_LATENT_COMPONENTS = ("market", "home_price", "general")
-SCENARIO_ALTERNATIVES = ("buy",)
-SCENARIO_REFERENCES = ("rent",)
 
 
 def _constant(entry: dict[str, Any]) -> Any:
@@ -122,68 +121,152 @@ def _expect_kind(entry: dict[str, Any], expected: str, where: str) -> None:
         raise ValueError(f"{where}: expected kind: {expected!r}, got {actual!r} -- deck entry shape looks wrong")
 
 
+SCENARIO_COMPARISONS = ("rent_and_invest", "invest_only")
+# Shown in the GUI but not built yet (needs inputs for more than one property): refused with a clear message.
+SCENARIO_COMPARISONS_PLANNED = ("another_property",)
+MAX_HORIZON_MONTHS = 600
+_CLOSING_DATE = re.compile(r"^(\d{4})-(\d{2})$")
+
+
+def get_scenario_options(deck: dict[str, Any]) -> dict[str, Any]:
+    """The scenario's three fixed choices (not sweeps): {"comparison" (what buying is compared with:
+    "rent_and_invest" = rent a place to live and invest the cash; "invest_only" = your housing doesn't change either
+    way, so the other side only invests the cash -- no lease, and the buy side has no alternate lodging),
+    "gift_or_loan" (bool: acquisition.gift_or_loan money is part of the purchase), "rental_property" (bool: the
+    property is rented out; off = no rental income, no managers, no rental fits)}."""
+    scenario = deck["scenario"]
+    comparison = _constant(scenario["comparison"])
+    if comparison in SCENARIO_COMPARISONS_PLANNED:
+        raise ValueError(f"scenario.comparison: {comparison!r} isn't built yet; pick one of {', '.join(SCENARIO_COMPARISONS)}")
+    if comparison not in SCENARIO_COMPARISONS:
+        raise ValueError(f"scenario.comparison: must be one of {', '.join(SCENARIO_COMPARISONS)}, got {comparison!r}")
+    options: dict[str, Any] = {"comparison": comparison}
+    for name in ("gift_or_loan", "rental_property"):
+        value = _constant(scenario[name])
+        if not isinstance(value, bool):
+            raise ValueError(f"scenario.{name}: must be true or false, got {value!r}")
+        options[name] = value
+    return options
+
+
+def rental_enabled(deck: dict[str, Any]) -> bool:
+    """scenario.rental_property: is the property rented out at all?"""
+    return bool(get_scenario_options(deck)["rental_property"])
+
+
+def gift_or_loan_enabled(deck: dict[str, Any]) -> bool:
+    """scenario.gift_or_loan: is gift or 0% loan money part of the purchase?"""
+    return bool(get_scenario_options(deck)["gift_or_loan"])
+
+
+def get_comparison(deck: dict[str, Any]) -> str:
+    """scenario.comparison (see get_scenario_options)."""
+    return str(get_scenario_options(deck)["comparison"])
+
+
+def _parse_closing_date(value: Any, where: str) -> dict[str, Any]:
+    """'YYYY-MM' -> {"closing_date", "closing_month", "closing_year"}."""
+    match = _CLOSING_DATE.match(value) if isinstance(value, str) else None
+    month = int(match.group(2)) if match else 0
+    year = int(match.group(1)) if match else 0
+    if not match or not 1 <= month <= 12 or not 2000 <= year <= 2100:
+        raise ValueError(f"{where}: must be a month and year from 2000-01 to 2100-12 (YYYY-MM), got {value!r}")
+    return {"closing_date": value, "closing_month": month, "closing_year": year}
+
+
+def get_closing_dates(deck: dict[str, Any]) -> list[dict[str, Any]]:
+    """scenario.closing_date, a sweep of 'YYYY-MM' values (when you'd buy; month 0 of every month-indexed model).
+    Returns [{"closing_date", "closing_month", "closing_year"}] in the order given."""
+    values = _sweep(deck["scenario"]["closing_date"])
+    if not values:
+        raise ValueError("scenario.closing_date: must list at least one closing date")
+    _distinct(values, "scenario.closing_date")
+    return [_parse_closing_date(v, "scenario.closing_date") for v in values]
+
+
+def get_closing_date(deck: dict[str, Any]) -> dict[str, int]:
+    """THE closing date (TIMESTEP 0 for every month-indexed model, e.g. carrying_costs.project_market_value_schedule):
+    {"closing_month", "closing_year"}. A deck comparing several closing dates is run once per date
+    (pipeline.run, deck_for_closing), so the stages always see one; asking a deck with several raises."""
+    dates = get_closing_dates(deck)
+    if len(dates) != 1:
+        raise ValueError("scenario.closing_date: this step needs ONE closing date; the run handles each in turn "
+                         f"(input_deck.deck_for_closing), got {[d['closing_date'] for d in dates]}")
+    return {"closing_month": dates[0]["closing_month"], "closing_year": dates[0]["closing_year"]}
+
+
+def deck_for_closing(deck: dict[str, Any], closing_date: str) -> dict[str, Any]:
+    """A copy of the deck with ONE closing date (scenario.closing_date = [closing_date]): what every stage of that
+    closing date's scenarios sees (pipeline.run)."""
+    copy = {**deck, "scenario": {**deck["scenario"], "closing_date": {"kind": "sweep", "values": [closing_date]}}}
+    return copy
+
+
+def get_horizon_months(deck: dict[str, Any]) -> list[int]:
+    """scenario.horizon_months: how long you keep the property (or the investments), in whole months, 1 to
+    MAX_HORIZON_MONTHS (the GUI enters years and months)."""
+    horizons = _sweep(deck["scenario"]["horizon_months"])
+    if not horizons:
+        raise ValueError("scenario.horizon_months: must list at least one holding time")
+    for h in horizons:
+        _whole(h, "scenario.horizon_months", minimum=1, maximum=MAX_HORIZON_MONTHS)
+    _distinct(horizons, "scenario.horizon_months")
+    return [int(h) for h in horizons]
+
+
 def get_scenarios(deck: dict[str, Any]) -> list[dict[str, Any]]:
-    """Expands `scenario`'s sweeps -- alternatives x horizon_years x residency_state x
-    purchase_price x family_loan_repaid_at_sale (bool) x rental_manager (a name from
-    rental_operations.managers) x personal_use_plan (a name from personal_use.plans), see the deck's "SWEEPS ARE DELIBERATELY MINIMAL" note -- into the full
-    cartesian product of scenarios to run. Each returned dict also carries scenario's fixed
-    (`kind: constant`) fields (reference, property_state, closing_month, closing_year) alongside
-    that combination's swept values, e.g.:
+    """Expands `scenario`'s sweeps -- closing_date x horizon_months x residency_state x purchase_price x
+    gift_or_loan_repaid_at_sale (bool; only when scenario.gift_or_loan is on) x rental_manager (a name from
+    rental_operations.managers; only when scenario.rental_property is on) x personal_use_plan (a name from
+    personal_use.plans) -- into the full cartesian product of buy scenarios. Each dict also carries the fixed
+    choices (comparison, gift_or_loan, rental_property) and property_state, e.g.:
 
-        {"reference": "rent", "alternative": "buy", "horizon_years": 1, "residency_state": "FL",
-         "property_state": "CO", "purchase_price": 375000, "family_loan_repaid_at_sale": True,
-         "rental_manager": "company_b", "personal_use_plan": "ski_and_summer", "closing_month": 10,
-         "closing_year": 2026}
+        {"alternative": "buy", "comparison": "rent_and_invest", "closing_date": "2026-10", "closing_month": 10,
+         "closing_year": 2026, "horizon_months": 60, "residency_state": "FL", "property_state": "CO",
+         "purchase_price": 375000, "gift_or_loan": True, "gift_or_loan_repaid_at_sale": True,
+         "rental_property": True, "rental_manager": "company_b", "personal_use_plan": "ski_and_summer"}
 
-    closing_month/closing_year are TIMESTEP 0 for month-indexed models (see
-    carrying_costs.project_market_value_schedule) -- not swept, a single fixed reference point for
-    every scenario.
-
-    Note scenario.purchase_price is this deck's actual input for purchase price --
-    acquisition.purchase_price is a discoverability stub only (see the deck's "SEE scenario.X"
-    note); a scenario dict's "purchase_price" key is what acquisition.compute_acquisition_costs
-    and any other per-scenario computation should read.
+    With the gift/loan off, gift_or_loan_repaid_at_sale is None; with renting off, rental_manager is None.
+    A scenario dict's "purchase_price" is what acquisition.compute_acquisition_costs and any other per-scenario
+    computation reads.
     """
 
     scenario = deck["scenario"]
-    reference = _constant(scenario["reference"])
-    if reference not in SCENARIO_REFERENCES:
-        raise ValueError(f"scenario.reference: must be one of {', '.join(SCENARIO_REFERENCES)}, got {reference!r}")
-    alternatives = _sweep(scenario["alternatives"])
-    if not alternatives or any(a not in SCENARIO_ALTERNATIVES for a in alternatives):
-        raise ValueError(f"scenario.alternatives: must list values from {', '.join(SCENARIO_ALTERNATIVES)}, got {alternatives!r}")
-    get_build_horizon_months(deck)  # validates scenario.horizon_years
+    options = get_scenario_options(deck)
+    closings = get_closing_dates(deck)
+    horizons = get_horizon_months(deck)
     states_with_data = sorted(available_jurisdictions())
-    property_state = _constant(scenario["property_state"])
-    property_states = property_tax_states()
-    if property_state not in property_states:
-        raise ValueError(f"scenario.property_state: no property-tax data for {property_state!r} (states with it: "
-                         f"{', '.join(property_states)}; see src/condobuyuq2026/jurisdictions/data/README.md)")
+    property_state = get_property_location(deck)["state"]
     residency_states = _sweep(scenario["residency_state"])
     if not residency_states or any(r not in states_with_data for r in residency_states):
         raise ValueError(f"scenario.residency_state: must list states with tax data ({', '.join(states_with_data)}), "
                          f"got {residency_states!r}")
+    _distinct(residency_states, "scenario.residency_state")
     prices = _sweep(scenario["purchase_price"])
     if not prices:
         raise ValueError("scenario.purchase_price: must list at least one price")
     for price in prices:
         _number(price, "scenario.purchase_price", above=0)
-    closing = get_closing_date(deck)
-    closing_month, closing_year = closing["closing_month"], closing["closing_year"]
-    for name in ("alternatives", "horizon_years", "residency_state", "purchase_price", "family_loan_repaid_at_sale"):
-        _distinct(_sweep(scenario[name]), f"scenario.{name}")
-    loan_repaid_values = _sweep(scenario["family_loan_repaid_at_sale"])
-    if not loan_repaid_values or any(not isinstance(v, bool) for v in loan_repaid_values):
-        raise ValueError(f"scenario.family_loan_repaid_at_sale must list true and/or false, got {loan_repaid_values!r}")
-    manager_values = _sweep(scenario["rental_manager"])
-    manager_names = [m["name"] for m in get_rental_managers(deck)]
-    if not manager_values or any(v not in manager_names for v in manager_values):
-        raise ValueError(
-            f"scenario.rental_manager must list names from rental_operations.managers ({', '.join(manager_names)}), "
-            f"got {manager_values!r}"
-        )
-    if len(set(manager_values)) != len(manager_values):
-        raise ValueError(f"scenario.rental_manager lists a name twice: {manager_values!r}")
+    _distinct(prices, "scenario.purchase_price")
+
+    loan_repaid_values: list[Any] = [None]
+    if options["gift_or_loan"]:
+        loan_repaid_values = _sweep(scenario["gift_or_loan_repaid_at_sale"])
+        if not loan_repaid_values or any(not isinstance(v, bool) for v in loan_repaid_values):
+            raise ValueError(f"scenario.gift_or_loan_repaid_at_sale must list true and/or false, got {loan_repaid_values!r}")
+        _distinct(loan_repaid_values, "scenario.gift_or_loan_repaid_at_sale")
+
+    manager_values: list[Any] = [None]
+    if options["rental_property"]:
+        manager_values = _sweep(scenario["rental_manager"])
+        manager_names = [m["name"] for m in get_rental_managers(deck)]
+        if not manager_values or any(v not in manager_names for v in manager_values):
+            raise ValueError(
+                f"scenario.rental_manager must list names from rental_operations.managers ({', '.join(manager_names)}), "
+                f"got {manager_values!r}"
+            )
+        _distinct(manager_values, "scenario.rental_manager")
+
     plan_values = _sweep(scenario["personal_use_plan"])
     plan_names = [p["name"] for p in get_personal_use_plans(deck)]
     if not plan_values or any(v not in plan_names for v in plan_values):
@@ -191,45 +274,83 @@ def get_scenarios(deck: dict[str, Any]) -> list[dict[str, Any]]:
             f"scenario.personal_use_plan must list names from personal_use.plans ({', '.join(plan_names)}), "
             f"got {plan_values!r}"
         )
-    if len(set(plan_values)) != len(plan_values):
-        raise ValueError(f"scenario.personal_use_plan lists a name twice: {plan_values!r}")
+    _distinct(plan_values, "scenario.personal_use_plan")
 
-    scenarios = []
-    for alternative in _sweep(scenario["alternatives"]):
-        for horizon_years in _sweep(scenario["horizon_years"]):
-            for residency_state in _sweep(scenario["residency_state"]):
-                for purchase_price in _sweep(scenario["purchase_price"]):
-                    for family_loan_repaid_at_sale in loan_repaid_values:
-                        for rental_manager in manager_values:
-                            for personal_use_plan in plan_values:
-                                scenarios.append(
-                                    {
-                                        "reference": reference,
-                                        "alternative": alternative,
-                                        "horizon_years": horizon_years,
-                                        "residency_state": residency_state,
-                                        "property_state": property_state,
-                                        "purchase_price": purchase_price,
-                                        "family_loan_repaid_at_sale": family_loan_repaid_at_sale,
-                                        "rental_manager": rental_manager,
-                                        "personal_use_plan": personal_use_plan,
-                                        "closing_month": closing_month,
-                                        "closing_year": closing_year,
-                                    }
-                                )
-    return scenarios
+    return [
+        {
+            "alternative": "buy",
+            "comparison": options["comparison"],
+            **closing,
+            "horizon_months": horizon_months,
+            "residency_state": residency_state,
+            "property_state": property_state,
+            "purchase_price": purchase_price,
+            "gift_or_loan": options["gift_or_loan"],
+            "gift_or_loan_repaid_at_sale": repaid,
+            "rental_property": options["rental_property"],
+            "rental_manager": rental_manager,
+            "personal_use_plan": personal_use_plan,
+        }
+        for closing in closings
+        for horizon_months in horizons
+        for residency_state in residency_states
+        for purchase_price in prices
+        for repaid in loan_repaid_values
+        for rental_manager in manager_values
+        for personal_use_plan in plan_values
+    ]
 
 
-def get_closing_date(deck: dict[str, Any]) -> dict[str, int]:
-    """Returns scenario.closing_month/closing_year (see get_scenarios' own docstring -- TIMESTEP 0
-    for every month-indexed model in this deck, e.g. carrying_costs.project_market_value_schedule).
-    Returns {"closing_month", "closing_year"}."""
+# Listing-sheet facts kept for the user's records only (no number in the model depends on them).
+PROPERTY_RECORD_FIELDS = ("address", "property_type", "bedrooms", "bathrooms", "square_feet", "year_built")
+PROPERTY_TYPES = ("condo", "townhouse", "house", "other")
 
-    scenario = deck["scenario"]
-    return {
-        "closing_month": _whole(_constant(scenario["closing_month"]), "scenario.closing_month", minimum=1, maximum=12),
-        "closing_year": _whole(_constant(scenario["closing_year"]), "scenario.closing_year", minimum=2000, maximum=2100),
-    }
+
+def get_property_records(deck: dict[str, Any]) -> dict[str, Any]:
+    """The property's records-only facts (PROPERTY_RECORD_FIELDS): address (text, REQUIRED since 2026-12-07: the
+    street address and unit, which names the runs), property_type (PROPERTY_TYPES), bedrooms, bathrooms,
+    square_feet, year_built (numbers, each may be blank). No number in the model depends on them."""
+    prop = deck["property"]
+    address = _constant(prop["address"])
+    if not isinstance(address, str) or not address.strip():
+        raise ValueError("property.address: enter the street address (and unit, if any)")
+    if len(address) > 120:
+        raise ValueError(f"property.address: at most 120 characters, got {len(address)}")
+    kind = _constant(prop["property_type"])
+    if kind not in (*PROPERTY_TYPES, None, ""):
+        raise ValueError(f"property.property_type: must be one of {', '.join(PROPERTY_TYPES)}, got {kind!r}")
+    out: dict[str, Any] = {"address": address.strip(), "property_type": kind or None}
+    for name, maximum in (("bedrooms", 100), ("bathrooms", 100), ("square_feet", 1_000_000), ("year_built", 2100)):
+        value = _constant(prop[name])
+        if value is not None and (not _is_number(value) or not 0 <= value <= maximum):
+            raise ValueError(f"property.{name}: must be blank or a number from 0 to {maximum}, got {value!r}")
+        out[name] = value
+    return out
+
+
+def get_property_address(deck: dict[str, Any]) -> str | None:
+    """property.address, trimmed (None when blank or missing): what names a run (pipeline.run.execute_run)."""
+    entry = (deck.get("property") or {}).get("address")
+    address = _constant(entry) if isinstance(entry, dict) else None
+    return address.strip() or None if isinstance(address, str) else None
+
+
+def get_property_location(deck: dict[str, Any]) -> dict[str, str | None]:
+    """Where the property is: property.state / county / municipality -> {"state", "county", "municipality"}
+    (county/municipality None = that tax layer off). The state must have property-tax data; whether the county and
+    town layers exist is checked when jurisdictions.load_tax_jurisdiction loads them."""
+    prop = deck["property"]
+    state = _constant(prop["state"])
+    states = property_tax_states()
+    if state not in states:
+        raise ValueError(f"property.state: no property-tax data for {state!r} (states with it: {', '.join(states)}; "
+                         "see src/condobuyuq2026/jurisdictions/data/README.md)")
+    county = _constant(prop["county"]) or None
+    municipality = _constant(prop["municipality"]) or None
+    if municipality and not county:
+        raise ValueError("property.municipality: a town needs its county selected too")
+    return {"state": str(state), "county": str(county) if county else None,
+            "municipality": str(municipality) if municipality else None}
 
 
 def get_acquisition_inputs(deck: dict[str, Any]) -> dict[str, float]:
@@ -237,12 +358,13 @@ def get_acquisition_inputs(deck: dict[str, Any]) -> dict[str, float]:
     purchase_price, which is a discoverability stub only (the real value comes from a scenario's
     own "purchase_price", see get_scenarios). Returns:
     {"closing_costs_fixed_fees", "closing_costs_percent_of_price", "building_fraction",
-    "personal_cash_at_closing", "family_loan", "initial_furnishing"}, straight off
-    acquisition.purchase_closing_costs.fixed_fees/.percent_of_price, acquisition.percent_improved
+    "personal_cash_at_closing", "gift_or_loan", "initial_furnishing"}, straight off
+    acquisition.purchase_closing_costs.fixed_fees/.percent_of_price, property.percent_improved
     (the listing sheet's "% Improved", 0-100, returned as a 0-1 building_fraction -- the depreciable
-    share), acquisition.personal_cash_at_closing, acquisition.family_loan, acquisition.initial_furnishing
-    respectively. total_cash_outlay (personal_cash_at_closing + family_loan) is DERIVED, not read
-    here -- see acquisition.compute_acquisition_costs.
+    share), acquisition.personal_cash_at_closing, acquisition.gift_or_loan (0 when scenario.gift_or_loan is off:
+    the amount is kept in the inputs but not used), acquisition.initial_furnishing respectively.
+    total_cash_outlay (personal_cash_at_closing + gift_or_loan) is DERIVED, not read here -- see
+    acquisition.compute_acquisition_costs.
     """
 
     acquisition = deck["acquisition"]
@@ -252,12 +374,11 @@ def get_acquisition_inputs(deck: dict[str, Any]) -> dict[str, float]:
         "closing_costs_fixed_fees": _number(_constant(closing_costs["fixed_fees"]), f"{where}.purchase_closing_costs.fixed_fees", minimum=0),
         "closing_costs_percent_of_price": _fraction(_constant(closing_costs["percent_of_price"]),
                                                     f"{where}.purchase_closing_costs.percent_of_price", upper_inclusive=False),
-        "building_fraction": _fraction(
-            _constant(acquisition["percent_improved"]), "acquisition.percent_improved", upper=100
-        )
-        / 100,
+        "building_fraction": _fraction(_constant(deck["property"]["percent_improved"]), "property.percent_improved",
+                                       upper=100) / 100,
         "personal_cash_at_closing": _number(_constant(acquisition["personal_cash_at_closing"]), f"{where}.personal_cash_at_closing", minimum=0),
-        "family_loan": _number(_constant(acquisition["family_loan"]), f"{where}.family_loan", minimum=0),
+        "gift_or_loan": (_number(_constant(acquisition["gift_or_loan"]), f"{where}.gift_or_loan", minimum=0)
+                         if gift_or_loan_enabled(deck) else 0.0),
         "initial_furnishing": _number(_constant(acquisition["initial_furnishing"]), f"{where}.initial_furnishing", minimum=0),
     }
 
@@ -544,19 +665,19 @@ def _monthly_costs(entry: Any, where: str) -> dict[str, float]:
 
 
 def get_property_tax_inputs(deck: dict[str, Any]) -> dict[str, dict[str, float]]:
-    """Unwraps `carrying_costs.property_tax.mill_levy` -- the parcel's own levies, one per component of
+    """Unwraps `property.mill_levy` -- the parcel's own levies, one per component of
     the property state's property-tax model (CO: local, school), each a plain fraction >= 0. The
     mechanic itself (assessment rates, value reductions, classification) comes from the tax
     jurisdiction's state layer (jurisdictions.TaxJurisdiction.property_tax_model), which also checks the
     component names match. Returns {"mill_levies": {component: fraction}}. market_value has its own
     dedicated shape -- see get_market_value_config."""
 
-    raw = deck["carrying_costs"]["property_tax"]["mill_levy"]
+    raw = deck["property"]["mill_levy"]
     mill_levies = {}
     for name, entry in raw.items():
         value = _constant(entry)
         if not _is_number(value) or value < 0:
-            raise ValueError(f"carrying_costs.property_tax.mill_levy.{name} must be a number >= 0, got {value!r}")
+            raise ValueError(f"property.mill_levy.{name} must be a number >= 0, got {value!r}")
         mill_levies[str(name)] = float(value)
     return {"mill_levies": mill_levies}
 
@@ -574,15 +695,20 @@ def get_hoa_dues_config(deck: dict[str, Any]) -> dict[str, Any]:
     clipped the whole band at the initial value to enforce "dues only go up" -- the user correctly
     called this out as producing a mixed/censored shape, not a real lognormal one; removed entirely --
     a real lognormal, driven purely by construction_cost's own fitted drift, is trusted as-is).
-    Returns {"initial_annual_dues", "initial_annual_association_dues", "latent"}."""
+    The two dues are property facts (property.hoa_annual_dues / property.hoa_annual_association_dues, since
+    2026-12-07), and so is the once-a-year charge's billing month (property.hoa_association_month, a month key
+    "jan".."dec", user 2026-12-07; it was always January before); the growth latent stays here. Returns
+    {"initial_annual_dues", "initial_annual_association_dues", "association_month" (1-12), "latent"}."""
 
     where = "carrying_costs.hoa_dues_annual"
     entry = deck["carrying_costs"]["hoa_dues_annual"]
     _expect_kind(entry, "known_plus_growth", where)
+    prop = deck["property"]
     return {
-        "initial_annual_dues": _number(entry["initial_annual_dues"], f"{where}.initial_annual_dues", minimum=0),
-        "initial_annual_association_dues": _number(entry["initial_annual_association_dues"],
-                                                   f"{where}.initial_annual_association_dues", minimum=0),
+        "initial_annual_dues": _number(_constant(prop["hoa_annual_dues"]), "property.hoa_annual_dues", minimum=0),
+        "initial_annual_association_dues": _number(_constant(prop["hoa_annual_association_dues"]),
+                                                   "property.hoa_annual_association_dues", minimum=0),
+        "association_month": _month_key(_constant(prop["hoa_association_month"]), "property.hoa_association_month"),
         "latent": _latent(entry["growth"]["latent"], f"{where}.growth.latent", deck),
     }
 
@@ -623,31 +749,79 @@ def get_maintenance_config(deck: dict[str, Any]) -> dict[str, Any]:
             "latent": _latent(entry["growth"]["latent"], f"{where}.growth.latent", deck)}
 
 
+def _month_key(value: Any, where: str) -> int:
+    """A calendar month given as its key ("jan".."dec", MONTH_KEYS) -> 1..12."""
+    if value not in MONTH_KEYS:
+        raise ValueError(f"{where}: must be a month ({', '.join(MONTH_KEYS)}), got {value!r}")
+    return MONTH_KEYS.index(value) + 1
+
+
 def get_market_value_config(deck: dict[str, Any]) -> dict[str, Any]:
-    """Unwraps carrying_costs.property_tax.market_value's OWN shape (see that field's own deck
-    comment for why it's not the generic LEVEL+GROWTH pattern -- a closing-date-anchored,
-    averaged-window stair-step instead, and for the "reassessment means the EFFECTIVE DATE, not the
-    averaging window" clarification). Returns {"initial_price", "reassessment_frequency_years",
-    "first_reassessment_year" (an int -- 1 = the January immediately after closing_year, see that
-    field's own deck comment), "latent", "validation_data_source" (a filename under workspace/inputs/files/, or
-    None if the field is absent/blank -- see that field's own deck comment; used by
-    models.market_value.load_market_value_history)}. Used by carrying_costs.project_market_value_schedule
-    and models.market_value.build_market_value_change_magnitude."""
+    """The assessor's value schedule: carrying_costs.property_tax.market_value's own shape (the reassessment cycle and
+    the growth latent) plus the property fact property.assessor_values (user design 2026-12-07; it replaced the
+    assessor's value at closing plus an optional CSV file of past values, and the first_reassessment_year input).
+
+    property.assessor_values is a table [{year, value}], one row per reassessment: `year` is the year the value took
+    effect (Colorado: odd years) and `value` the assessor's ACTUAL value, i.e. the county's estimate of market value
+    as printed on the notice of valuation -- NOT the much smaller "assessed value" the tax step works out from it
+    (jurisdictions/property_tax.py). The row in effect at closing (the latest year <= the closing year) is the value
+    at closing, known exactly; every row up to it calibrates the forecast of later reassessments
+    (models.market_value). Each row's averaging window follows from its year and the cycle length
+    (models.market_value.reassessment_window). Validated against EVERY closing date: the cycle in effect at each one
+    must be in the table (a closing after the next reassessment needs that year's value). Returns
+    {"assessor_values": [{"year", "value"}] by year, "reassessment_frequency_years", "latent"}; see
+    get_market_value_at_closing for the per-closing-date view the models use."""
 
     where = "carrying_costs.property_tax.market_value"
     entry = deck["carrying_costs"]["property_tax"]["market_value"]
     _expect_kind(entry, "market_value_schedule", where)
-    source = entry.get("validation_data_source") or None
-    if source is not None and not isinstance(source, str):
-        raise ValueError(f"{where}.validation_data_source: must be a file name or blank, got {source!r}")
-    return {
-        "initial_price": _number(entry["initial_price"], f"{where}.initial_price", above=0),
-        "reassessment_frequency_years": _whole(entry["reassessment_frequency_years"], f"{where}.reassessment_frequency_years",
-                                               minimum=1, maximum=10),
-        "first_reassessment_year": _whole(entry["first_reassessment_year"], f"{where}.first_reassessment_year", minimum=1),
-        "latent": _latent(entry["latent"], f"{where}.latent", deck),
-        "validation_data_source": source,
-    }
+    frequency = _whole(entry["reassessment_frequency_years"], f"{where}.reassessment_frequency_years", minimum=1, maximum=10)
+    rows = _constant(deck["property"]["assessor_values"])
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("property.assessor_values: enter at least the assessor's value in effect at closing")
+    values: list[dict[str, Any]] = []
+    for i, row in enumerate(rows):
+        at = f"property.assessor_values[{i}]"
+        if not isinstance(row, dict):
+            raise ValueError(f"{at}: expected {{year, value}}, got {row!r}")
+        year = _whole(row.get("year"), f"{at}.year", minimum=1950, maximum=2100)
+        values.append({"year": year, "value": _number(row.get("value"), f"{at}.value", above=0)})
+    _distinct([v["year"] for v in values], "property.assessor_values (years)")
+    values.sort(key=lambda v: v["year"])
+    for closing in get_closing_dates(deck):
+        _value_in_effect(values, frequency, closing["closing_year"], closing["closing_date"])
+    return {"assessor_values": values, "reassessment_frequency_years": frequency,
+            "latent": _latent(entry["latent"], f"{where}.latent", deck)}
+
+
+def _value_in_effect(values: list[dict[str, Any]], frequency: int, closing_year: int, closing_date: str) -> dict[str, Any]:
+    """The assessor_values row in effect at a closing in closing_year (the latest year <= it); an error when there's
+    none, or when the next reassessment after it (year + frequency) is already in effect by then."""
+    earlier = [v for v in values if v["year"] <= closing_year]
+    if not earlier:
+        raise ValueError(f"property.assessor_values: no value in effect at closing {closing_date} "
+                         f"(the earliest year given is {values[0]['year']})")
+    current = earlier[-1]
+    if current["year"] + frequency <= closing_year:
+        raise ValueError(f"property.assessor_values: closing {closing_date} falls after the {current['year'] + frequency} "
+                         f"reassessment; add that year's value (the latest given is {current['year']})")
+    return current
+
+
+def get_market_value_at_closing(deck: dict[str, Any]) -> dict[str, Any]:
+    """get_market_value_config for a deck with ONE closing date (what every stage sees), plus that closing's view:
+    "initial_price" (the value in effect at closing, known exactly), "current_year" (the year it took effect),
+    "first_reassessment_year" (years from the closing year to the next reassessment: current_year + frequency -
+    closing_year, >= 1) and "history" (the rows up to and including the current one -- later rows are after
+    closing and aren't used)."""
+    config = get_market_value_config(deck)
+    closing = get_closing_date(deck)
+    year = closing["closing_year"]
+    current = _value_in_effect(config["assessor_values"], config["reassessment_frequency_years"], year,
+                               f"{year}-{closing['closing_month']:02d}")
+    return {**config, "initial_price": current["value"], "current_year": current["year"],
+            "first_reassessment_year": current["year"] + config["reassessment_frequency_years"] - year,
+            "history": [v for v in config["assessor_values"] if v["year"] <= current["year"]]}
 
 
 SPECIAL_ASSESSMENT_TIMINGS = ("uniform", "worst_case_year1")
@@ -788,6 +962,9 @@ def get_utilities_prior_config(deck: dict[str, Any]) -> dict[str, Any]:
         if bad:
             raise ValueError(f"{where}.calibration_occupied_days_by_month: days must be numbers >= 0, got {bad}")
         calibration = {month: float(calibration[month]) for month in MONTH_KEYS}
+    if calibration == UTILITIES_CALIBRATION_OCCUPANCY_FROM_HISTORY and not rental_enabled(deck):
+        raise ValueError(f"{where}.calibration_occupied_days_by_month: 'history' reads the rental history, and this "
+                         "property isn't rented out (scenario.rental_property); use 'plan' or enter the days")
 
     raw_components = entry["components"]
     unknown = set(raw_components) - set(UTILITY_COMPONENTS)
@@ -820,9 +997,9 @@ def get_utilities_prior_config(deck: dict[str, Any]) -> dict[str, Any]:
     temperature_std = entry["daily_temperature_std_f"]
     if not _is_number(temperature_std) or not temperature_std > 0:
         raise ValueError(f"{where}.daily_temperature_std_f must be a number > 0, got {temperature_std!r}")
-    heating_type = entry["heating_type"]
+    heating_type = _constant(deck["property"]["heating_type"])
     if not isinstance(heating_type, int) or isinstance(heating_type, bool):
-        raise ValueError(f"{where}.heating_type must be an integer code, got {heating_type!r}")
+        raise ValueError(f"property.heating_type must be an integer code, got {heating_type!r}")
 
     add_ons = entry.get("additional_flat_monthly") or []
     if not isinstance(add_ons, list):
@@ -858,25 +1035,10 @@ TAX_FILING_STATUSES = ("mfj",)
 
 
 def get_tax_jurisdiction_selection(deck: dict[str, Any]) -> dict[str, str | None]:
-    """Unwraps `taxes.jurisdiction` -> {"state", "county", "municipality"} (county/municipality may be
-    None = that layer off). Checks the shape and that state matches scenario.property_state; whether
-    the layers exist on disk is checked when jurisdictions.load_tax_jurisdiction loads them."""
-
-    raw = _constant(deck["taxes"]["jurisdiction"])
-    if not isinstance(raw, dict) or not raw.get("state"):
-        raise ValueError(f"taxes.jurisdiction must be {{state, county, municipality}} with a state, got {raw!r}")
-    unknown = set(raw) - {"state", "county", "municipality"}
-    if unknown:
-        raise ValueError(f"taxes.jurisdiction has unknown key(s) {sorted(unknown)}")
-    selection = {level: (str(raw[level]) if raw.get(level) else None) for level in ("state", "county", "municipality")}
-    if selection["municipality"] and not selection["county"]:
-        raise ValueError("taxes.jurisdiction: a municipality needs its county selected too")
-    property_state = _constant(deck["scenario"]["property_state"])
-    if selection["state"] != property_state:
-        raise ValueError(
-            f"taxes.jurisdiction.state={selection['state']!r} must match scenario.property_state={property_state!r}"
-        )
-    return selection
+    """The tax layers below federal: the property's location (get_property_location) -> {"state", "county",
+    "municipality"}. Before 2026-12-07 this was its own input (taxes.jurisdiction), kept equal to the property's
+    state by hand."""
+    return get_property_location(deck)
 
 
 def get_taxes_inputs(deck: dict[str, Any]) -> dict[str, Any]:
@@ -929,7 +1091,7 @@ CAPITAL_MARKETS_ACCOUNTS = ("market", "cash")
 def get_capital_markets_inputs(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps and validates section 11 (`capital_markets`). Returns:
       initial_investment: acquisition.personal_cash_at_closing (USD; the stub in capital_markets only
-        points there -- never family_loan or total_cash_outlay, see the deck comment);
+        points there -- never gift_or_loan or total_cash_outlay, see the deck comment);
       allocation: {"market", "cash"} fractions >= 0 summing to 1;
       cash_yield: annual interest rate on the cash account (>= 0);
       dividend_paying_fraction (0-1) and dividend_yield (>= 0): effective dividend yield on the market
@@ -1054,13 +1216,10 @@ def get_warning_thresholds(deck: dict[str, Any]) -> dict[str, float]:
 
 
 def get_build_horizon_months(deck: dict[str, Any]) -> int:
-    """How far (months) the every-run model builds must project: the longest scenario.horizon_years in the
-    sweep x 12. Replaces the old hardcoded 120."""
+    """How far (months) the every-run model builds must project: the longest scenario.horizon_months in the
+    sweep, rounded UP to whole years (the yearly models project year by year)."""
 
-    horizons = _sweep(deck["scenario"]["horizon_years"])
-    if not horizons or not all(isinstance(h, int) and not isinstance(h, bool) and h >= 1 for h in horizons):
-        raise ValueError(f"scenario.horizon_years must list whole numbers >= 1, got {horizons!r}")
-    return 12 * max(horizons)
+    return 12 * -(-max(get_horizon_months(deck)) // 12)
 
 
 def get_forecast_model_name(name: str, deck: dict[str, Any]) -> str:
@@ -1107,27 +1266,74 @@ def get_derived_latents(deck: dict[str, Any]) -> dict[str, dict[str, float]]:
 # ---------------------------------------------------------------------------------------------------
 
 # (the section an error belongs to when its message doesn't start with a field path, the getter)
+def _when(enabled: Callable[[dict[str, Any]], bool], getter: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]], Any]:
+    """A validator that runs `getter` only when `enabled(deck)`: the inputs of a switched-off part (renting out,
+    the gift/loan, the lease under invest_only) are kept but not checked."""
+    return lambda deck: getter(deck) if enabled(deck) else None
+
+
+def _rents_a_place(deck: dict[str, Any]) -> bool:
+    return get_comparison(deck) == "rent_and_invest"
+
+
 DECK_VALIDATORS: tuple[tuple[str, Callable[[dict[str, Any]], Any]], ...] = (
-    ("scenario", get_scenarios), ("scenario", get_closing_date),
+    ("scenario", get_scenario_options), ("scenario", get_scenarios), ("scenario.closing_date", get_closing_dates),
+    ("property", get_property_records), ("property", get_property_location),
     ("forecast_models", lambda d: [get_forecast_model_name(n, d) for n in DERIVED_LATENT_COMPONENTS]),
     ("derived_latents", get_derived_latents),
     ("acquisition", get_acquisition_inputs), ("financing", get_financing_inputs),
-    ("carrying_costs.property_tax", get_property_tax_inputs),
+    ("property.mill_levy", get_property_tax_inputs),
     ("carrying_costs.property_tax.market_value", get_market_value_config),
     ("carrying_costs.hoa_dues_annual", get_hoa_dues_config), ("carrying_costs.insurance_annual", get_insurance_config),
     ("carrying_costs.maintenance_annual", get_maintenance_config),
     ("carrying_costs.special_assessment", get_special_assessment_config),
     ("carrying_costs.utilities", get_utilities_prior_config),
-    ("rental_operations", get_rental_operations_inputs), ("rental_operations.managers", get_rental_managers),
-    ("rental_operations.sources", get_rental_operations_sources),
-    ("personal_use.plans", get_personal_use_plans), ("personal_use", get_personal_use_inputs),
-    ("taxes", get_tax_jurisdiction_selection), ("taxes", get_taxes_inputs),
-    ("rent_reference", get_rent_reference_inputs), ("capital_markets", get_capital_markets_inputs),
+    ("rental_operations", _when(rental_enabled, get_rental_operations_inputs)),
+    ("rental_operations.managers", _when(rental_enabled, get_rental_managers)),
+    ("rental_operations.sources", _when(rental_enabled, get_rental_operations_sources)),
+    ("personal_use.plans", get_personal_use_plans),
+    ("personal_use", _when(_rents_a_place, get_personal_use_inputs)),
+    ("taxes", get_taxes_inputs),
+    ("rent_reference", _when(_rents_a_place, get_rent_reference_inputs)),
+    ("capital_markets", get_capital_markets_inputs),
     ("exit", get_exit_inputs),
     ("run.report_quantiles", get_report_quantiles), ("run.outer_band", get_outer_band),
     ("run.solver", get_solver_settings), ("run.warning_thresholds", get_warning_thresholds),
-    ("scenario.horizon_years", get_build_horizon_months),
+    ("scenario.horizon_months", get_horizon_months),
 )
+
+def input_warnings(deck: dict[str, Any]) -> list[dict[str, str]]:
+    """Things worth knowing BEFORE a run that don't stop it, as [{"path", "message"}] (the GUI shows them beside
+    the fields and above Run). Today: the tax-residency check (user design 2026-12-07: warn, never change or skip
+    anything). A personal-use plan whose nights in the property reach the property state's statutory-residency days
+    (e.g. Colorado: 183) makes any OTHER tax home doubtful for that plan. The program only knows a lower bound on
+    your days in the state (nights in the property; other days there count too, and domicile is a separate test),
+    so it can't decide residency for you. Runs show the same combinations with a badge (taxes.py's flag). Invalid
+    inputs give no warnings (their errors come first)."""
+    from condobuyuq2026.jurisdictions import load_tax_jurisdiction  # here: jurisdictions loads layers on demand
+
+    try:
+        location = get_property_location(deck)
+        homes = [r for r in _sweep(deck["scenario"]["residency_state"]) if r != location["state"]]
+        plans = _sweep(deck["scenario"]["personal_use_plan"])
+        if not homes or not plans:
+            return []
+        layer = load_tax_jurisdiction(location, location["state"]).property_state
+        limit = layer.statutory_residency_days
+        if limit is None:
+            return []
+        out = []
+        for plan in plans:
+            days = get_annual_personal_days(deck, plan)
+            if days >= limit:
+                out.append({"path": "scenario.residency_state", "message": (
+                    f"Plan {plan}: {days:g} nights a year in {layer.name}, and {layer.name} counts {limit:g} or more "
+                    f"days as a resident, so {' and '.join(homes)} as your tax home is doubtful with this plan. "
+                    "Those results get a badge.")})
+        return out
+    except Exception:  # noqa: BLE001 -- invalid inputs: their errors are reported by validate_deck
+        return []
+
 
 _FIELD_PATH = re.compile(r"([A-Za-z_]\w*(?:\.\w+|\[\d+\])+)")
 

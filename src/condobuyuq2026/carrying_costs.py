@@ -37,6 +37,7 @@ import pandas as pd
 from scipy.stats import norm
 
 from condobuyuq2026.context import RunContext
+from condobuyuq2026.horizon import holding_years, year_end_month, year_fraction
 from condobuyuq2026.input_deck import (
     DAYS_IN_MONTH,
     MONTH_KEYS,
@@ -60,7 +61,7 @@ from condobuyuq2026.models.utilities import utilities_year1_from_daily_costs
 
 
 def project_sale_price(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
-    """The condo's sale price at the horizon (month 12 x horizon_years) as a LOGNORMAL: purchase_price grown
+    """The property's sale price at the horizon (month horizon_months) as a LOGNORMAL: purchase_price grown
     by forecast_models.home_price's fit (models.ou.project_term_structure with p0 = purchase_price),
     proportionally -- the user chose this (2026-11-25) over reusing the property-tax market_value line
     calibration (fitted from only 2 points). Returns {"mu", "sigma"} (log scale), "median", "mean", "sd",
@@ -70,7 +71,7 @@ def project_sale_price(scenario: dict[str, Any], ctx: RunContext) -> dict[str, A
     deck = ctx.deck
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
-    horizon_months = int(scenario["horizon_years"]) * 12
+    horizon_months = int(scenario["horizon_months"])
     projection = project_term_structure(
         get_forecast_model_home_price(ctx), p0=scenario["acquisition"]["purchase_price"], horizon_months=horizon_months,
         ci=ci,
@@ -87,11 +88,11 @@ def project_sale_price(scenario: dict[str, Any], ctx: RunContext) -> dict[str, A
 
 
 def project_market_value_schedule(scenario: dict[str, Any], ctx: RunContext) -> pd.DataFrame:
-    """Projects the COUNTY ASSESSOR'S OWN market_value determination for each year of
-    scenario["horizon_years"] -- NOT the same thing as project_sale_price (this model's
+    """Projects the COUNTY ASSESSOR'S OWN market_value determination for each holding year of
+    scenario["horizon_months"] (horizon.holding_years; a short final year included) -- NOT the same thing as project_sale_price (this model's
     own continuous appreciation estimate). Anchored to scenario.closing_month/closing_year
     (TIMESTEP 0), not "today," and stair-stepped at REAL reassessment years (see
-    input_deck.get_market_value_config), each new step an AVERAGE rather than a single point:
+    input_deck.get_market_value_at_closing), each new step an AVERAGE rather than a single point:
 
     - From closing until January of (closing_year + first_reassessment_year): the value is exactly
       initial_price -- known, constant, zero variance (no reassessment has happened yet).
@@ -113,7 +114,7 @@ def project_market_value_schedule(scenario: dict[str, Any], ctx: RunContext) -> 
     so changing quantiles doesn't require a rebuild). No further scaling happens here -- the saved
     periods need no additional conversion.
 
-    Returns a DataFrame indexed by year (1..horizon_years) with columns "median"/"lo"/"hi" -- the
+    Returns a DataFrame indexed by holding year with columns "median"/"lo"/"hi" -- the
     FULL band per year (project_sale_price only covers the sale): this is exactly what's
     meant to flow through into property tax's own assessed_value/tax, per the user's explicit
     request that these come out as a real distribution, not a point estimate -- plus "mean"
@@ -124,8 +125,7 @@ def project_market_value_schedule(scenario: dict[str, Any], ctx: RunContext) -> 
     report_quantiles = get_report_quantiles(deck)
     z_lo, z_hi = norm.ppf((report_quantiles[0], report_quantiles[-1]))
 
-    horizon_years = scenario["horizon_years"]
-    years = list(range(1, horizon_years + 1))
+    years = list(holding_years(scenario["horizon_months"]))
     medians, los, his, means = [], [], [], []
     for year in years:
         period = resolve_period(change_magnitude["periods"], year * 12)
@@ -193,8 +193,9 @@ def compute_property_tax_schedule(scenario: dict[str, Any], ctx: RunContext) -> 
     model is monotone in value, so the band maps straight through -- see project_market_value_schedule
     for market_value's own band.
 
-    Returns a DataFrame indexed by year (1..horizon_years) with columns "assessed_value_median",
-    "assessed_value_lo", "assessed_value_hi", "tax_median", "tax_lo", "tax_hi", "tax_mean" (the tax at the
+    Returns a DataFrame indexed by holding year with columns "assessed_value_median",
+    "assessed_value_lo", "assessed_value_hi", "tax_median", "tax_lo", "tax_hi" (each year's tax: a short final
+    year pays its months' share, horizon.year_fraction), "tax_mean" (the tax at the
     MEAN market value: the expected tax wherever the model is linear in value, as for CO below the $700k local-
     reduction cap; used by taxes.py's expected-value deductions) -- ONLY the combined
     total (local + school collapsed into one) is ever exposed, per the user's explicit request; the
@@ -204,14 +205,16 @@ def compute_property_tax_schedule(scenario: dict[str, Any], ctx: RunContext) -> 
     columns: dict[str, list[float]] = {
         f"{what}_{band}": [] for what in ("assessed_value", "tax") for band in ("median", "lo", "hi")
     }
+    horizon_months = scenario["horizon_months"]
     for year in market_value_schedule.index:
         tax_year = property_tax_calendar_year((year - 1) * 12, ctx)
+        share = year_fraction(year, horizon_months)
         for band in ("median", "lo", "hi"):
             result = property_tax_for_value(market_value_schedule.loc[year, band], tax_year, ctx)
             columns[f"assessed_value_{band}"].append(float(result["assessed_value"]))
-            columns[f"tax_{band}"].append(float(result["tax"]))
+            columns[f"tax_{band}"].append(float(result["tax"]) * share)
         columns.setdefault("tax_mean", []).append(
-            float(property_tax_for_value(market_value_schedule.loc[year, "mean"], tax_year, ctx)["tax"])
+            float(property_tax_for_value(market_value_schedule.loc[year, "mean"], tax_year, ctx)["tax"]) * share
         )
     return pd.DataFrame(columns, index=market_value_schedule.index)
 
@@ -225,9 +228,9 @@ def _period_value(period: dict[str, Any], statistic: str) -> float:
 
 
 def _project_carrying_cost_prior(
-    name: str, horizon_years: int, ctx: RunContext, statistic: str = "median"
+    name: str, horizon_months: int, ctx: RunContext, statistic: str = "median"
 ) -> pd.Series:
-    """Projects insurance_annual/maintenance_annual to a per-year Series (1..horizon_years) -- a pure
+    """Projects insurance_annual/maintenance_annual to a per-holding-year Series -- a pure
     LOOKUP against its saved FULL-MONTHLY-RESOLUTION `periods` (see
     models.periods.bake_monthly_periods), no re-projection at scenario-run time (standardized
     2026-09-29, matching project_market_value_schedule's own "build once, read many times"
@@ -235,31 +238,32 @@ def _project_carrying_cost_prior(
     monthly bill), so a single lookup at the year's own end is the right annual figure -- unlike
     hoa_dues_annual/utilities, which are genuine monthly bills and need _project_hoa_dues_annual/
     _project_utilities_annual's own SUM instead. Queries year*12 - 1 (the period covering that month
-    holds the value AT h=year*12, its own period's end -- see bake_monthly_periods's own docstring)."""
+    holds the value AT h=year*12, its own period's end -- see bake_monthly_periods's own docstring). A short
+    final year pays its months' share (horizon.year_fraction)."""
     config = _load_carrying_cost_prior_fit(name, ctx)
-    periods_by_year = [resolve_period(config["periods"], year * 12 - 1) for year in range(1, horizon_years + 1)]
-    values = [_period_value(period, statistic) for period in periods_by_year]
-    return pd.Series(values, index=pd.Index(range(1, horizon_years + 1)), name=name)
+    years = holding_years(horizon_months)
+    values = [_period_value(resolve_period(config["periods"], year * 12 - 1), statistic)
+              * year_fraction(year, horizon_months) for year in years]
+    return pd.Series(values, index=pd.Index(years), name=name)
 
 
-def _project_hoa_dues_annual(horizon_years: int, ctx: RunContext, statistic: str = "median") -> pd.Series:
+def _project_hoa_dues_annual(horizon_months: int, ctx: RunContext, statistic: str = "median") -> pd.Series:
     """Annual HOA total = sum of the 12 MONTHLY periods falling in that year (see
-    models.periods.bake_hoa_monthly_periods -- each month's own payment, including January's
+    models.periods.bake_hoa_monthly_periods -- each month's own payment, including the billing month's
     association-fee spike, already correctly split) -- hoa_dues_annual is a genuine monthly bill, so
     (like utilities) its annual total needs a SUM, not the single year-end lookup
     _project_carrying_cost_prior uses for insurance_annual/maintenance_annual's own continuously-
-    evolving estimates."""
+    evolving estimates. A short final year sums only the months before the sale."""
     config = _load_carrying_cost_prior_fit("hoa_dues_annual", ctx)
-    periods = config["periods"]
-    totals = [
-        sum(
-            _period_value(period, statistic)
-            for period in periods
-            if (year - 1) * 12 <= period["start_month"] < year * 12
-        )
-        for year in range(1, horizon_years + 1)
-    ]
-    return pd.Series(totals, index=pd.Index(range(1, horizon_years + 1)), name="hoa_dues")
+    years = holding_years(horizon_months)
+    totals = [_sum_months(config["periods"], year, horizon_months, statistic) for year in years]
+    return pd.Series(totals, index=pd.Index(years), name="hoa_dues")
+
+
+def _sum_months(periods: list[dict[str, Any]], year: int, horizon_months: int, statistic: str) -> float:
+    """The MONTHLY periods' values summed over holding year `year`'s months before the sale."""
+    return sum(_period_value(period, statistic) for period in periods
+               if (year - 1) * 12 <= period["start_month"] < year_end_month(year, horizon_months))
 
 
 def _special_assessment_size_multiplier(size_growth_multiplier: list[float], timing: str, horizon_months: int) -> float:
@@ -285,7 +289,7 @@ def _special_assessment_size_multiplier(size_growth_multiplier: list[float], tim
 
 def compute_special_assessment(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     """One scenario's special-assessment model: how many assessments (N ~ Poisson(annual_rate x
-    horizon_years), see special_assessment_count_probabilities) and the resulting EXACT discrete
+    holding time in years, fractional for e.g. 18 months), see special_assessment_count_probabilities) and the resulting EXACT discrete
     distribution of their total cost, in nominal dollars at payment time (sizes grown per `timing`,
     see _special_assessment_size_multiplier). Reads the saved build (saved model), not the deck, same as
     every other carrying cost here.
@@ -305,18 +309,19 @@ def compute_special_assessment(scenario: dict[str, Any], ctx: RunContext) -> dic
     a few dozen rows at most.
 
     Returns {"enabled" (False when annual_rate == 0 -- the deck's off switch), "annual_rate", "k_max",
-    "timing", "latent", "expected_count" (annual_rate x horizon_years), "count_probabilities"
+    "timing", "latent", "expected_count" (annual_rate x holding years), "count_probabilities"
     (Series, k -> P), "folded_tail_probability" (P(N > k_max), see the fold-in note above),
     "size_multiplier", "sizes_nominal_usd" ({label: grown size}), "outcomes" (DataFrame: k,
     combination, total_cost_usd, probability -- one row per distinct combination),
     "cost_distribution" (DataFrame: total_cost_usd, probability -- outcomes merged by total),
     "expected_total_cost_usd"}."""
     fit = _load_carrying_cost_prior_fit("special_assessment", ctx)
-    horizon_years = scenario["horizon_years"]
+    horizon_months = int(scenario["horizon_months"])
+    horizon_years = horizon_months / 12
     annual_rate, k_max, scenarios = fit["annual_rate"], fit["k_max"], fit["size_scenarios"]
 
     count_probabilities = special_assessment_count_probabilities(annual_rate, horizon_years, k_max)
-    size_multiplier = _special_assessment_size_multiplier(fit["size_growth_multiplier"], fit["timing"], horizon_years * 12)
+    size_multiplier = _special_assessment_size_multiplier(fit["size_growth_multiplier"], fit["timing"], horizon_months)
     sizes = [s["amount_today_usd"] * size_multiplier for s in scenarios]
 
     rows = []
@@ -408,7 +413,7 @@ def utilities_scenario_periods(scenario: dict[str, Any], ctx: RunContext) -> lis
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
     return bake_calendar_month_periods(
-        get_growth_fit(fit["latent"], ctx), costs, ci, int(scenario["horizon_years"]) * 12,
+        get_growth_fit(fit["latent"], ctx), costs, ci, int(scenario["horizon_months"]),
         get_closing_date(deck)["closing_month"],
     )
 
@@ -417,18 +422,13 @@ def _project_utilities_annual(
     scenario: dict[str, Any], ctx: RunContext, statistic: str = "median"
 ) -> pd.Series:
     """Annual utilities cost = sum of the 12 MONTHLY periods falling in that year, from this scenario's own
-    periods (utilities_scenario_periods: the saved daily costs x its personal_use plan's days, grown)."""
-    horizon_years = int(scenario["horizon_years"])
+    periods (utilities_scenario_periods: the saved daily costs x its personal_use plan's days, grown). A short
+    final year sums only the months before the sale."""
+    horizon_months = int(scenario["horizon_months"])
     periods = utilities_scenario_periods(scenario, ctx)
-    totals = [
-        sum(
-            _period_value(period, statistic)
-            for period in periods
-            if (year - 1) * 12 <= period["start_month"] < year * 12
-        )
-        for year in range(1, horizon_years + 1)
-    ]
-    return pd.Series(totals, index=pd.Index(range(1, horizon_years + 1)), name="utilities")
+    years = holding_years(horizon_months)
+    totals = [_sum_months(periods, year, horizon_months, statistic) for year in years]
+    return pd.Series(totals, index=pd.Index(years), name="utilities")
 
 
 def compute_carrying_costs_schedule(
@@ -438,14 +438,15 @@ def compute_carrying_costs_schedule(
     compute_property_tax_schedule) is computed fresh if not passed in -- accept it as a parameter so
     compute_carrying_costs can reuse the one call it already made instead of computing it twice.
 
-    Returns a DataFrame indexed by year (1..horizon_years) with columns: property_tax (the MEDIAN
+    Returns a DataFrame indexed by holding year (a short final year covers only its months) with columns:
+    property_tax (the MEDIAN
     tax figure only -- see compute_carrying_costs' "property_tax_schedule" for the full band),
     hoa_dues, insurance, maintenance, utilities, total (the sum of the other five, using
     property_tax's median) -- all MEDIANS -- and the same six as EXPECTED values with a "_mean" suffix
     (property_tax_mean, ..., total_mean; taxes.py uses these). No special-assessment column: it's excluded from every total (see
     compute_special_assessment) -- taxes.py sums this frame's columns, so adding one here would
     silently pull it back in."""
-    horizon_years = scenario["horizon_years"]
+    horizon_months = int(scenario["horizon_months"])
     property_tax_schedule = (
         property_tax_schedule if property_tax_schedule is not None else compute_property_tax_schedule(scenario, ctx)
     )
@@ -453,9 +454,9 @@ def compute_carrying_costs_schedule(
     schedule = pd.DataFrame(
         {
             "property_tax": property_tax_schedule["tax_median"],
-            "hoa_dues": _project_hoa_dues_annual(horizon_years, ctx),
-            "insurance": _project_carrying_cost_prior("insurance_annual", horizon_years, ctx),
-            "maintenance": _project_carrying_cost_prior("maintenance_annual", horizon_years, ctx),
+            "hoa_dues": _project_hoa_dues_annual(horizon_months, ctx),
+            "insurance": _project_carrying_cost_prior("insurance_annual", horizon_months, ctx),
+            "maintenance": _project_carrying_cost_prior("maintenance_annual", horizon_months, ctx),
             "utilities": _project_utilities_annual(scenario, ctx),
         }
     )
@@ -463,9 +464,9 @@ def compute_carrying_costs_schedule(
     # EXPECTED (mean) values too (2026-11-28): taxes.py deducts these, matching its expected-value convention
     # (gross rent is the mean too). The plain columns above stay the medians the reports and plots show.
     schedule["property_tax_mean"] = property_tax_schedule["tax_mean"]
-    schedule["hoa_dues_mean"] = _project_hoa_dues_annual(horizon_years, ctx, "mean")
-    schedule["insurance_mean"] = _project_carrying_cost_prior("insurance_annual", horizon_years, ctx, "mean")
-    schedule["maintenance_mean"] = _project_carrying_cost_prior("maintenance_annual", horizon_years, ctx, "mean")
+    schedule["hoa_dues_mean"] = _project_hoa_dues_annual(horizon_months, ctx, "mean")
+    schedule["insurance_mean"] = _project_carrying_cost_prior("insurance_annual", horizon_months, ctx, "mean")
+    schedule["maintenance_mean"] = _project_carrying_cost_prior("maintenance_annual", horizon_months, ctx, "mean")
     schedule["utilities_mean"] = _project_utilities_annual(scenario, ctx, "mean")
     schedule["total_mean"] = schedule[[f"{c}_mean" for c in ("property_tax", "hoa_dues", "insurance", "maintenance",
                                                              "utilities")]].sum(axis=1)
@@ -524,7 +525,7 @@ def compute_total_carrying_costs_schedule(
     band the results plots show alongside the main one).
     """
     deck = ctx.deck
-    horizon_months = scenario["horizon_years"] * 12
+    horizon_months = int(scenario["horizon_months"])
     report_quantiles = get_report_quantiles(deck)
     z_lo, z_hi = norm.ppf((report_quantiles[0], report_quantiles[-1]))
     outer_ci = outer_ci if outer_ci is not None else get_outer_band(deck)

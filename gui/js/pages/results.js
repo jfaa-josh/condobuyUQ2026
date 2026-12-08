@@ -17,7 +17,10 @@ export const viz = { runs: [], types: [], questions: [], stages: [], runId: null
 export const RUN_KINDS = { scenario_run: "run", model_build: "forecast build", stage_run: "stage re-run" };
 // A session's name (its id once it's deleted) and the version (stored as `revision`) that ran.
 const sessionLabel = (r) => ((srv.sessions.find((s) => s.session_id === r.session_id) || {}).name || r.session_id) + ", version " + r.session_revision;
-export const runLabel = (r) => fmtTime(r.started) + " · " + (r.session_id ? sessionLabel(r) : r.label || "inputs file")
+// A session run: the property's street address (its label since 2026-12-07; left out when the session is named after
+// it), then the session.
+const fromSession = (r) => { const s = sessionLabel(r); return r.label && !s.startsWith(r.label) ? r.label + " · " + s : s; };
+export const runLabel = (r) => fmtTime(r.started) + " · " + (r.session_id ? fromSession(r) : r.label || "inputs file")
   + (r.kind === "scenario_run" ? "" : " · " + (RUN_KINDS[r.kind] || r.kind)) + (r.status !== "completed" ? " · " + r.status : "") + " (" + r.run_id.split("-").pop() + ")";
 
 export async function vact(fn) {
@@ -119,7 +122,7 @@ function paintRunPicker() {
 function paintRunInfo() {
   const r = viz.run, m = (r && r.manifest) || {};
   $("#v-info").textContent = !r ? "" : [r.status === "completed" ? "" : "Status: " + r.status,
-    (m.scenario_count != null ? m.scenario_count : r.cases.buy.length) + " ways of buying, " + (m.reference_case_count != null ? m.reference_case_count : r.cases.rent.length) + " of renting",
+    (m.scenario_count != null ? m.scenario_count : r.cases.buy.length) + " ways of buying, " + (m.reference_case_count != null ? m.reference_case_count : r.cases.rent.length) + " of the other side",
     m.duration_seconds != null ? "took " + Math.round(m.duration_seconds) + " seconds" : ""].filter(Boolean).join(" · ");
 }
 
@@ -143,11 +146,12 @@ function paintAnswer() {
     return;
   }
   const p = rows.map((r) => r.p_buy_beats_rent), wins = p.filter((x) => x > 0.5).length, best = rows[p.indexOf(Math.max(...p))];
-  const dims = Object.keys(SCENARIO_DIMS).filter((k) => k in rows[0]);
+  const dims = Object.keys(SCENARIO_DIMS).filter((k) => k in rows[0] && rows.some((r) => r[k] != null));
   const varies = dims.filter((k) => new Set(rows.map((r) => r[k])).size > 1), same = dims.filter((k) => !varies.includes(k));
   const head = el("p", "answer-line");
-  head.append(el("b", null, rows.length === 1 ? (wins ? "Buying is more likely to win." : "Renting is more likely to win.")
-    : wins === 0 ? "Renting is more likely to win in all " + rows.length + " comparisons."
+  const otherWins = (rows[0].comparison === "invest_only" ? "Just investing" : "Renting and investing") + " is more likely to win";
+  head.append(el("b", null, rows.length === 1 ? (wins ? "Buying is more likely to win." : otherWins + ".")
+    : wins === 0 ? otherWins + " in all " + rows.length + " comparisons."
     : wins === rows.length ? "Buying is more likely to win in all " + rows.length + " comparisons."
     : "Buying is more likely to win in " + wins + " of " + rows.length + " comparisons."));
   if (rows.length > 1) head.append(" Buying's best chance: " + chance(best.p_buy_beats_rent) + " (" + scenarioName(best, varies) + ").");
@@ -159,6 +163,7 @@ function paintAnswer() {
   const body = rows.map((r) => {
     const tr = el("tr"), c = el("td", "num chance"), box = el("span", "chance-in"), bar = el("span", "bar"); bar.style.setProperty("--p", (r.p_buy_beats_rent * 100) + "%");
     box.append(bar, chance(r.p_buy_beats_rent)); c.append(box);
+    if (r.residency_doubtful) { const b = el("span", "pill warn", "residency?"); b.title = "Your own nights reach the property state's residency limit, so that state may treat you as a resident. Check with a tax adviser."; c.append(" ", b); }
     varies.forEach((k) => tr.append(td(SCENARIO_DIMS[k][1](r[k]), k === "purchase_price" ? "num" : null)));
     tr.append(c);
     if (sa) tr.append(td(chance(r.p_buy_beats_rent_with_special_assessments), "num dim"));
@@ -167,7 +172,8 @@ function paintAnswer() {
     return tr;
   });
   const main = table(cols, body); main.classList.add("answer-table");
-  box.append(main, el("p", "hint", "Gain or loss: how much wealthier buying leaves you at the sale than renting and investing, after tax. Typical is the middle outcome; the likely range leaves out the most extreme ones at each end."
+  const other = SCENARIO_DIMS.comparison[1](rows[0].comparison || "rent_and_invest");
+  box.append(main, el("p", "hint", "Gain or loss: how much wealthier buying leaves you at the sale than " + other + ", after tax. Typical is the middle outcome; the likely range leaves out the most extreme ones at each end."
     + (sa ? " Special assessments are left out except in their own column." : "")));
   const summaryPlot = viz.plots.find((x) => x.plot_type === "run_summary");
   if (summaryPlot) { const frame = el("div", "plot-frame"); drawPlot(summaryPlot, frame); box.append(frame); }
@@ -212,15 +218,18 @@ function facetsOf(p) {
   const f = {}, i = p.owner.indexOf(":"), kind = i < 0 ? p.owner : p.owner.slice(0, i), key = i < 0 ? "" : p.owner.slice(i + 1);
   if (viz.runId === "all") { const r = viz.runs.find((x) => x.run_id === p.run_id); f.Run = r ? runLabel(r) : p.run_id; }
   if (kind === "buy") {
-    const rowOf = (viz.summary || []).find((r) => r.scenario === key), m = key.match(/^buy_h(\d+)y_p([\d.]+)_([A-Z]{2})(_loan_kept)?_(.+)$/);
+    const rowOf = (viz.summary || []).find((r) => r.scenario === key);
+    const m = key.match(/^buy_h(\w+?)_c(\d{4}-\d{2})_p([\d.]+)_([A-Z]{2})(_loan_kept)?_(.+)$/), old = key.match(/^buy_h(\d+)y_p([\d.]+)_([A-Z]{2})(_loan_kept)?_(.+)$/);
     const add = (dim, v) => { if (v != null) f[SCENARIO_DIMS[dim][0]] = SCENARIO_DIMS[dim][1](v); };
     if (rowOf) Object.keys(SCENARIO_DIMS).forEach((k) => add(k, rowOf[k]));
-    else if (m) { add("horizon_years", +m[1]); add("purchase_price", +m[2]); add("residency_state", m[3]); add("family_loan_repaid_at_sale", !m[4]); f["Manager and plan"] = m[5]; }
+    else if (m) { add("horizon_months", heldMonths(m[1])); add("closing_date", m[2]); add("purchase_price", +m[3]); add("residency_state", m[4]); f["Manager and plan"] = m[6]; }
+    else if (old) { add("horizon_years", +old[1]); add("purchase_price", +old[2]); add("residency_state", old[3]); add("family_loan_repaid_at_sale", !old[4]); f["Manager and plan"] = old[5]; }
     else f.Comparison = key;
   } else if (kind === "rent") {
-    const m = key.match(/^rent_ref\d+_h(\d+)y_([A-Z]{2})$/);
-    f.Side = "renting";
-    if (m) { f.Years = SCENARIO_DIMS.horizon_years[1](+m[1]); f["Home state"] = m[2]; } else f.Comparison = key;
+    const m = key.match(/^rent_ref\d+_h(\w+?)_c(\d{4}-\d{2})_([A-Z]{2})$/), old = key.match(/^rent_ref\d+_h(\d+)y_([A-Z]{2})$/);
+    f.Side = "the other side";
+    if (m) { f.Held = SCENARIO_DIMS.horizon_months[1](heldMonths(m[1])); f.Closing = SCENARIO_DIMS.closing_date[1](m[2]); f["Tax home state"] = m[3]; }
+    else if (old) { f.Held = SCENARIO_DIMS.horizon_years[1](+old[1]); f["Tax home state"] = old[2]; } else f.Comparison = key;
   } else if (kind === "model") f.Model = modelName(key);
   if (kind === "buy") f.Side = "buying";
   const what = String(p.title || "").split(" — ")[0].split(":")[0].trim();
@@ -236,7 +245,9 @@ function modelName(key) {
   return key.startsWith("derived_variables/") ? latentLabel(last) : MODEL_NAMES[last] || last.replace(/_/g, " ");
 }
 
-const FACET_ORDER = ["Run", "Side", "What", "Model", "Years", "Price", "Home state", "Family loan", "Manager", "Personal-use plan", "Manager and plan", "Comparison"];
+const FACET_ORDER = ["Run", "Side", "What", "Model", "Compared with", "Closing", "Held", "Price", "Tax home state", "Gift or loan", "Manager", "Personal-use plan", "Manager and plan", "Comparison"];
+// A label's holding time ("5y", "1y6m", "6m", results.horizon_label) in months.
+function heldMonths(t) { const m = String(t).match(/^(?:(\d+)y)?(?:(\d+)m)?$/); return m ? (+m[1] || 0) * 12 + (+m[2] || 0) : NaN; }
 
 function paintPlots() {
   const has = (t) => viz.plots.some((p) => p.plot_type === t.name);
@@ -304,7 +315,7 @@ function paintPlot(p) {
 // --- Managing runs --------------------------------------------------------------------------------------------------
 // Where a run came from: its session, or its label; a stage re-run's source run is marked once it's deleted.
 const runSource = (r) => {
-  if (r.session_id) return sessionLabel(r);
+  if (r.session_id) return fromSession(r);
   const m = r.kind === "stage_run" && / from (\S+)$/.exec(r.label || "");
   return (r.label || "—") + (m && !viz.runs.some((x) => x.run_id === m[1]) ? " (source deleted)" : "");
 };

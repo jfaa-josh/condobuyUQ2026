@@ -29,9 +29,9 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
     - closing_costs_fixed_fees / closing_costs_percent_of_price / closing_costs_total: from
       acquisition.purchase_closing_costs, total = fixed_fees + percent_of_price * purchase_price
       (the deck's "COMPOSITE COST FORMULAS" pattern).
-    - family_loan: acquisition.family_loan, as given (a 0%-interest loan, so it's treated as
+    - gift_or_loan: acquisition.gift_or_loan, as given (a 0%-interest loan, so it's treated as
       ordinary cash here too -- no separate interest-cost modeling needed).
-    - total_cash_outlay: DERIVED, acquisition.personal_cash_at_closing + family_loan -- ALL cash put
+    - total_cash_outlay: DERIVED, acquisition.personal_cash_at_closing + gift_or_loan -- ALL cash put
       in at closing. This is the single reported cash figure; used by
       scenarios.get_scenario_set only to dedup how many distinct "rent" reference cases are needed,
       never as a value that scenario actually invests (see that module's own docstring).
@@ -47,7 +47,7 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
 
     purchase_price = scenario["purchase_price"]
     closing_costs_total = inputs["closing_costs_fixed_fees"] + inputs["closing_costs_percent_of_price"] * purchase_price
-    total_cash_outlay = inputs["personal_cash_at_closing"] + inputs["family_loan"]
+    total_cash_outlay = inputs["personal_cash_at_closing"] + inputs["gift_or_loan"]
     loan_amount = purchase_price + closing_costs_total - total_cash_outlay
     if loan_amount < 0:
         raise ValueError(
@@ -55,7 +55,7 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
             f"total_cash_outlay=${total_cash_outlay:,.0f} (plus closing costs "
             f"${closing_costs_total:,.0f}) -- this would require a negative loan_amount "
             f"(${loan_amount:,.0f}); can't borrow negative money. Lower personal_cash_at_closing/"
-            "family_loan, raise this purchase_price, or drop it from scenario.purchase_price's "
+            "gift_or_loan, raise this purchase_price, or drop it from scenario.purchase_price's "
             "sweep."
         )
 
@@ -65,7 +65,7 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
         "closing_costs_percent_of_price": inputs["closing_costs_percent_of_price"],
         "closing_costs_total": closing_costs_total,
         "loan_amount": loan_amount,
-        "family_loan": inputs["family_loan"],
+        "gift_or_loan": inputs["gift_or_loan"],
         "initial_furnishing": inputs["initial_furnishing"],
         "total_cash_outlay": total_cash_outlay,
     }

@@ -1,17 +1,22 @@
 # condobuyUQ2026 — User Manual
 
-condobuyUQ2026 answers one question with its uncertainty attached:
+condobuyUQ2026 (on screen: **Upshot**) answers one question with its uncertainty attached:
 
-> **Should I buy this condo in Keystone, CO, and run it as a short-term rental, or keep my money invested and
-> rent a comparable place instead?**
+> **Should I buy this property, or do something else with the money?**
 
-For each scenario you define (horizon, price, residency, rental manager, how much you use the place, ...) it
-computes the distribution of
+"Something else" is your choice (see [5.1](#51-scenario-every-sweep-lives-here)): **rent a place and invest the
+cash** (the default), or **just invest the cash**; comparing two properties is planned. The property can be a rental
+(short-term, run by a manager or by you) or only for your own use, and part of the price can be a gift or a 0%
+loan. The shipped example is a condo in Keystone, CO.
 
-    ΔW = W_buy − W_rent
+For each scenario you define (closing date, holding time, price, tax home state, rental manager, how much you use
+the place, ...) it computes the distribution of
 
-your wealth at the horizon if you buy, minus your wealth if you rent and invest. It reports **P(buy beats rent)**
-= P(ΔW > 0), ΔW's median and uncertainty bands, the expected wealth of each branch, and **what drives the
+    ΔW = W_buy − W_other
+
+your wealth at the sale if you buy, minus your wealth on the other side. (The code and the saved columns call the
+other side "rent", from the original buy-vs-rent question: `W_rent`, `p_buy_beats_rent`.) It reports **P(buying
+wins)** = P(ΔW > 0), ΔW's median and uncertainty bands, the expected wealth of each side, and **what drives the
 uncertainty**. Everything is computed in closed form (no Monte Carlo sampling): a handful of fitted random
 processes drive every uncertain input, and the math carries that uncertainty through to ΔW.
 
@@ -138,16 +143,16 @@ The three *founding processes* (see [Methodology](#62-the-random-processes)) are
 
 ### 2.4 Your input files
 
-Two inputs name files (both under Ongoing costs). Click **Attach file...** next to the field, or put the file in
-`workspace/inputs/files/` and type its name; a saved
-session stores its files, and the shipped example carries its own:
+One input names a file (under Ongoing costs). Click **Attach file...** next to the field, or put the file in
+`workspace/inputs/files/` and type its name; a saved session stores its files, and the shipped example carries its
+own. (The assessor's past values used to be a second file; since 2026-12-07 they're a table on the Property
+information page, saved with the other inputs.)
 
 | Field | Required? | Format |
 |---|---|---|
 | `carrying_costs.utilities.seasonal_data_source` | **Yes** | CSV with columns `month,avg_temp_f`, exactly 12 rows `jan`…`dec` in order: each month's average daily temperature (°F) for the property's location (e.g. climate normals from Weather Spark). |
-| `carrying_costs.property_tax.market_value.validation_data_source` | Optional (leave blank to skip) | CSV with columns `effective_year,window_start,window_end,assessed_value` (`window_*` as `YYYY-MM`): the county assessor's past reassessments of this property, one row per **past** cycle. |
 
-These are hand-collected: keep copies.
+It's hand-collected: keep a copy.
 
 ### 2.5 Tax data (already included)
 
@@ -167,13 +172,14 @@ http://127.0.0.1:8000/. The server only listens on your own computer. The page n
 It stays in view as you scroll.
 
 - **Current session:** what's open, in a color used on every page: green = a saved session, blue = an example, gray =
-  new inputs not saved yet. Click it to go to Sessions.
+  "Untitled" (blank inputs, not saved yet). Click it to go to Sessions.
 - **unsaved changes:** you've edited since the last save. Opening something else, or leaving the page, asks first.
 - **The checks:** "ready to run", or how many inputs are left to fill in (amber) or need fixing (red). Click it to go
   to the next one.
 - **Save** saves the open session (off when nothing changed). **Save as...** asks for a name, then saves a new session.
 - **Run** saves any changes (asking for a name first if the inputs were never saved) and runs. While it runs, the bar shows the time; when it's done, it links to the results.
-- **Buy vs. Rent** (the title) goes back to the Start page.
+- **The logo, name and subtitle** (top left) go back to the Start page. The subtitle follows the comparison picked under
+  What to compare ("Buy, or rent and invest?", "Buy, or just invest?").
 
 ### 3.2 Sessions
 
@@ -198,8 +204,8 @@ A **session** is a saved set of inputs plus the files they name.
 Opening anything takes you to Inputs, and a message says what's now open.
 
 The address bar records what's open (`?session=…&revision=…&boot=…` or `?example=…`), so a reload reopens it while
-the server keeps running. After the server restarts, that address opens the default inputs instead, and a note says
-so. (`boot` identifies the server run that wrote the address.)
+the server keeps running. After the server restarts, that address opens the default inputs ("Untitled") instead.
+(`boot` identifies the server run that wrote the address.)
 
 Saving doesn't need finished inputs (drafts are fine). The one exception: a value the page itself rejects, such as a
 blank number or one out of range, was never stored. Save and Run wait until you fix it (see
@@ -212,28 +218,44 @@ it's a menu at the top. These are the same sections as in the [Input reference](
 
 | In the GUI | Reference | In the GUI | Reference |
 |---|---|---|---|
-| What to compare | [5.1](#51-scenario-every-sweep-lives-here) | Cost of renting instead | [5.10](#510-rent-reference) |
+| What to compare | [5.1](#51-scenario-every-sweep-lives-here) | Taxes | [5.9](#59-taxes) |
+| Property information | [5.1b](#51b-property-information) | Cost of renting instead | [5.10](#510-rent-reference) |
 | Purchase and cash | [5.4](#54-acquisition) | Investing the cash instead | [5.11](#511-capital-markets) |
-| Mortgage | [5.5](#55-financing) | Selling the condo | [5.12](#512-exit) |
+| Mortgage | [5.5](#55-financing) | Selling the property | [5.12](#512-exit) |
 | Ongoing costs | [5.6](#56-carrying-costs) | Forecast models | [5.2](#52-forecast-models-the-three-founding-processes) |
 | Renting it out | [5.7](#57-rental-operations) | What drives each cost | [5.3](#53-derived-latents) |
 | Using it yourself | [5.8](#58-personal-use) | How results are calculated (Settings tab) | [5.13](#513-run-on-the-settings-tab) |
-| Taxes | [5.9](#59-taxes) | | |
 
 - Each field has a one-line hint; **More** has the rest. A **compared** badge marks the inputs that take several
-  values.
+  values. They all work the same way: the values picked are chips (× removes one; at least one stays), and beside them
+  is one way to add another: a list of what isn't picked yet (tax home states, plans, the gift's payback, managers;
+  picking one adds it), or a box and **Add** for whole dollars (the price), years and months (the time until you
+  sell), or a month and year (the closing date).
+- **Switches** under What to compare turn whole parts on and off; each sits just above the choice it hides, so a
+  toggle shows what goes and comes back: with **Rental property** off, Renting it out and
+  the manager choice are hidden; with **Gift or 0% loan** off, its amount and its payback choice are hidden; with
+  **Investing only** picked, Cost of renting instead and the other-lodging costs are hidden. A hidden section's place
+  in the list disappears, and Back and Next skip it. Hidden inputs keep their values, unused.
 - **Show technical names** (under the list) adds each field's name in the code and its kind. Your browser remembers
   the choice.
 - **Quick check**, at the end of most sections, shows key numbers worked out from your entries. They're approximate:
   the run does the real math. **Show the details** opens the tables.
-- The condo's state is asked once, under What to compare. Taxes follows it, and asks for the county and town.
+- The property's fixed facts (the street address, where it is, the listing sheet, the assessor's values by year and
+  the tax rates, the HOA dues and the once-a-year charge's month, the heating type) are entered once, under
+  **Property information**, and used everywhere they're needed. Its property-tax part starts with a short note on
+  how the tax is worked out, and its quick check shows the state's rules applied to the value at closing.
+- The street address names things: each run's label starts with it (the Results run list), and a new session is
+  offered it as its name.
 - Property-tax rates are entered in mills, as on the bill (38.219). The inputs store the fraction (0.038219).
+- **Warnings** (amber, under a field and above Run) never block a run: today, a personal-use plan that could make you
+  a resident of the property's state ([5.9](#59-taxes)).
 - Forecast models also shows how current each model's data is, with a button to download newer data (see
   [2.3](#23-the-forecast-data-download-once-then-keep-it-current)).
 
 ### 3.4 Run
 
-- It says how many ways of buying, and of renting, the inputs produce. Run time grows with the ways of buying.
+- It says how many ways of buying, and of the other side, the inputs produce. Run time grows with the ways of
+  buying. Any warnings are listed above **Run**; they don't stop it.
 - **Run** (here or in the bar at the top) saves changed inputs first (inputs never saved before need a name), then
   runs them in the background. It's off while any input needs attention; **Show me** goes to the next one.
   The server also checks the files a run needs, and lists anything missing at its field.
@@ -246,10 +268,11 @@ it's a menu at the top. These are the same sections as in the [Input reference](
 Pick a **run** (newest first). Then, from top to bottom:
 
 - **The answer:** which side is more likely to win, buying's best chance, and one row per comparison with the chance
-  that buying wins, the typical gain or loss, and its likely range (see [7.1](#71-the-answer-results-tab)). The
+  that buying wins, the typical gain or loss, and its likely range (see [7.1](#71-the-answer-results-tab)). A
+  **residency?** badge marks a comparison whose own nights could make you a resident of the property's state. The
   summary plot is under it. **Show all columns** has every saved number.
 - **Warnings** about this run, closed until you click them.
-- **Plots:** pick the question, then the plot, then the years, price, manager, plan and so on. Only choices this run
+- **Plots:** pick the question, then the plot, then the closing date, holding time, price, manager, plan and so on. Only choices this run
   has are listed. A plot is drawn when you first view it. Pick "All runs" to look across runs, including stage
   re-runs.
 - **Manage** (closed until you click it): tick runs and **Delete selected**.
@@ -302,6 +325,8 @@ Two kinds of inputs ship with the program, tracked in git next to the code (not 
 - **Examples** (`src/condobuyuq2026/examples/<id>/example.yaml` + `files/`): complete, realistic inputs to learn from
   or start from, each with a name, a description, `notes` (where its values came from) and its input files. Today:
   **Example: condo in Summit County, CO** (`summit_county_condo`).
+- Both are stored in the current inputs format (version 4, 2026-12-07). Older saved sessions, exported files and runs
+  are converted when they're opened (see [10](#10-data-storage-and-reproducibility)).
 
 Both are YAML files in the same format a session stores (the inputs without the `{kind, value}` wrappers), so they
 can also be read and edited by hand. Normal use never changes them: examples open read-only, and only the
@@ -326,9 +351,11 @@ garbage out. Four layers, from earliest to latest:
    - **completeness**: every field present, all 12 months listed, at least one included rental source, at least
      one manager and plan;
    - **consistency between fields**: sweep names exist in the managers and plans lists; no sweep repeats a value;
-     every `latent` names a real latent; the tax jurisdiction's state equals the property state; the states have
-     tax data (the property state needs property-tax data); derived-latent weights' squares add up to ≤ 1; the
-     outer band lies outside the report band; size-scenario probabilities and utility weights add up to 1.
+     every `latent` names a real latent; the states have tax data (the property's state needs property-tax data,
+     and its county and town must exist there); derived-latent weights' squares add up to ≤ 1; the outer band lies
+     outside the report band; size-scenario probabilities and utility weights add up to 1. Inputs that a switch
+     turns off ([5.1](#51-scenario-every-sweep-lives-here)) aren't checked, except one: with **Rental property**
+     off, the utilities calibration can't be `history` (it needs the rental history).
 
    Every problem is shown in plain words under its field, counted in the section list and on the page tab, and
    listed at the top of the page (each links to its field; hover for the exact message). A blank that hasn't been
@@ -341,6 +368,12 @@ garbage out. Four layers, from earliest to latest:
 4. **Checks during the run**: a few conditions can only be found mid-computation (e.g. your cash exceeding the price
    plus closing costs, i.e. a negative loan; gas heating, which isn't supported yet). They stop the run with a
    message, and the run is marked failed.
+
+**Warnings** don't block anything. Layer 2 also gives one today: a personal-use plan with at least as many nights
+a year as the property state's residency limit (Colorado: 183), while your tax home state is a different one. That
+state may treat you as a resident, and its income tax would then apply to all your income. The run doesn't change
+your choice or skip the comparison; it says so under the field and above Run, and marks those results
+**residency?** (summary column `residency_doubtful`). Check with a tax adviser.
 
 Separately, a finished run lists **warnings** (stale forecast data, poor forecast-model coverage, a heavy
 special-assessment tail, tax and ΔW flags): notes about the results, not validation (see
@@ -359,9 +392,11 @@ blocks a run.
 ### 5.0 Conventions
 
 - **Kinds.** A scalar input is a **constant** (one value) or a **sweep** (a list of values; each becomes its own
-  scenarios). Sweeps are deliberately few, all in section 1: `alternatives`, `horizon_years`, `residency_state`,
-  `purchase_price`, `family_loan_repaid_at_sale`, `rental_manager`, `personal_use_plan`. Everything else has one
+  scenarios). Sweeps are deliberately few, all in section 1: `purchase_price`, `horizon_months`, `closing_date`,
+  `residency_state`, `gift_or_loan_repaid_at_sale`, `rental_manager`, `personal_use_plan`. Everything else has one
   value per run. A sweep may not list the same value twice.
+- **Switches.** Three section 1 constants decide which parts of the model run at all: `comparison`,
+  `rental_property` and `gift_or_loan`. An input that a switch turns off keeps its value but isn't used or checked.
 - **Compound inputs** in section 6 have their own shapes: `market_value` (a stair-step schedule), `hoa_dues_annual`
   (known value + growth), `insurance_annual` and `maintenance_annual` (guess + growth), `special_assessment`
   (frequency × size), `utilities` (three categories).
@@ -376,29 +411,46 @@ blocks a run.
   `personal_use.alternate_lodging_growth_latent`, `rent_reference.lease_growth_latent`.
 - **Two-part costs.** Purchase closing costs and selling costs are `fixed_fees + percent_of_price × price`: a dollar
   amount that doesn't scale with price plus a fraction that does.
-- **Derived, never entered:** the loan amount, the loan occupancy class, the tax use class, the sale year (= the
-  horizon), and each month's rentable nights.
+- **Derived, never entered:** the loan amount, the loan occupancy class, the tax use class, the sale month (= the
+  closing date + the holding time), and each month's rentable nights.
 - **Example values** in the shipped example are labeled as examples or placeholders; replace them with your own.
 
 ### 5.1 Scenario (every sweep lives here)
 
-The full run is the cross product alternatives × horizon_years × residency_state × purchase_price ×
-family_loan_repaid_at_sale × rental_manager × personal_use_plan. Watch the count: each buy scenario takes about
-the same run time (the Run tab shows the count).
+What buying is compared with, two switches, and every sweep. The full run is the cross product closing_date ×
+horizon_months × residency_state × purchase_price × gift_or_loan_repaid_at_sale (only with the gift or loan on) ×
+rental_manager (only with the rental on) × personal_use_plan. Watch the count: each way of buying takes about the
+same run time (the Run tab shows the count).
 
 | Field | Kind | Enter | Notes |
 |---|---|---|---|
-| `reference` | constant | `rent` (the only option) | The baseline every alternative is compared against. |
-| `alternatives` | sweep | `buy` (the only option) | |
-| `horizon_years` | sweep | whole years ≥ 1 | Years held. **Both branches always sell or liquidate at the horizon, and both are taxed** (not a toggle): the buy branch sells the condo, the rent branch sells its portfolio. Taxing both is what makes the comparison fair; otherwise the side that never realizes its gains looks better. The models are built out to the longest horizon. |
-| `residency_state` | sweep | a state with tax data (today `CO`, `FL`) | Your tax home, for both branches alike: your residence state's income tax (Florida: none). |
-| `property_state` | constant | a state with property-tax data (today `CO`) | Where the condo, and the rent branch's comparable place, are. Must equal `taxes.jurisdiction.state`. |
-| `purchase_price` | sweep | USD > 0 | The real purchase-price input (kept with the other sweeps; `acquisition.purchase_price` only points here). |
-| `family_loan_repaid_at_sale` | sweep | `true` / `false` | `true`: the full family loan (0% interest, so just the amount borrowed) comes out of the sale proceeds. `false`: it's never repaid within the model (forgiven, or repaid later from other money). Buy branch only, so listing both doubles the buy scenarios but not the rent cases. |
-| `rental_manager` | sweep | names from section 7's `managers` | Each name is its own set of buy scenarios (not rent cases), compared side by side. Only the fees and the loan class change with the manager; occupancy and nightly rates come from all included rental sources either way. |
-| `personal_use_plan` | sweep | names from section 8's `plans` | Each name is its own set of buy scenarios. A plan changes your rented nights, the tax use class (the §280A 14-day / 10% line; each scenario's classification records how many personal days you have left before crossing it) and utilities. Alternate lodging is the same for every plan. |
-| `closing_month` | constant | 1–12 | With `closing_year`, **timestep 0 of every projection**: scenario month 0 is the closing month and the horizon counts from it. The real calendar month matters because the model is seasonal and calendar-based: month-keyed inputs (rental occupancy and rates, personal-use days, utilities, alternate lodging, the lease) line up with calendar months from here; tax years are calendar years (scenario year n = closing_year + n − 1); reassessments and the HOA's annual charge land in January; the lease steps up on closing anniversaries; and dollar figures from other years are restated to closing-date dollars. |
-| `closing_year` | constant | 2000–2100 | See `closing_month`. |
+| `comparison` | constant | `rent_and_invest` or `invest_only` | **The other side** of every comparison. `rent_and_invest`: you rent a comparable place (section 10) and invest your own cash (section 11); if you buy, you pay for other lodging when you're not in the property (section 8). `invest_only`: you only invest the cash; there is no lease and no other lodging on either side, so the comparison is the property against the investments alone. Comparing two properties (`another_property`) is planned; the GUI shows it greyed out. |
+| `rental_property` | constant | `true` / `false` | **Rent it out** when you're not using it. Off: no rental income, no manager, the property is a second home (or your main home, see 5.5) for the loan and personal-use for taxes; section 7 and `rental_manager` are unused. |
+| `gift_or_loan` | constant | `true` / `false` | **A gift or 0% loan** toward the purchase (from family, say). Off: `acquisition.gift_or_loan` and `gift_or_loan_repaid_at_sale` are unused (counted as 0). |
+| `purchase_price` | sweep | whole USD > 0 | The real purchase-price input. |
+| `horizon_months` | sweep | whole months, 1–600 (the GUI takes years and months) | The holding time, from closing to the sale. **Both sides always cash out at the end, and both are taxed** (not a toggle): you sell the property, the other side sells its portfolio. Taxing both is what makes the comparison fair; otherwise the side that never realizes its gains looks better. A time that isn't whole years ends with a **short final year** ([6.3](#63-scenarios)). The models are built out to the longest time, rounded up to whole years. |
+| `closing_date` | sweep | `"YYYY-MM"`, 2000–2100 | **Timestep 0 of every projection**: scenario month 0 is the closing month and the holding time counts from it. The real calendar month matters because the model is seasonal and calendar-based: month-keyed inputs (rental occupancy and rates, personal-use days, utilities, alternate lodging, the lease) line up with calendar months from here; tax years and reassessments are calendar years (holding year n = closing year + n − 1); the HOA's once-a-year charge lands in its billing month (`property.hoa_association_month`); the lease steps up on closing anniversaries; and dollar figures from other years are restated to closing-date dollars. Several dates are compared side by side; the date-dependent models are built once per date ([6.3](#63-scenarios)). Figures that don't belong to one comparison (the GUI's quick checks) use the first date. |
+| `residency_state` | sweep | a state with tax data (today `CO`, `FL`) | Your **tax home state** (where you're a resident for income tax), on both sides alike: its income tax (Florida: none). Warned about, never changed: a plan that reaches the property state's residency limit ([4](#4-validation-whats-checked)). |
+| `gift_or_loan_repaid_at_sale` | sweep | `true` / `false` | With `gift_or_loan` on. `true`: the full amount (0% interest, so just the amount) comes out of the sale proceeds. `false`: it's never repaid within the model (a gift, forgiven, or repaid later from other money). Buy side only, so listing both doubles the ways of buying but not the other side. |
+| `rental_manager` | sweep | names from section 7's `managers` | With `rental_property` on. Each name is its own set of ways of buying (not of the other side). Only the fees and the loan class change with the manager; occupancy and nightly rates come from all included rental sources either way. `self` (manage it yourself) is always there. |
+| `personal_use_plan` | sweep | names from section 8's `plans` | Each name is its own set of ways of buying. A plan changes your rented nights, the tax use class (the §280A 14-day / 10% line; each scenario's classification records how many personal days you have left before crossing it) and utilities. Alternate lodging is the same for every plan. |
+
+### 5.1b Property information
+
+The property's fixed facts, entered once and used wherever they're needed (`property` in the inputs).
+
+| Field | Enter | Notes |
+|---|---|---|
+| `state`, `county`, `municipality` | keys from the tax data (today `CO`, `summit`, `keystone`); county and town may be blank | Where the property is: the tax layers (federal always applies) and the property-tax mechanic. The GUI lists only states with property-tax data, then that state's counties and towns. Under `rent_and_invest` the other side's comparable place is assumed to be here too. |
+| `address` | text, **required**, ≤ 120 characters | The street address and unit (the state, county and town are the fields above). It names your runs (a run's label starts with it, shown in the Results run list) and is the name offered when you save a new session. Nothing is worked out from it. |
+| `property_type` | `condo`, `townhouse`, `house`, `other`, or blank | Records only today. |
+| `bedrooms`, `bathrooms`, `square_feet`, `year_built` | numbers, optional | Records only: kept with the inputs; nothing is worked out from them yet. |
+| `percent_improved` | percent, 0–100 | "% Improved" from the property/listing sheet: the building's share of the value (vs land). Only the building depreciates, so the depreciable basis = percent_improved% × (price + purchase closing costs). A condo sheet typically shows 100. If a sheet shows land and improvement values instead, enter improvement ÷ (land + improvement) × 100. |
+| `assessor_values` | a table of `{year, value}`, at least one row | The county assessor's value by reassessment: `year` = the year it took effect (Colorado: odd years), `value` = the **actual value** on the notice of valuation, USD > 0. That's the assessor's estimate of market value, **not** the much smaller "assessed value" on the same notice (the tax step works that out) and not the sale price. The latest row at or before the closing year is the **value at closing**; it must still be in effect then (a closing after the next reassessment needs that year's row: the run refuses otherwise, for every closing date). Earlier rows are optional and fit the forecast to this property ([5.6](#56-carrying-costs)). Rows after the closing year aren't used. The GUI marks the row at closing and keeps a warning under the table naming the next reassessment year. |
+| `mill_levy.local`, `mill_levy.school` | fractions (the GUI takes mills: 38.219 → 0.038219) | This property's tax rates, from its bill: every local levy except the school district's, and the school district's. |
+| `hoa_annual_dues`, `hoa_annual_association_dues` | USD ≥ 0 | Today's HOA dues per year (the monthly dues × 12) and the once-a-year charge. 0 without an HOA. How they grow is section 6. |
+| `hoa_association_month` | `jan` … `dec` | The month the once-a-year charge is paid (it was always January before 2026-12-07); the dues per year are spread evenly over the months. The GUI shows it only when there is a once-a-year charge. |
+| `heating_type` | 0–4 | 0 included in the HOA, 1 electric resistance, 2 cold-climate heat pump, 3 heat pump with electric backup, 4 gas (not supported yet: a run stops). The rest of the heating inputs are in section 6's utilities. |
 
 ### 5.2 Forecast models (the three founding processes)
 
@@ -413,7 +465,7 @@ your inputs. The GUI's picker lists the fits in your workspace. How the fits wor
 |---|---|---|
 | `general` | US CPI-U, all items, not seasonally adjusted (BLS series CUUR0000SA0): general inflation. It does NOT cover Summit-County-specific costs (see `home_price`) or this property's own cost drivers (those are derived latents). | Inflation-like growth (through derived latents); restating dollars from other years (rental ADRs, utility bills) to closing-date dollars. |
 | `home_price` | S&P/Case-Shiller Denver-metro home price index, NSA (FRED `DNXRNSA`). A metro index, not Summit County or Keystone (no mountain-resort index exists; the best available proxy). | Growing the purchase price to the sale price (section 12); the trend behind the assessor's market value (section 6). |
-| `market` | S&P 500 **price** index (`^GSPC`, Yahoo Finance): the rent branch's opportunity-cost engine. Price return only; dividends are added separately (section 11). | The invested portfolio and the difference fund. |
+| `market` | S&P 500 **price** index (`^GSPC`, Yahoo Finance): the other side's opportunity-cost engine. Price return only; dividends are added separately (section 11). | The invested portfolio and the difference fund. |
 
 ### 5.3 Derived latents
 
@@ -440,15 +492,15 @@ fitting them to your own rental and utility history (with plots) is a planned re
 
 | Field | Enter | Notes |
 |---|---|---|
-| `purchase_price` | (nothing) | A pointer only: the price is swept in section 1. |
 | `purchase_closing_costs.fixed_fees` | USD ≥ 0 | Buy-side costs that don't scale with price: title insurance, escrow, recording, attorney fees. ("Purchase" keeps it distinct from section 12's selling costs.) |
 | `purchase_closing_costs.percent_of_price` | fraction, 0 ≤ x < 1 (0.015 = 1.5%) | Costs that scale with price: loan origination points, any transfer tax. No property-tax proration credit is modeled (see [Assumptions](#8-assumptions-and-implementation-choices)). |
-| `percent_improved` | percent, 0–100 | "% Improved" from the property/listing sheet: the building's share of the value (vs land). Only the building depreciates, so the depreciable basis = percent_improved% × (price + purchase closing costs). A condo sheet typically shows 100. If a sheet shows land and improvement values instead, enter improvement ÷ (land + improvement) × 100. |
-| `personal_cash_at_closing` | USD ≥ 0 | **Your own** money toward closing (the down payment, not the family loan). This is also exactly what the rent branch invests: your own cash wouldn't disappear if you rented. |
-| `family_loan` | USD ≥ 0 | Money lent by family toward closing, at 0% interest. It lowers the mortgage. Whether it's repaid at the sale is a section 1 sweep. Never invested in the rent branch (it exists only to fund a purchase). |
-| `initial_furnishing` | USD ≥ 0 | One-time short-term-rental setup cost, a cash outlay at closing; not depreciated (too small to be worth the complexity). The rent branch has no furnishing cost. |
+| `personal_cash_at_closing` | USD ≥ 0 | **Your own** money toward closing (the down payment, not the gift or loan). This is also exactly what the other side invests: your own cash wouldn't disappear if you didn't buy. |
+| `gift_or_loan` | USD ≥ 0 | With `scenario.gift_or_loan` on: money toward closing at no interest (a gift, or a 0% loan from family). It lowers the mortgage. Whether it's repaid at the sale is a section 1 sweep. Never invested on the other side (it exists only to fund a purchase). Off: counted as 0. |
+| `initial_furnishing` | USD ≥ 0 | One-time setup cost (furnishing), a cash outlay at closing; not depreciated (too small to be worth the complexity). The other side has no furnishing cost. |
 
-Derived: total cash outlay = personal cash + family loan; **loan = price + closing costs − total cash outlay**
+(The building's share of the value, `percent_improved`, is in [5.1b](#51b-property-information).)
+
+Derived: total cash outlay = personal cash + gift or loan; **loan = price + closing costs − total cash outlay**
 (it can't be negative: a run stops if your cash exceeds price plus closing costs).
 
 ### 5.5 Financing
@@ -457,14 +509,14 @@ The **loan occupancy class** is derived, not entered (it's a lender's term; the 
 the tax use class, decided by day counts):
 - `primary_residence` only if your residency state equals the property state (a Colorado resident living in the
   Colorado property). A Florida resident can never be primary, however many days spent there.
-- Otherwise `second_home` if the scenario's manager is `managed_by: self` (you occupy it part of the year, no rental
-  program controlling who stays), or `investment` if `managed_by: company` (a short-term rental run through a
-  property manager almost always is).
+- Otherwise `second_home` if the property isn't rented out (`rental_property` off) or the scenario's manager is
+  `managed_by: self` (you occupy it part of the year, no rental program controlling who stays), or `investment` if
+  `managed_by: company` (a short-term rental run through a property manager almost always is).
 
 | Field | Enter | Notes |
 |---|---|---|
 | `mortgage_rate.primary_residence`, `.second_home`, `.investment` | annual fraction, 0 ≤ x < 1 | One rate per class; confirm with a real lender. A half-year rental schedule may push even a self-managed property into investment pricing. An investment (managed rental) rate is typically 0.5–1 point over a second-home rate. |
-| `non_warrantable_premium` | fraction, 0 ≤ x < 1 | Added on top of the applicable rate if the condo project isn't warrantable (Fannie/Freddie-eligible); 0 if it is (the common case; confirm with the HOA or a lender). |
+| `non_warrantable_premium` | fraction, 0 ≤ x < 1 | Added on top of the applicable rate if the property is a condo in a project that isn't warrantable (Fannie/Freddie-eligible); 0 if it is (the common case; confirm with the HOA or a lender). |
 | `loan_term_years` | whole years, 1–50 | Amortized monthly; the balance left at the horizon is paid off at the sale. |
 
 ### 5.6 Carrying costs
@@ -492,11 +544,11 @@ estimate); revisit only if exact closing-day cash timing matters.
 the purchase price continuously with `home_price`), but a stair-step that changes only at reassessments.
 "Reassessment" means the **effective date** a new value takes effect for taxes (always a January), not the window of
 market data behind it:
-- From closing until the next reassessment the value is **exactly `initial_price`**: known, never estimated.
-- `first_reassessment_year` says which January the value next changes: 1 = the January right after the closing
-  year, 2 = the one after that, and so on. When closing falls inside an already-active cycle (the normal case),
-  point to the **next** cycle, not the one in effect: closing October 2026 with a live 2025–2026 cycle means the
-  next reassessment is January 2027, so `first_reassessment_year: 1` (2 would wrongly mean January 2028).
+- From closing until the next reassessment the value is **exactly the value at closing** (`initial_price` below):
+  the row of `property.assessor_values` in effect at closing, known, never estimated.
+- The next reassessment is that row's year + `reassessment_frequency_years` (closing October 2026 with the 2025
+  value in effect: January 2027). It used to be a separate input, `first_reassessment_year`; it now follows from the
+  table, per closing date.
 - Then a new value every `reassessment_frequency_years`.
 - The averaging window isn't an input: it's always the **first 18 months** of the cycle-long period ending at the
   reassessment (a 2-year cycle effective January 2025 averages January 2023–June 2024). The part of the window
@@ -504,32 +556,31 @@ market data behind it:
   80% history carries only ~20% of a fully projected window's uncertainty.
 - **Calibration:** the Denver-metro index supplies the trend and its uncertainty; a least-squares **line** (slope +
   intercept) converts Denver index levels into this property's dollars, fitted to its known reassessments. Every
-  saved number is in dollars. The current cycle is always one of the known points (built from `initial_price`, the
-  first reassessment year and the cycle length); with only that point the line is a plain proportional scaling,
+  saved number is in dollars. The known points are the rows of `property.assessor_values` up to the value at
+  closing, each with its averaging window (from its year and the cycle length); with only one point the line is a plain proportional scaling,
   with two it passes through both, with more it's a real least-squares fit. The current period always reproduces
   `initial_price` exactly, never re-derived from the line.
 
 | Field | Enter | Notes |
 |---|---|---|
-| `market_value.initial_price` | USD > 0 | The assessor's value **as of the closing date** (not today's or any other date's). |
 | `market_value.reassessment_frequency_years` | whole years, 1–10 | Colorado: 2. |
-| `market_value.first_reassessment_year` | whole number ≥ 1 | See above. |
 | `market_value.latent` | a latent | The trend for later reassessments (normally `home_price`). |
-| `market_value.validation_data_source` | a file name, or blank | **Optional.** The assessor's actual past reassessments of this property (CSV `effective_year, window_start, window_end, assessed_value`, windows as `YYYY-MM`), one row per cycle fully **in the past**. Don't add a row for the current cycle (it's built from `initial_price` and could drift out of sync). Hand-collected, so keep a copy. A named file must exist (a run refuses to start otherwise); a saved session stores it. Blank = calibrate from `initial_price` alone. |
-| `mill_levy.local`, `mill_levy.school` | fractions of **assessed** value ≥ 0 | The parcel's own levies, one per component of the state's model (Colorado: local, school), stored as plain fractions: 38.219 mills = 0.038219 (the GUI asks for mills and converts). Copy them from the parcel's tax bill or assessor page: levies are set per tax area (the county, school district, fire, water/sanitation and metro districts covering the parcel), so they differ within one town. Local = every levy except the school district's. The Town of Keystone itself levies 0 mills. |
+| `property.assessor_values` ([5.1b](#51b-property-information)) | a table `{year, value}` | The assessor's actual values by the year each took effect: the one in effect at closing (`initial_price`) plus any past ones. With only one row the forecast is a plain scaling of the index. |
+| `property.mill_levy.local`, `.school` | fractions of **assessed** value ≥ 0 | The parcel's own levies, one per component of the state's model (Colorado: local, school), stored as plain fractions: 38.219 mills = 0.038219 (the GUI asks for mills and converts). Copy them from the parcel's tax bill or assessor page: levies are set per tax area (the county, school district, fire, water/sanitation and metro districts covering the parcel), so they differ within one town. Local = every levy except the school district's. The Town of Keystone itself levies 0 mills. |
 
 #### HOA dues (`hoa_dues_annual`, known value + growth)
 
 | Field | Enter | Notes |
 |---|---|---|
-| `initial_annual_dues` | USD/year ≥ 0 | Today's regular (monthly-billed) dues, annualized, exactly as billed: not a guess. |
-| `initial_annual_association_dues` | USD/year ≥ 0 | Today's once-a-year charge (e.g. a board-set capital-reserve line item), billed in January; 0 if there is none. |
+| `property.hoa_annual_dues` ([5.1b](#51b-property-information)) | USD/year ≥ 0 | Today's regular (monthly-billed) dues, annualized, exactly as billed: not a guess. |
+| `property.hoa_annual_association_dues` | USD/year ≥ 0 | Today's once-a-year charge (e.g. a board-set capital-reserve line item); 0 if there is none. |
+| `property.hoa_association_month` | `jan` … `dec` | The month that charge is paid. |
 | `growth.latent` | a latent | Normally `construction_cost`. |
 
 Both are real values, so there's **no uncertainty at closing**; they're combined into one starting value grown as a
 single draw of the latent (so the annual charge shares the same growth and uncertainty). No separate spread (it would
 wrongly be nonzero at closing) and no "dues only go up" floor (it would make a censored, non-lognormal shape). Shown as
-a monthly stair-step: 11 flat payments plus a taller January payment carrying the annual charge.
+a monthly stair-step: 11 flat payments plus a taller payment in the billing month carrying the once-a-year charge.
 
 #### Special assessments (`special_assessment`, frequency × size)
 
@@ -539,7 +590,7 @@ A special assessment is a rare, lumpy, one-off bill (a new roof, siding, a reser
 
 They're **excluded from every carrying-cost total** (the monthly total, its band, and the taxes stage's deductible
 expenses): smearing a rare large bill into a smooth average would hide exactly the risk it represents. They get their
-own plots and are applied as a **tail-risk overlay on ΔW**: the summary reports P(buy beats rent) both without and with
+own plots and are applied as a **tail-risk overlay on ΔW**: the summary reports the chance buying wins both without and with
 them. **To turn them off, set `annual_rate: 0`** (there's no separate switch).
 
 | Field | Enter | Notes |
@@ -594,9 +645,9 @@ The observed average bill is split into three kinds of cost:
 | Field | Enter | Notes |
 |---|---|---|
 | `bills` | a list of `{label, include, kind, year, average_monthly_cost}` | Whatever you know: one entry per year of real bills, or an estimate if you have none (or both). `include: false` keeps an entry but leaves it out. `kind`: `history` (real bills for THIS unit) or `estimate` (a manager's or neighbor's figure, a guess). `average_monthly_cost` = that year's annual total ÷ 12, in that year's dollars. Each entry is restated to closing-date dollars with the `general` CPI (like rental ADRs), then the included ones are averaged: that one average is what the categories are calibrated to. The spread between entries is shown in the utilities model, not added as uncertainty. With `calibration_occupied_days_by_month: history`, history bills should come from the same years as the rental history sources (the run warns if not). |
-| `calibration_occupied_days_by_month` | `history`, `plan`, or a 12-month map | The occupancy the bills were run up under. `history`: the **previous owner's** real occupancy, rented + owner nights per month, averaged over the included history sources that give `owner_nights_by_month`. `deck`: the fallback when there's no record: assume they used it like you will (rented + your nights under the **first** personal-use plan). Or a map of occupied days, e.g. `{jan: 25, feb: 22, …, dec: 24}`. |
+| `calibration_occupied_days_by_month` | `history`, `plan`, or a 12-month map | The occupancy the bills were run up under. `history`: the **previous owner's** real occupancy, rented + owner nights per month, averaged over the included history sources that give `owner_nights_by_month` (not allowed with `rental_property` off). `plan`: the fallback when there's no record: assume they used it like you will (rented + your nights under the **first** personal-use plan). Or a map of occupied days, e.g. `{jan: 25, feb: 22, …, dec: 24}`. |
 | `components.<utility>` | `{weight, occupancy_fraction}` for electric, gas, water, sewer, trash, internet | `weight`: share of the observed bill (all weights add up to 1; 0 for anything the HOA covers or the previous owner didn't pay). `occupancy_fraction` (0–1): share of that utility's **non-heating** cost that scales with occupied days; the rest is flat (0 = fully flat, e.g. trash; 1 = fully occupancy-driven). |
-| `heating_type` | 0–4 | 0 = HOA/common heat (no heating on your bill); 1 = electric resistance (baseboard/wall/radiant), efficiency (COP) 1.0; 2 = cold-climate heat pump, seasonal COP 2.0; 3 = standard heat pump with resistance backup, COP 1.5; 4 = gas furnace/boiler (+ 5% of the electric bill for the blower fan) — **not supported yet** (the gains-offset calibration would need a gas-to-electric price ratio; a run stops with an error). |
+| `property.heating_type` ([5.1b](#51b-property-information)) | 0–4 | 0 = HOA/common heat (no heating on your bill); 1 = electric resistance (baseboard/wall/radiant), efficiency (COP) 1.0; 2 = cold-climate heat pump, seasonal COP 2.0; 3 = standard heat pump with resistance backup, COP 1.5; 4 = gas furnace/boiler (+ 5% of the electric bill for the blower fan) — **not supported yet** (the gains-offset calibration would need a gas-to-electric price ratio; a run stops with an error). |
 | `heating_share` | fraction, 0 ≤ x < 1 | Share of the **heating fuel's** own bill that is space heating (electric for types 1–3, gas for 4), stated **as if heated by electric resistance** for types 1–3 (heat pumps scale it down by their COP automatically). 0.55 is an engineering estimate for a resistance-heated condo at ~9,000 ft; gas-heated units typically run higher (~0.7–0.8). A rough check from real bills: 1 − (a no-heating summer month's electric bill ÷ the year's average monthly electric bill). Ignored for type 0. |
 | `occupied_setpoint_f` | °F | Thermostat on occupied days. |
 | `vacant_setpoint_f` | °F, ≤ occupied | Thermostat on vacant days (freeze protection). |
@@ -607,7 +658,8 @@ The observed average bill is split into three kinds of cost:
 
 ### 5.7 Rental operations
 
-Predicts the unit's short-term-rental revenue: monthly gross = nights rented × average nightly rate (ADR) × ADR growth;
+Only with `scenario.rental_property` on (otherwise this whole section is unused, the GUI hides it, and every month
+has no rented nights). Predicts the unit's short-term-rental revenue: monthly gross = nights rented × average nightly rate (ADR) × ADR growth;
 **net rental income = gross × (1 − channel commission) × (1 − management fee)** for the scenario's manager.
 
 - **You enter raw data, not a prior.** Occupancy and ADR are fitted per calendar month from your `sources` (how:
@@ -627,7 +679,9 @@ Predicts the unit's short-term-rental revenue: monthly gross = nights rented × 
   Independent of the loan occupancy class.
 
 **`managers`** — a list, one entry per way the rental could be run (each property manager you're considering, or
-yourself); `scenario.rental_manager` picks which ones the run compares.
+yourself); `scenario.rental_manager` picks which ones the run compares. The first entry is always the built-in
+**`self`** (manage it yourself: `managed_by: self`, no management fee; only its booking-site fees are yours to set).
+It can't be renamed or removed; inputs saved before 2026-12-07 get it when they're opened.
 
 | Field | Enter | Notes |
 |---|---|---|
@@ -662,7 +716,7 @@ figures); no limit and no fixed types.
 
 ### 5.8 Personal use
 
-Plain estimates about **your own** use of the place (buy branch only). Nothing here is fitted; both inputs are your
+Plain estimates about **your own** use of the place (buy side only). Nothing here is fitted; both inputs are your
 judgement, used exactly as entered.
 
 **`plans`** — a list of named plans; `scenario.personal_use_plan` picks which ones the run compares. Add, edit or
@@ -682,19 +736,28 @@ the rental fit report, the manager comparison, utilities' `plan` calibration fal
 
 | Field | Enter | Notes |
 |---|---|---|
-| `alternate_lodging_cost_by_month` | USD per calendar month ≥ 0, all 12 months | What YOU will pay each month for lodging elsewhere (buy branch only) to get the access you want while your own unit is rented out, in closing-date dollars. **Each month's amount is charged in full, every month, as entered:** the model does NOT prorate it by your personal-use plan or by bookings, so work out the real cost and enter that. Examples: a full-month lease elsewhere, even though you still stay in the unit a night or two → the full lease price; lodging for about half the month → about half the monthly price; nights booked a few at a time → nights × the nightly rate; nowhere else → 0. Short-term or flexible lodging usually costs more per night than section 10's lease. A personal cost: **not tax-deductible** and not part of the carrying-cost totals. Plotted per scenario (`monthly_projection`, lodging). The rent branch pays its own lodging instead (section 10). |
+| `alternate_lodging_cost_by_month` | USD per calendar month ≥ 0, all 12 months | Only with `comparison: rent_and_invest`. What YOU will pay each month for lodging elsewhere (buy side only) to get the access you want while your own unit is rented out, in closing-date dollars. **Each month's amount is charged in full, every month, as entered:** the model does NOT prorate it by your personal-use plan or by bookings, so work out the real cost and enter that. Examples: a full-month lease elsewhere, even though you still stay in the unit a night or two → the full lease price; lodging for about half the month → about half the monthly price; nights booked a few at a time → nights × the nightly rate; nowhere else → 0. Short-term or flexible lodging usually costs more per night than section 10's lease. A personal cost: **not tax-deductible** and not part of the carrying-cost totals. Plotted per scenario (`monthly_projection`, lodging). The other side pays for its own place instead (section 10). |
 | `alternate_lodging_growth_latent` | a latent | Grows the amounts monthly (default `adr`: the same short-term-rental market as your own nightly rate, so they rise and fall together). The amounts themselves are treated as known; the uncertainty comes from the latent. |
 
 ### 5.9 Taxes
 
-How the condo changes your household's income taxes, year by year and at the sale: each year your whole federal +
-state return is computed **twice**, without and with the condo, and the difference is the condo's effect. That
+How the property changes your household's income taxes, year by year and at the sale: each year your whole federal +
+state return is computed **twice**, without and with the property, and the difference is the property's effect. That
 captures bracket jumps (e.g. a sale year pushing you into a higher bracket), the 0/15/20% capital-gain rates, the 3.8%
 net investment income tax, itemizing vs the standard deduction, and the SALT cap, all automatically.
 
 **The law vs your facts:** tax **law** (brackets, rates, caps, depreciation periods, property-tax mechanics, local
 taxes) isn't entered here; it lives in sourced data files (`src/condobuyuq2026/jurisdictions/data/`), one per level,
-and `jurisdiction` picks which apply. This section holds only facts about your household and how the unit is rented.
+and the property's `state`, `county` and `municipality` ([5.1b](#51b-property-information)) pick which apply, with
+your tax home state (`scenario.residency_state`). Each names a data folder: state → `<STATE>/state.yaml`, county →
+`<STATE>/<county>/county.yaml`, municipality → `<STATE>/<county>/<municipality>/municipality.yaml`. This section holds
+only facts about your household and how the property is rented.
+
+**Tax residency is yours to decide, not the model's.** The tax home state you pick is used as given. If a
+personal-use plan has you in the property at least as many nights a year as the property state's statutory
+residency limit (`statutory_residency_days` in its data file; Colorado: 183), that state may treat you as a resident.
+The program warns ([4](#4-validation-whats-checked)) and badges those results, but never switches your tax home or
+drops the comparison: residency also turns on domicile, which the model can't know.
 
 **Disclaimer:** directional, not a filing. Simplifications: federal brackets, deductions and thresholds held at 2026
 values (in today's dollars, like `household_agi`), except rules already set by year in the data (the SALT cap
@@ -703,18 +766,18 @@ the 3.8% tax; state additions/subtractions that don't involve this property igno
 
 | Field | Enter | Notes |
 |---|---|---|
-| `jurisdiction` | `{state, county, municipality}` | The tax layers for the **property**, outermost first; federal always applies. Each names a data folder: state → `<STATE>/state.yaml`, county → `<STATE>/<county>/county.yaml`, municipality → `<STATE>/<county>/<municipality>/municipality.yaml`. Leave county or municipality empty to turn that layer off (unincorporated area, or a city that is its own county). Available now: state CO, county summit, municipality keystone (a municipality needs its county). The state must equal `scenario.property_state`. Your **residence** state's income tax is loaded automatically from its own file (Florida: none). |
 | `filing_status` | `mfj` | Married filing jointly, the only status the federal tables cover. |
-| `household_agi` | USD/year ≥ 0 | Adjusted gross income from everything **except** this condo (wages, business, other investments), held flat in today's dollars. The condo's rental income and sale gain are added on top to find which brackets they land in. |
-| `other_itemized_deductions` | USD/year ≥ 0 | Itemized deductions you'd have **without** the condo, other than state/local taxes (e.g. your main home's mortgage interest, charitable gifts). Decides each year whether itemizing beats the standard deduction, with and without the condo. |
-| `other_salt_paid` | USD/year ≥ 0 | State and local taxes you already pay **without** the condo (your main home's property tax, state income tax on your other income; for a Florida resident, the Florida home's property tax). They share the SALT cap with the condo's personal-share property tax. |
+| `household_agi` | USD/year ≥ 0 | Adjusted gross income from everything **except** this property (wages, business, other investments), held flat in today's dollars. The property's rental income and sale gain are added on top to find which brackets they land in. |
+| `other_itemized_deductions` | USD/year ≥ 0 | Itemized deductions you'd have **without** the property, other than state/local taxes (e.g. your main home's mortgage interest, charitable gifts). Decides each year whether itemizing beats the standard deduction, with and without the property. |
+| `other_salt_paid` | USD/year ≥ 0 | State and local taxes you already pay **without** the property (your main home's property tax, state income tax on your other income; for a Florida resident, the Florida home's property tax). They share the SALT cap with the property's personal-share property tax. |
 | `average_guest_stay_nights` | nights > 0 | Your expected average booking length once you own it. **≤ 7 nights:** not a "rental activity" for the passive-loss rules, so a pure-rental loss is passive unless you materially participate; longer stays are a rental activity (passive, with a $25,000 allowance that phases out between $100k and $150k of income). **≤ 30 nights:** "transient" use, so the building depreciates over 39 years (nonresidential), not 27.5. Keystone ski stays are typically a few nights, so any value ≤ 7 gives the same result. Thresholds come from the federal tax data. |
 | `owner_materially_participates` | `true` / `false` | Whether you materially participate in running the rental (e.g. more than 500 hours a year, or at least 100 hours and more than anyone else, managers and cleaners included). With a full-service manager (`managed_by: company`) essentially always false. Only matters in the `rental` class with stays ≤ 7 nights: true lets a rental loss offset your other income now; false suspends it until the sale. |
 
 ### 5.10 Rent reference
 
-What the **rent** branch pays for mountain lodging instead: the direct, ongoing alternative to owning (the buy branch
-has its condo plus alternate lodging; the rent branch has this).
+Only with `comparison: rent_and_invest` (unused, and hidden in the GUI, with `invest_only`). What the other side
+pays to rent a comparable place instead: the direct, ongoing alternative to owning (the buy side has its property
+plus alternate lodging; the other side has this).
 
 | Field | Enter | Notes |
 |---|---|---|
@@ -723,16 +786,16 @@ has its condo plus alternate lodging; the rent branch has this).
 
 ### 5.11 Capital markets
 
-The **rent** branch keeps your own cash instead of buying, and invests it: split at closing between a market account and
+The other side (whether it also rents a place or only invests) keeps your own cash instead of buying, and invests it: split at closing between a market account and
 a cash account, held to the horizon with **no rebalancing**, then sold. Cash earns interest and the market holdings pay
 dividends; both are taxed every year and reinvested after tax; the market account's gain is taxed at the sale. All taxes
-use the same household engine and jurisdiction data as section 9, with your residence state. The same allocation, cash
+use the same household engine and jurisdiction data as section 9, with your tax home state. The same allocation, cash
 yield and dividends also apply to the ΔW **difference fund** (the monthly spending gap, invested by whichever household
 spends less). The market's price growth comes from `forecast_models.market`.
 
 | Field | Enter | Notes |
 |---|---|---|
-| `initial_investment` | (nothing) | A pointer only: the amount is `acquisition.personal_cash_at_closing` — your own cash, never the family loan (it wouldn't exist to invest if you rented). |
+| `initial_investment` | (nothing) | A pointer only: the amount is `acquisition.personal_cash_at_closing` — your own cash, never the gift or loan (it wouldn't exist to invest if you didn't buy). |
 | `allocation` | `{market, cash}`, fractions ≥ 0 adding up to 1 | How the investment is split at closing. Each account then grows on its own. |
 | `cash_yield` | annual fraction ≥ 0 (0.04 = 4%) | Held constant. Interest is taxed every year as ordinary income; the rest stays in cash. |
 | `dividends.paying_fraction` | fraction 0–1 | Share of the market account that pays dividends (1 = everything pays at `yield`). |
@@ -740,16 +803,16 @@ spends less). The market's price growth comes from `forecast_models.market`.
 
 ### 5.12 Exit
 
-At the horizon **both** branches realize a taxable event: the condo is sold (recapture and capital gains taxed through
-section 9) and the rent branch's portfolio is sold (its gain taxed in section 11). Taxing the portfolio's sale too, not
+At the sale **both** sides realize a taxable event: the property is sold (recapture and capital gains taxed through
+section 9) and the other side's portfolio is sold (its gain taxed in section 11). Taxing the portfolio's sale too, not
 letting its gains sit unrealized, is what makes ΔW fair.
 
-This section is the buy branch's money at the sale, as a distribution (the mirror of the after-tax portfolio):
-**net equity = sale price − selling costs − mortgage payoff − family loan (if repaid) − sale tax**. The sale price is
-the purchase price grown by `home_price` to the horizon, with its full uncertainty band; the sale tax is worked out at
+This section is the buy side's money at the sale, as a distribution (the mirror of the after-tax portfolio):
+**net equity = sale price − selling costs − mortgage payoff − gift or loan (if on and repaid) − sale tax**. The sale
+price is the purchase price grown by `home_price` to the sale month, with its full uncertainty band; the sale tax is worked out at
 every price across the band (so the bands and mean are exact). The sale-tax rules (two parts by rental share, recapture,
-short- vs long-term, ordinary losses) are in [6.4](#64-the-stages-in-order). The sale year equals the horizon (not
-entered).
+short- vs long-term, ordinary losses) are in [6.4](#64-the-stages-in-order). The sale month is the closing
+date plus the holding time (not entered).
 
 | Field | Enter | Notes |
 |---|---|---|
@@ -760,7 +823,7 @@ entered).
 
 How the run reports its results and how precisely it computes them. Nothing here describes the property or your
 finances: changing it never changes what is modeled. The model builds project as far as the longest
-`scenario.horizon_years`, so there's no separate horizon setting. Every run is saved (see
+`scenario.horizon_months` (rounded up to whole years), so there's no separate horizon setting. Every run is saved (see
 [Data, storage and reproducibility](#10-data-storage-and-reproducibility)).
 
 | Field | Enter (default) | Notes |
@@ -784,28 +847,34 @@ check that a result doesn't move, lower them only to save time.
 
 ### 6.1 The comparison
 
-**Two branches over the same horizon:**
+**Two sides over the same holding time:**
 
-- **Buy:** buy the condo (your cash + a family loan + a mortgage), run it as a short-term rental, pay carrying
-  costs and your alternate lodging, and **sell it at the horizon**.
-- **Rent:** don't buy; invest your own cash (`acquisition.personal_cash_at_closing`) in a market/cash portfolio,
-  pay a lease, and **sell the portfolio at the horizon**.
+- **Buy:** buy the property (your cash + a gift or 0% loan if switched on + a mortgage), rent it out if
+  `rental_property` is on, pay carrying costs (and, under `rent_and_invest`, your alternate lodging), and **sell it
+  at the end**.
+- **The other side** (`scenario.comparison`): don't buy; invest your own cash (`acquisition.personal_cash_at_closing`)
+  in a market/cash portfolio, and **sell the portfolio at the end**. Under `rent_and_invest` it also pays a lease
+  (section 10); under `invest_only` it doesn't, and the buy side has no alternate lodging: the property against the
+  investments alone. (Internally the other side is the "rent" case and its wealth `W_rent`, whichever it is.)
 
-**Both branches always liquidate and pay tax at the horizon** (not a setting): taxing the portfolio's gains as
-well as the condo's is what makes the comparison apples-to-apples.
+**Both sides always liquidate and pay tax at the end** (not a setting): taxing the portfolio's gains as well as the
+property's is what makes the comparison apples-to-apples. Every comparison module is a switch on which flows enter
+D below, so a new kind of comparison (another property, say) is a new module, not a restructure.
 
 **Budget matching.** Both households have the same income and invest whatever they don't spend, so savings you'd
 make either way cancel out of ΔW exactly. Only the **monthly spending gap** matters:
 
-    D = mortgage payment + carrying costs + alternate lodging + the condo's income-tax effect
+    D = mortgage payment + carrying costs + alternate lodging + the property's income-tax effect
         + initial furnishing (at closing) − net rental income − lease
 
-Whichever household spends less in a month invests the difference in the same portfolio as the rent branch. That
-signed **difference fund** belongs to whichever household is ahead: its interest, dividends and gains are taxed on
-that household's return each year (with the condo on the owner's return, with the portfolio on the renter's),
-draw-downs sell lots first-in-first-out, and it's sold and taxed at the horizon. So
+(alternate lodging and the lease only under `rent_and_invest`; net rental income only with `rental_property` on)
 
-    ΔW = net equity at the sale  −  the rent portfolio after tax  −  the difference fund after tax (signed)
+Whichever household spends less in a month invests the difference in the same portfolio as the other side. That
+signed **difference fund** belongs to whichever household is ahead: its interest, dividends and gains are taxed on
+that household's return each year (with the property on the owner's return, with the portfolio on the other's),
+draw-downs sell lots first-in-first-out, and it's sold and taxed at the end. So
+
+    ΔW = net equity at the sale  −  the other side's portfolio after tax  −  the difference fund after tax (signed)
 
 ### 6.2 The random processes
 
@@ -851,19 +920,34 @@ latents, in dollars. They're rebuilt every run, so they depend on your inputs (a
 
 ### 6.3 Scenarios
 
-Your sweeps expand into **buy scenarios** (one per combination). Each needs a **rent case** for the same horizon
-and residency state; buy scenarios that share those and the same total cash outlay share one rent case. Each
-scenario is named after its values, e.g. `buy_h10y_p375000_FL_vail_properties_ski_and_summer` (`_loan_kept` is
-added when the family loan isn't repaid).
+Your sweeps expand into **buy scenarios** (one per combination). Each needs a case of **the other side** (the
+"rent case") for the same comparison, closing date, holding time and tax home state; buy scenarios that share those
+and the same total cash outlay share one. Each scenario is named after its values, e.g.
+`buy_h10y_c2026-10_p375000_FL_vail_properties_ski_and_summer` (holding time `10y`, `1y6m` or `6m`; `_loan_kept` when
+the gift or loan isn't repaid; no manager when the property isn't rented out). Runs from before 2026-12-07 keep their
+old names (`buy_h10y_p375000_FL_..._plan`).
+
+- **Several closing dates.** The models that depend on the closing date (the assessor's value, the carrying-cost
+  projections, the rental fit and the manager comparison: everything anchored to the closing month or restated to
+  closing-date dollars) are built once per date and saved under the date (`c2026-10/...`); the forecast fits and
+  everything else are built once per run. With one date nothing is prefixed, as before.
+- **A holding time that isn't whole years** ends with a **short final year**: holding year n covers months
+  12(n−1)+1 … min(12n, the sale month). Monthly flows (rent, HOA, utilities, the mortgage) simply stop at the sale;
+  amounts stated per year (insurance, maintenance, property tax, depreciation) are prorated by the months held; that
+  year's income tax is paid at the sale month. The sale itself happens at the exact month.
 
 ### 6.4 The stages, in order
 
 A run first builds the models (founding fits copied in → forecast checks, derived latents, rental priors →
-manager comparison, carrying-cost priors). Then for each scenario it runs its rent case once (lease, portfolio,
-portfolio taxes) and the buy stages below, and finally the summary across scenarios.
+manager comparison, carrying-cost priors; the rental ones only with `rental_property` on). The closing-date
+dependent ones (rental priors, manager comparison, carrying-cost priors) are built once per closing date
+([6.3](#63-scenarios)). Then for each scenario it runs its case of the other side once (the lease, only under
+`rent_and_invest`; the portfolio and its taxes) and the buy stages below (alternate lodging only under
+`rent_and_invest`; rental operations give no rented nights with the rental off), and finally the summary across
+scenarios.
 
-**Acquisition.** Closing costs = fixed fees + fraction × price. Total cash outlay = your cash + family loan. Loan =
-price + closing costs − cash outlay. Furnishing is a separate cash cost at closing.
+**Acquisition.** Closing costs = fixed fees + fraction × price. Total cash outlay = your cash + the gift or loan
+(0 when switched off). Loan = price + closing costs − cash outlay. Furnishing is a separate cash cost at closing.
 
 **Classification.** *Loan occupancy class* (see section 5). *Tax use class* (IRC §280A, thresholds from the federal
 data): rented ≤ 14 days a year → `personal_use` (rental income is tax-free); else personal days > max(14, 10% of
@@ -921,8 +1005,8 @@ projected median and growth uncertainty) that scenarios look up:
 **Personal use.** Alternate lodging, each month as entered, grown monthly by its latent (a personal cost: not
 deductible, not a carrying cost).
 
-**Taxes (buy branch).** For each year, your household's whole federal + state return is computed **with and
-without** the condo; the difference is the condo's effect. So bracket jumps, capital-gain stacking (0/15/20%),
+**Taxes (buy side).** For each holding year, your household's whole federal + state return is computed **with and
+without** the property; the difference is the property's effect. So bracket jumps, capital-gain stacking (0/15/20%),
 the 3.8% net investment income tax, itemizing vs the standard deduction and the SALT cap (with its phase-down) all
 come out of the tax tables. Details:
 - Shared costs are split by r = rented / (rented + personal) days (vacant days don't count).
@@ -940,7 +1024,7 @@ come out of the tax tables. Details:
 - Every tax is a **point estimate on expected (mean) values** (see [Limitations](#9-known-limitations-and-planned-refinements)).
 
 **Exit (the sale).** Sale price = purchase price grown by `home_price` (lognormal; the assessor's stair-step is a
-separate thing). Net equity = sale price − selling costs − mortgage payoff − family loan (if repaid) − sale tax.
+separate thing). Net equity = sale price − selling costs − mortgage payoff − gift or loan (if on and repaid) − sale tax.
 Sale tax (IRS Pub. 527: the unit is two properties, split by r): the rental part's gain up to the depreciation
 taken is **recapture** (ordinary rates capped at 25%), the rest long-term; held ≤ 12 months, the whole gain is
 short-term; the §121 exclusion only for a primary residence held long enough. A **loss**: the personal part isn't
@@ -951,13 +1035,13 @@ losses are released at the sale; §280A carryforwards are lost. Net equity rises
 
 **Rent reference.** Each month's lease as entered, stepping up once a year by its latent. Rent isn't deductible.
 
-**Capital markets (rent branch).** Your own cash, split market/cash at closing, held without rebalancing. Cash
+**Capital markets (the other side).** Your own cash, split market/cash at closing, held without rebalancing. Cash
 grows at `cash_yield` (interest taxed yearly as ordinary income). The market account grows with `market`'s price
 growth plus dividends (paying fraction × yield, taxed yearly as qualified dividends, after-tax amount reinvested
 and added to the cost basis). At the horizon it's sold; the gain's tax is computed at the expected value and its
 effective rate applied to the whole distribution. The market value is a sum of lots, matched to a lognormal
 (Fenton-Wilkinson). Investment income isn't property-source income: a nonresident of the property state pays it
-nothing; the residence state taxes it.
+nothing; the tax home state taxes it.
 
 **ΔW.** Every random piece of ΔW (revenue, lease, lodging, each carrying cost, the sale, the portfolio, the
 difference fund's flows) is written as a signed lognormal term on shared standard-normal factors: each founding
@@ -985,16 +1069,18 @@ One row per comparison. Values that are the same in every row are listed once ab
 |---|---|---|
 | Chance buying wins | P(ΔW > 0), special assessments left out | `p_buy_beats_rent` |
 | With special assessments | the same with them added (missing if they're off) | `p_buy_beats_rent_with_special_assessments` |
-| Typical gain or loss | the middle outcome of ΔW: how much wealthier buying leaves you than renting, after tax | `delta_w_median` |
+| Typical gain or loss | the middle outcome of ΔW: how much wealthier buying leaves you than the other side, after tax | `delta_w_median` |
 | Likely range | ΔW's low and high ends (the percentages follow `report_quantiles`) | `delta_w_p10`, `delta_w_p90` |
 
 **Show all columns** adds the rest of what the run saved:
 
 | Saved as | Meaning |
 |---|---|
-| `scenario`, `reference_id` | the scenario's label in the code, and which rent case it's compared with |
+| `scenario`, `reference_id` | the scenario's label in the code, and which case of the other side it's compared with |
+| `comparison`, `closing_date`, `horizon_months`, ... | the scenario's own swept values (blank where a switch is off) |
+| `residency_doubtful` | the plan's own nights reach the property state's residency limit while your tax home is elsewhere (the **residency?** badge; [5.9](#59-taxes)) |
 | `delta_w_mean`, `delta_w_sd` | ΔW's average and standard deviation |
-| `w_buy_expected`, `w_rent_expected` | each branch's expected wealth at the sale |
+| `w_buy_expected`, `w_rent_expected` | each side's expected wealth at the sale (`rent` = the other side) |
 | `fund_holder_at_sale` | which household holds the difference fund at the end (`rent` = buying cost more overall) |
 | `top_variance_source`, `top_variance_share` | the biggest driver of ΔW's uncertainty and its share |
 
@@ -1002,7 +1088,8 @@ One row per comparison. Values that are the same in every row are listed once ab
 
 Shown per run on the Results tab: stale forecast data, forecast models whose band coverage is off, rental-fit
 notes (e.g. a month with one observation), utilities notes, a special-assessment tail above the threshold, tax
-flags, and ΔW flags (e.g. Cornish-Fisher not monotone).
+flags, ΔW flags (e.g. Cornish-Fisher not monotone), and the tax-residency notes from the inputs check (with several
+closing dates, each warning is listed once).
 
 ### 7.3 Plot types
 
@@ -1025,7 +1112,7 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
 | | Month by month: nights, rates, rent, lodging (and the lease, for renting) | `monthly_projection` |
 | | The rental fit against your data | `rental_prior` |
 | | What you keep under each manager | `manager_comparison` |
-| Taxes and the sale | The condo's effect on your taxes | `tax_effects_by_year` |
+| Taxes and the sale | The property's effect on your taxes | `tax_effects_by_year` |
 | | From sale price to what you keep | `sale_proceeds` |
 | Model checks | Forecast against its own history; Past forecasts against what happened | `forecast_fit_check`; `forecast_horizon_check` |
 | | Forecast level; Forecast growth rate (from a forecast's build script) | `forecast_term_structure`; `forecast_monthly_rate` |
@@ -1041,7 +1128,7 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
 **The comparison**
 - Both branches liquidate and are taxed at the horizon. Equal incomes; budget matching (only the spending gap
   matters); savings both households make anyway are assumed taxed alike.
-- The rent branch invests only **your own cash**, never the family loan (it exists only to fund a purchase).
+- The other side invests only **your own cash**, never the gift or loan (it exists only to fund a purchase).
 - Lodging tax is excluded (guest-paid pass-through): enter rental figures before it.
 - Alternate lodging and the lease are charged in full as entered (no proration); the lease rises once a year.
 - No closing-day property-tax proration credit; furnishing isn't depreciated.
@@ -1097,6 +1184,19 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
   be detected.
 - **Prior updating** with your post-purchase observations (and "hold vs sell from today") is deferred.
 - A run whose server process is killed stays marked "running" in the database.
+- **Comparing with another property** is planned (shown greyed out under What to compare).
+- **Tax residency** is only warned about: the model never moves your tax home, and doesn't model a part-year
+  resident.
+- **The listing facts** (type, bedrooms, bathrooms, size, year built) are kept for your records; nothing is worked
+  out from them yet. The address only names runs and sessions.
+- **A closing after the next reassessment** needs that year's assessor's value, which may not be published yet: the
+  run won't start until you enter one (an estimate). Forecasting it instead is a possible refinement.
+- **Mill levies are entered by hand** from the tax bill: they're set per tax area (fire, water, metro districts),
+  so the tax data can't hold one set per town. The state's rules (assessment rates, the value reduction) come from
+  the tax data, which is updated by hand in the program's files, not downloaded.
+- **Under `invest_only`** the other side pays nothing for housing, and the buy side pays no alternate lodging: the
+  comparison leaves out whatever housing you have either way. With several closing dates, each date's models are
+  built in turn, so the run takes longer.
 
 ---
 
@@ -1119,6 +1219,17 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
 - **Sessions** are stored in the same database with their input files: the last 5 versions of each
   (`sessions.MAX_REVISIONS`; the code calls a version a *revision*). Export them (one JSON file each) to back them up
   or move them.
+- **The inputs format has a version** (`sessions.FORMAT_VERSION`, 4 since 2026-12-07). Older sessions, exported
+  files, the shipped files and past runs' inputs are converted when they're read, never rewritten behind your back:
+  version 4 moved the property's facts into `property`, replaced `horizon_years` with `horizon_months` and
+  `closing_month` + `closing_year` with the sweep `closing_date`, renamed the family loan to `gift_or_loan`, added
+  the switches `comparison`, `rental_property` and `gift_or_loan` (set to match the old behavior), added the
+  built-in `self` manager, turned the assessor's value at closing plus the optional CSV of past values into the
+  table `property.assessor_values` (the CSV's rows are read in when the session still has the file; its column
+  `assessed_value` held the assessor's actual value), dropped `first_reassessment_year` (it follows from the table),
+  and added `property.hoa_association_month` (`jan`, as before) and a required `property.address` (old sessions
+  ask for it). An old run's results and plots still show under their old names; re-running one of its
+  stages works too.
 - **Git** tracks code, functionality and settings only (including the tax data, the default inputs and the
   examples); everything
   produced or saved stays in the ignored workspace.
@@ -1141,7 +1252,13 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
 - **Turn off special assessments:** set How many per year to 0 (Ongoing costs).
 - **Model a self-managed rental:** add a manager you run yourself, with its fees (Renting it out), and tick it
   under What to compare (a non-resident self-managed unit gets a second-home loan).
-- **Model a family loan that's forgiven:** tick both paid back and not paid back (What to compare).
+- **Model a gift, or a 0% loan that's forgiven:** turn on **Gift or 0% loan** and add both "paid back" and "not paid
+  back" (What to compare).
+- **Compare with just investing (no rent):** pick **Investing only** under What to compare.
+- **A property only for your own use:** turn **Rental property** off (What to compare), and set the utilities
+  calibration to your plan or a map of days (Ongoing costs).
+- **Compare closing dates, or a time that isn't whole years:** add more closing dates, or a time like 2 years 6
+  months, under What to compare.
 - **Use new temperature normals or assessor history:** **Attach file...** next to the field (Ongoing costs), then
   save.
 - **Refresh the forecast data:** leave automatic updates on (Settings tab) and restart the program, or click

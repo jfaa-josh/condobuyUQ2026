@@ -4,7 +4,7 @@
 // server errors belong to this field. A value the page rejects is marked with core/invalid.js, never stored.
 
 import { button, el, fileInput } from "../core/dom.js";
-import { MONTHS, MONTH_KEYS, pct, usd } from "../core/format.js";
+import { fmtClosing, fmtHeld, MONTHS, MONTH_KEYS, pct, usd } from "../core/format.js";
 import { accept, note, reject } from "../core/invalid.js";
 import { deck, get, set } from "../core/state.js";
 import { repaints } from "../pages/inputs.js";
@@ -61,10 +61,15 @@ export function renderField(f, onChange) {
   } else if (f.type === "select" || f.type === "month") {
     const s = el("select"); s.id = id;
     const opts = f.type === "month" ? MONTHS.map((m, i) => [i + 1, m]) : f.options.map((o) => Array.isArray(o) ? o : [o, o]);
+    if (f.blank) opts.unshift(["", f.blank]);  // an optional choice: blank is stored as null
     opts.forEach(([v, t]) => { const o = el("option", null, t); o.value = v; s.append(o); });
-    s.value = get(f.path);
-    s.addEventListener("change", () => commit(f.type === "month" || f.numeric ? +s.value : f.bool ? s.value === "true" : s.value));
+    s.value = get(f.path) == null ? "" : get(f.path);
+    s.addEventListener("change", () => commit(f.blank && s.value === "" ? null : f.type === "month" || f.numeric ? +s.value : f.bool ? s.value === "true" : s.value));
     wrap.append(s);
+  } else if (f.type === "text") {
+    const i = el("input"); i.type = "text"; i.id = id; i.value = get(f.path) || ""; i.placeholder = f.placeholder || ""; i.autocomplete = "off";
+    i.addEventListener("input", () => commit(i.value.trim()));
+    wrap.append(i);
   } else if (f.type === "file") {
     wrap.append(...fileField(f, id, commit));
   } else if (f.type === "custom") {
@@ -72,67 +77,120 @@ export function renderField(f, onChange) {
   } else if (["number", "money", "percent", "mills"].includes(f.type)) {
     const money = f.type === "money";
     const i = numInput(get(f.path), { min: f.min != null ? f.min : 0, max: f.max, step: f.step || 1, pct: f.type === "percent", money,
-      scale: f.type === "mills" ? 1000 : null }, commit, err);
+      scale: f.type === "mills" ? 1000 : null, allowEmpty: !!f.optional }, commit, err);
+    if (f.optional) i.placeholder = "optional";
     i.id = id;
     const post = f.type === "percent" ? "%" : f.type === "mills" ? "mills" : f.unit || null;
     wrap.append(money || post ? affix(money ? "$" : null, i, post) : i);
-  } else if (f.type === "sweep-cat") {
-    const box = el("div", "chips"); box.setAttribute("role", "group"); box.setAttribute("aria-labelledby", id + "-l");
-    f.options.forEach((o) => {
-      const c = el("label", "chip");
-      const i = el("input"); i.type = "checkbox"; i.value = o; i.checked = get(f.path).includes(o);
-      i.addEventListener("change", () => {
-        const cur = f.options.filter((x) => box.querySelector('input[value="' + x + '"]').checked);
-        if (!cur.length) { i.checked = true; note(err, "Keep at least one value."); return; }
-        note(err, "");
-        commit(cur);
-      });
-      c.append(i, el("span", null, f.labels ? f.labels[o] : String(o)));
-      box.append(c);
-    });
-    wrap.append(box);
-  } else if (f.type === "sweep-num") {
-    sweepNumbers(f, wrap, id, err, commit);
+  } else if (f.type === "sweep") {
+    sweepList(f, wrap, id, err, commit);
   } else throw new Error("unknown field type: " + f.type);
   wrap.append(...helpText(f.hint, f.more), err);
   return wrap;
 }
 
-// A list of numbers to compare: one removable chip each, and a box to add another.
-function sweepNumbers(f, wrap, id, err, commit) {
-  const box = el("div", "vals"); box.setAttribute("aria-labelledby", id + "-l");
-  const fmt = (v) => f.money ? usd.format(v) : v + (f.unit ? " " + (v === 1 ? f.unit.replace(/s$/, "") : f.unit) : "");
+// THE sweep control, the same for every value list compared (user, 2026-12-07): the values picked, one chip each with
+// × to remove it, and beside them one way to add another, by `f.editor`:
+//   choice  a drop-down of the values not picked yet (f.options: [[value, text]] or a function returning them, so a
+//           list defined in another section, managers or plans, stays current);
+//   money   whole dollars ($ shown);
+//   held    years and months;
+//   month   a month and a year ("YYYY-MM").
+// At least one value stays. Values are kept in order (options order for a choice, else ascending).
+const EDITORS = {
+  money: {
+    parts: () => { const i = el("input"); i.type = "text"; i.inputMode = "numeric"; i.autocomplete = "off"; i.placeholder = "e.g. 425,000"; i.classList.add("money");
+      const a = el("div", "affix"); a.append(el("span", null, "$"), i); return { node: a, inputs: [i] }; },
+    read: ([i], f) => { const v = parseNumber(i.value);
+      return Number.isInteger(v) && v >= (f.min || 1) ? v : "Enter whole dollars" + (f.min > 1 ? ", at least " + usd.format(f.min) : "") + "."; },
+    fmt: (v) => usd.format(v)
+  },
+  held: {
+    parts: () => {
+      const y = el("input"), m = el("input");
+      [y, m].forEach((i) => { i.type = "number"; i.inputMode = "numeric"; i.step = 1; i.min = 0; });
+      y.max = 50; m.max = 11; y.placeholder = "0"; m.placeholder = "0";
+      const a = el("div", "affix"); a.append(y, el("span", null, "years"), m, el("span", null, "months"));
+      return { node: a, inputs: [y, m] };
+    },
+    read: ([y, m], f) => {
+      const yy = y.value.trim() === "" ? 0 : Number(y.value), mm = m.value.trim() === "" ? 0 : Number(m.value);
+      if (!Number.isInteger(yy) || !Number.isInteger(mm) || yy < 0 || mm < 0 || mm > 11) return "Enter whole years, and months from 0 to 11.";
+      const v = yy * 12 + mm;
+      return v >= (f.min || 1) && v <= (f.max || 600) ? v : "From " + fmtHeld(f.min || 1) + " to " + fmtHeld(f.max || 600) + ".";
+    },
+    fmt: (v) => fmtHeld(v)
+  },
+  month: {
+    parts: () => {
+      const m = el("select"), y = el("input");
+      MONTHS.forEach((t, i) => m.append(new Option(t, String(i + 1))));
+      m.value = String(new Date().getMonth() + 1);
+      y.type = "number"; y.inputMode = "numeric"; y.min = 2000; y.max = 2100; y.step = 1; y.value = new Date().getFullYear();
+      const a = el("div", "inline-row"); a.append(m, y);
+      return { node: a, inputs: [m, y] };
+    },
+    read: ([m, y]) => { const yy = Number(y.value);
+      return Number.isInteger(yy) && yy >= 2000 && yy <= 2100 ? yy + "-" + String(m.value).padStart(2, "0") : "Enter a year from 2000 to 2100."; },
+    fmt: (v) => fmtClosing(v)
+  }
+};
+
+function sweepList(f, wrap, id, err, commit) {
+  const box = el("div", "vals"); box.setAttribute("role", "group"); box.setAttribute("aria-labelledby", id + "-l");
   const add = el("div", "add");
-  const inp = el("input"); inp.type = "text"; inp.inputMode = "decimal"; inp.autocomplete = "off";
-  inp.placeholder = f.money ? "e.g. 425,000" : "add a value"; inp.setAttribute("aria-label", "Add a value: " + f.label.toLowerCase());
-  const btn = el("button", "btn ghost", "Add"); btn.type = "button";
-  const paint = () => {
+  const options = () => (typeof f.options === "function" ? f.options() : f.options || []).map((o) => Array.isArray(o) ? o : [o, String(o)]);
+  const textOf = (v) => { if (f.fmt) return f.fmt(v); if (f.editor !== "choice") return EDITORS[f.editor].fmt(v); const o = options().find(([x]) => x === v); return o ? o[1] : String(v); };
+  const order = (vals) => f.editor === "choice" ? options().map(([x]) => x).filter((x) => vals.includes(x)).concat(vals.filter((x) => !options().some(([o]) => o === x)))
+    : [...vals].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  const btn = el("button", "btn ghost small", "Add"); btn.type = "button";
+  let read;
+  if (f.editor === "choice") {
+    const sel = el("select"); sel.setAttribute("aria-label", "Add to " + f.label.toLowerCase());
+    read = () => sel.value === "" ? "Pick one to add." : options().find(([x]) => String(x) === sel.value)[0];
+    add.append(sel);  // a pick adds at once: no Add button (user, 2026-12-07)
+    add._paint = () => {
+      const left = options().filter(([x]) => !get(f.path).includes(x));
+      sel.textContent = "";
+      sel.append(new Option(left.length ? "— add another —" : "all added", ""));
+      left.forEach(([x, t]) => sel.append(new Option(t, String(x))));
+      sel.disabled = !left.length;
+    };
+    sel.addEventListener("change", () => { if (sel.value !== "") doAdd(); });
+  } else {
+    const ed = EDITORS[f.editor], parts = ed.parts();
+    parts.inputs[0].setAttribute("aria-label", "Add to " + f.label.toLowerCase());
+    read = () => ed.read(parts.inputs, f);
+    add.append(parts.node, btn);
+    parts.inputs.forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doAdd(); } }));
+    add._clear = () => parts.inputs.forEach((i) => { if (i.tagName === "INPUT" && f.editor !== "month") i.value = ""; });
+  }
+  function paint() {
     box.textContent = "";
     get(f.path).forEach((v) => {
-      const chip = el("span", "val", fmt(v));
-      const x = el("button", null, "×"); x.type = "button"; x.setAttribute("aria-label", "Remove " + fmt(v));
+      const chip = el("span", "val", textOf(v));
+      const x = el("button", null, "×"); x.type = "button"; x.setAttribute("aria-label", "Remove " + textOf(v));
       x.addEventListener("click", () => {
         const cur = get(f.path);
-        if (cur.length === 1) { note(err, "Keep at least one value: add the new one first."); return; }
+        if (cur.length === 1) { note(err, "Keep at least one: add the new one first."); return; }
         note(err, "");
         commit(cur.filter((y) => y !== v)); paint();
       });
       chip.append(x); box.append(chip);
     });
-  };
-  const doAdd = () => {
-    const v = parseNumber(inp.value);
-    if (!Number.isFinite(v) || v < f.min || (f.max && v > f.max)) { note(err, "Enter a number" + (f.max ? " from " + f.min + " to " + f.max : " of at least " + f.min) + "."); return; }
+    if (add._paint) add._paint();
+  }
+  function doAdd() {
+    const v = read();
+    if (typeof v === "string" && (f.editor !== "choice" && f.editor !== "month" || v.endsWith("."))) { note(err, v); return; }
     const cur = get(f.path);
-    if (cur.includes(v)) { note(err, fmt(v) + " is already listed."); return; }
-    note(err, ""); inp.value = "";
+    if (cur.includes(v)) { note(err, textOf(v) + " is already listed."); return; }
+    note(err, ""); if (add._clear) add._clear();
     // The default inputs' placeholder (0) makes way for the first real value.
-    commit([...cur.filter((y) => y >= f.min), v].sort((a, b) => a - b)); paint();
-  };
+    commit(order([...cur.filter((y) => !(typeof y === "number" && y <= 0)), v])); paint();
+  }
   btn.addEventListener("click", doAdd);
-  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doAdd(); } });
-  add.append(inp, btn);
-  paint();
+  paint(); repaints.push(paint);
   wrap.append(box, add);
 }
 

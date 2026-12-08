@@ -43,7 +43,7 @@ def compute_rent_reference(reference_case: dict[str, Any], ctx: RunContext) -> d
     projection = project_grown_monthly_cost(
         inputs["lease_cost_by_month"],
         inputs["lease_growth_latent"],
-        int(reference_case["horizon_years"]),
+        int(reference_case["horizon_months"]),
         "lease",
         ctx,
         renew_every_months=LEASE_RENEWAL_MONTHS,

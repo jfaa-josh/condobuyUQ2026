@@ -13,18 +13,18 @@ import { MANAGER_NAME } from "./s07_rental_operations.js";
 export function section08() {
   return {
     n: 8, id: "personal_use", title: "Using it yourself",
-    intro: "If you buy: the nights you'd stay in the condo, and what you'd pay to stay elsewhere while it's rented out.",
+    intro: "If you buy: the nights you'd stay in the property, and what you'd pay to stay elsewhere the rest of the time.",
     groups: [
-      { title: "Your own nights in the condo", fields: [
+      { title: "Your own nights in the property", fields: [
         { path: "personal_use.plans", label: "Personal-use plans", kind: "constant", type: "custom", render: renderPlans, wide: true,
-          hint: "Nights you'd stay each month. Tick the plans to compare under What to compare.",
-          more: "Whole nights, the same every year (February = 28). Friends and family staying free count too. The model uses them three ways: nights left to rent, how the condo is taxed (your nights against rented nights), and utility use. The first plan is used for figures that don't belong to one comparison." }
+          hint: "Nights you'd stay each month. Add the plans to compare under What to compare.",
+          more: "Whole nights, the same every year (February = 28). Friends and family staying free count too. The model uses them three ways: nights left to rent, how the property is taxed (your nights against rented nights), and utility use. The first plan is used for figures that don't belong to one comparison." }
       ]},
-      { title: "Staying somewhere else", fields: [
+      { title: "Staying somewhere else", when: () => deck.scenario.comparison === "rent_and_invest", fields: [
         { path: "personal_use.alternate_lodging_cost_by_month", label: "What you'd pay for other lodging, per month", kind: "constant", type: "custom", wide: true,
           render: personalMonthMap("alternate_lodging_cost_by_month", { max: 100000, step: 50, what: "Lodging", total: (t) => usd.format(t) + " a year, before growth" }),
           hint: "Today's dollars, charged every month exactly as entered. 0 if you'd stay nowhere else.",
-          more: "It isn't reduced by your own nights or by bookings, so enter the real cost: a full-month lease is its full price even if you spend a night or two in the condo; a few nights at a time is nights × nightly price. A personal cost: not tax-deductible, and not in the ongoing-cost totals." },
+          more: "It isn't reduced by your own nights or by bookings, so enter the real cost: a full-month lease is its full price even if you spend a night or two in the property; a few nights at a time is nights × nightly price. A personal cost: not tax-deductible, and not in the ongoing-cost totals." },
         { path: "personal_use.alternate_lodging_growth_latent", label: "Grows with", kind: "constant", type: "select", options: latentOptions(),
           hint: "Normally the same as your own nightly rate." }
       ]}
@@ -114,7 +114,7 @@ export function previewPersonal(box) {
   box.append(stats,
     el("p", "hint", "Each plan, year 1:"),
     table([["Plan"], ["Your nights", 1], ["Left to rent", 1], ["Rented (approx.)", 1], ["Taxed as (approx.)"], ["Nights to spare", 1], ["In the run"]], planRows),
-    el("p", "hint", "Nights to spare: how many more nights you could stay before the condo is taxed as part personal (more than 14 nights, or 10% of rented nights). Negative: already over. "
+    el("p", "hint", "Nights to spare: how many more nights you could stay before the property is taxed as part personal (more than 14 nights, or 10% of rented nights). Negative: already over. "
       + "The run uses its own rented nights, so a close call can differ."),
     table([["Month"], ["Days", 1], ...plans.map((p) => [p.name, 1]), ["Other lodging", 1]], rows),
     el("p", "hint", "Other lodging is the same under every plan, and grows with " + latentLabel(pu.alternate_lodging_growth_latent).toLowerCase() + " in the run."));

@@ -30,25 +30,20 @@ def get_mortgage_rate(loan_occupancy_class: str, ctx: RunContext) -> float:
 
 
 def amortize_loan(
-    loan_amount: float, annual_rate: float, loan_term_years: int | float, horizon_years: int | float
+    loan_amount: float, annual_rate: float, loan_term_years: int | float, horizon_months: int
 ) -> pd.DataFrame:
     """Standard fixed-rate monthly amortization schedule for loan_amount at annual_rate over
-    loan_term_years, truncated to horizon_years (the scenario's own horizon -- a sale doesn't wait
-    for the mortgage to fully amortize, and horizon_years is always <= loan_term_years for every
-    scenario.horizon_years value used so far, but this doesn't assume that).
+    loan_term_years, truncated to horizon_months (the scenario's own holding time -- a sale doesn't wait
+    for the mortgage to fully amortize; a holding time longer than the loan just ends at payoff).
 
-    loan_term_years/horizon_years accept int or float (YAML/dict-sourced values aren't strictly
-    typed) but are cast to int below -- range() needs a real int, and a fractional number of years
-    wouldn't mean anything here anyway.
-
-    Returns a DataFrame indexed by month offset h = 0..min(horizon_years, loan_term_years)*12 with
+    Returns a DataFrame indexed by month offset h = 0..min(horizon_months, loan_term_years x 12) with
     columns "payment", "interest", "principal", "balance" -- h=0 is the moment the loan originates
     (payment/interest/principal all 0.0, balance = loan_amount); each later row is that month's
     actual cash flows and the balance remaining at the END of that month.
     """
     monthly_rate = annual_rate / 12
     n_payments = int(loan_term_years * 12)
-    months_to_run = int(min(horizon_years, loan_term_years) * 12)
+    months_to_run = int(min(horizon_months, loan_term_years * 12))
 
     if monthly_rate == 0:
         payment = loan_amount / n_payments if n_payments else 0.0
@@ -76,7 +71,7 @@ def compute_financing(scenario: dict[str, Any], ctx: RunContext) -> dict[str, An
     """Computes one scenario's financing-stage results: takes scenario["classification"]'s
     loan_occupancy_class (the classification stage runs first), resolves the applicable mortgage_rate
     (see get_mortgage_rate), then amortizes acquisition.compute_acquisition_costs' loan_amount over
-    that scenario's own horizon_years (see amortize_loan).
+    that scenario's own horizon_months (see amortize_loan).
 
     Returns:
     - loan_occupancy_class / mortgage_rate: as resolved above.
@@ -87,7 +82,7 @@ def compute_financing(scenario: dict[str, Any], ctx: RunContext) -> dict[str, An
       mortgage-interest tax deduction by year) doesn't need to recompute it.
     - total_interest_paid: amortization_schedule's "interest" column summed over the horizon.
     - ending_balance: amortization_schedule's last "balance" -- what's still owed if the property
-      sells at horizon_years (the exit stage subtracts it from the sale proceeds).
+      sells at horizon_months (the exit stage subtracts it from the sale proceeds).
     """
     deck = ctx.deck
     inputs = get_financing_inputs(deck)
@@ -97,7 +92,7 @@ def compute_financing(scenario: dict[str, Any], ctx: RunContext) -> dict[str, An
     acquisition = scenario["acquisition"]
     loan_amount = acquisition["loan_amount"]
     amortization_schedule = amortize_loan(
-        loan_amount, mortgage_rate, inputs["loan_term_years"], scenario["horizon_years"]
+        loan_amount, mortgage_rate, inputs["loan_term_years"], scenario["horizon_months"]
     )
 
     return {

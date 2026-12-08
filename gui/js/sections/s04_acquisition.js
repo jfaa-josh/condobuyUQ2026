@@ -6,6 +6,7 @@ import { el, table, td } from "../core/dom.js";
 import { pct, usd } from "../core/format.js";
 import { deck } from "../core/state.js";
 import { acqFor } from "../inputs/approx.js";
+import { hasGift } from "./s01_scenario.js";
 
 export function section04() {
   return {
@@ -21,12 +22,9 @@ export function section04() {
       ]},
       { title: "Cash at closing", fields: [
         { path: "acquisition.personal_cash_at_closing", label: "Your own cash", kind: "constant", type: "money", hint: "If you rent instead, this is what you invest." },
-        { path: "acquisition.family_loan", label: "Family loan", kind: "constant", type: "money", hint: "No interest. Not there to invest if you rent.", more: "Whether it's paid back from the sale is a choice under What to compare." },
-        { path: "acquisition.initial_furnishing", label: "Furnishing", kind: "constant", type: "money", hint: "One-time cost to set up the rental.", more: "Paid on top of the cash above, and not depreciated for taxes." }
-      ]},
-      { title: "For taxes", fields: [
-        { path: "acquisition.percent_improved", label: "Building's share of the value", kind: "constant", type: "number", unit: "%", step: 1, max: 100, hint: "“% Improved” on the listing sheet; often 100 for a condo.",
-          more: "Only the building wears out for tax purposes (depreciation), not the land. If the sheet gives land and improvement values instead, enter improvement ÷ (land + improvement) × 100." }
+        { path: "acquisition.gift_or_loan", label: "Gift or 0% loan", kind: "constant", type: "money", when: hasGift, aliases: ["acquisition.family_loan"],
+          hint: "Toward the purchase, at no interest. Not there to invest if you don't buy.", more: "Whether it's paid back from the sale is a choice under What to compare." },
+        { path: "acquisition.initial_furnishing", label: "Furnishing", kind: "constant", type: "money", hint: "One-time cost to furnish it.", more: "Paid on top of the cash above, and not depreciated for taxes." }
       ]}
     ],
     preview: previewAcquisition
@@ -50,11 +48,11 @@ export function previewAcquisition(box) {
     const r = acqFor(p); const tr = el("tr");
     const loanCell = r.loan < 0 ? (() => { const s = el("span", "pill bad", usd.format(r.loan) + " · invalid"); return s; })() : usd.format(r.loan);
     tr.append(td(usd.format(p), "num"), td(usd.format(r.closing), "num"), td(usd.format(r.outlay), "num"), td(loanCell, "num"),
-      td(pct(r.loan / p, 1), "num dim"), td(usd.format((p + r.closing) * a.percent_improved / 100), "num dim"));
+      td(pct(r.loan / p, 1), "num dim"), td(usd.format((p + r.closing) * deck.property.percent_improved / 100), "num dim"));
     return tr;
   });
   box.append(table([["Price", 1], ["Closing costs", 1], ["Cash in", 1], ["Loan", 1], ["Loan ÷ price", 1], ["Building value for taxes", 1]], rows));
   const bad = deck.scenario.purchase_price.some((p) => acqFor(p).loan < 0);
   if (bad) box.append(el("p", "f-err key", "Your cash is more than the price plus closing costs, so there would be no loan. Lower the cash: a run stops on this."));
-  box.append(el("p", "hint", "Cash in = your own cash + family loan. Furnishing (" + usd.format(a.initial_furnishing) + ") is on top."));
+  box.append(el("p", "hint", "Cash in = your own cash" + (hasGift() ? " + the gift or loan" : "") + ". Furnishing (" + usd.format(a.initial_furnishing) + ") is on top."));
 }

@@ -50,6 +50,7 @@ from condobuyuq2026.input_deck import (
     get_personal_use_plans,
     get_rental_operations_sources,
     get_report_quantiles,
+    rental_enabled,
 )
 from condobuyuq2026.plotting.registry import save_plot
 from condobuyuq2026.raw_data import load_monthly_series
@@ -521,7 +522,10 @@ def rented_nights_by_month(
     `plan` (None -> the first listed plan). statistic: "mean" (capped expectation -- for anything LINEAR in nights, e.g.
     utilities) or "median" (min(median, cap) -- for threshold rules, e.g. tax classification).
     Uses the PREDICTIVE lognormal (year-to-year + persistent spread, centered so that before the cap
-    its mean is the sources' plain average) -- the same one compute_rental_operations uses."""
+    its mean is the sources' plain average) -- the same one compute_rental_operations uses. A property that isn't
+    rented out (scenario.rental_property off) rents 0 nights."""
+    if not rental_enabled(ctx.deck):
+        return dict.fromkeys(MONTH_KEYS, 0.0)
     fit = fit if fit is not None else load_rental_priors(ctx)
     rentable = rentable_nights_by_month(ctx, plan)
     nights = {}

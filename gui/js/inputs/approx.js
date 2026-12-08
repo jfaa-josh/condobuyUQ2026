@@ -20,10 +20,22 @@ export const LOAN_CLASSES = { primary_residence: "main home", second_home: "seco
 // Tax use classes (classification.get_tax_use_class), in words.
 export const TAX_CLASSES = { rental: "rental", mixed_use: "part personal", personal_use: "personal" };
 
+// The first closing date compared ("YYYY-MM"), as {year, month}: what figures that don't belong to one comparison use.
+export function firstClosing() {
+  const d = String((deck.scenario.closing_date || [])[0] || "");
+  return { year: +d.slice(0, 4) || new Date().getFullYear(), month: +d.slice(5, 7) || 1 };
+}
+
+// The assessor's value in effect at the first closing date: the latest row at or before its year ({year, value}, or null).
+export function assessorValueAtClosing() {
+  const y = firstClosing().year;
+  return (deck.property.assessor_values || []).filter((r) => r.year <= y).sort((a, b) => a.year - b.year).pop() || null;
+}
+
 export function acqFor(price) {
   const a = deck.acquisition;
   const closing = a.purchase_closing_costs.fixed_fees + a.purchase_closing_costs.percent_of_price * price;
-  const outlay = a.personal_cash_at_closing + a.family_loan;
+  const outlay = a.personal_cash_at_closing + (deck.scenario.gift_or_loan ? a.gift_or_loan : 0);
   return { closing, outlay, loan: price + closing - outlay };
 }
 
@@ -51,7 +63,8 @@ export const firstPlanDays = () => deck.personal_use.plans[0].personal_use_days_
 // Loan classes a residency state can reach with the swept managers (same rule as classification.get_loan_occupancy_class).
 export function loanClassesFor(res) {
   const s = deck.scenario;
-  if (res === s.property_state) return ["primary_residence"];
+  if (res === deck.property.state) return ["primary_residence"];
+  if (!s.rental_property) return ["second_home"];
   const by = (n) => (deck.rental_operations.managers.find((m) => m.name === n) || {}).managed_by;
   return [...new Set(s.rental_manager.map((n) => by(n) === "self" ? "second_home" : "investment"))];
 }

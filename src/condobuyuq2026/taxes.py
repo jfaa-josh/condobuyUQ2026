@@ -76,11 +76,11 @@ import pandas as pd
 
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.carrying_costs import project_sale_price
+from condobuyuq2026.horizon import holding_years, year_end_month, year_fraction
 from condobuyuq2026.input_deck import (
     get_acquisition_inputs,
     get_closing_date,
     get_exit_inputs,
-    get_rental_manager,
     get_taxes_inputs,
 )
 from condobuyuq2026.jurisdictions import TaxJurisdiction, load_tax_jurisdiction
@@ -131,12 +131,13 @@ def estimate_sale_proceeds(sale_price: float, ctx: RunContext) -> dict[str, floa
     }
 
 
-def _annual_mortgage_interest(scenario: dict[str, Any], horizon_years: int) -> list[float]:
-    """Resamples scenario["financing"]["amortization_schedule"] (monthly, h_months=0..
-    horizon_years*12) into one interest total per year -- year n covers h_months
-    (n-1)*12+1 .. n*12 (h=0 is loan origination, no interest yet)."""
+def _annual_mortgage_interest(scenario: dict[str, Any], horizon_months: int) -> list[float]:
+    """Resamples scenario["financing"]["amortization_schedule"] (monthly, h_months=0..horizon_months) into one
+    interest total per holding year -- year n covers h_months (n-1)*12+1 .. min(n*12, horizon_months) (h=0 is loan
+    origination, no interest yet)."""
     interest = scenario["financing"]["amortization_schedule"]["interest"]
-    return [interest.loc[(year - 1) * 12 + 1 : year * 12].sum() for year in range(1, horizon_years + 1)]
+    return [interest.loc[(year - 1) * 12 + 1 : year_end_month(year, horizon_months)].sum()
+            for year in holding_years(horizon_months)]
 
 
 def _household_tax(
@@ -239,7 +240,9 @@ def compute_owner_tax_schedule(
     ctx: RunContext,
     investment_income_by_year: dict[int, dict[str, float]] | None = None,
 ) -> pd.DataFrame:
-    """Per-year OWN-tenure tax effects for scenario["horizon_years"] (see the module docstring for the
+    """Per-holding-year OWN-tenure tax effects over scenario["horizon_months"] (a short final year counts only its
+    months: its rent, costs and interest are already partial, and its depreciation is prorated; see the module
+    docstring for the
     rules by use class). Threads depreciation taken, suspended passive losses, and 280A carryforwards
     through the loop as CUMULATIVE columns, so the last row is the ending state
     compute_owner_sale_tax needs.
@@ -251,7 +254,7 @@ def compute_owner_tax_schedule(
     Each row's tax is then the condo AND that income vs neither; delta_w subtracts the plain schedule to get
     the fund's own share. Default None = no portfolio on the owner's return (every other caller).
 
-    Returns a DataFrame indexed by year (1..horizon_years) with columns: tax_year, use_class,
+    Returns a DataFrame indexed by holding year with columns: tax_year, use_class,
     mortgage_interest, property_tax, gross_rent, shared_expenses, direct_rental_expenses,
     depr_this_year, taxable_rental (the rental income that lands in AGI; negative = an allowed loss),
     itemized_interest, personal_property_tax, itemizes (0/1, with the condo), federal, property_state,
@@ -265,7 +268,7 @@ def compute_owner_tax_schedule(
     rules = tax_rules_applied(scenario, ctx)
     closing_year = get_closing_date(deck)["closing_year"]
 
-    horizon_years = scenario["horizon_years"]
+    horizon_months = int(scenario["horizon_months"])
     tax_use_class = rules["tax_use_class"]
     r = rules["rental_share"]
     annual_depr_full = rules["annual_depreciation_full"]
@@ -283,14 +286,15 @@ def compute_owner_tax_schedule(
         ["hoa_dues_mean", "insurance_mean", "maintenance_mean", "utilities_mean"]
     ].sum(axis=1)
 
-    mortgage_interest_by_year = _annual_mortgage_interest(scenario, horizon_years)
+    mortgage_interest_by_year = _annual_mortgage_interest(scenario, horizon_months)
     gross_rent_schedule = gross_rent_by_year(scenario, ctx)
-    total_fee_fraction = 1 - get_rental_manager(scenario, deck)["keep_fraction"]
+    total_fee_fraction = 1 - scenario["rental_operations"]["fees"]["keep_fraction"]
 
     depr_taken, suspended_passive, carry_280a, carry_280a_depr = 0.0, 0.0, 0.0, 0.0
     rows = []
-    for year in range(1, horizon_years + 1):
+    for year in holding_years(horizon_months):
         tax_year = closing_year + year - 1
+        share = year_fraction(year, horizon_months)  # 1, or less in a short final year
         investment = {key: float((investment_income_by_year or {}).get(year, {}).get(key, 0.0)) for key in INVESTMENT_ITEMS}
         magi = taxes_inputs["household_agi"] + sum(investment.values())
         mortgage_interest = mortgage_interest_by_year[year - 1]
@@ -303,7 +307,7 @@ def compute_owner_tax_schedule(
         personal_share = 1.0 if tax_use_class == "personal_use" else 1 - r
 
         if tax_use_class == "rental":
-            depr_this_year = annual_depr_full * r
+            depr_this_year = annual_depr_full * r * share
             depr_taken += depr_this_year
             net = gross_rent - (r * (interest_tax + shared_expenses) + direct_rental_expenses + depr_this_year)
             if net >= 0:
@@ -329,7 +333,7 @@ def compute_owner_tax_schedule(
             tier2 = r * shared_expenses + carry_280a
             tier2_deducted = min(tier2, room)
             room -= tier2_deducted
-            depr_available = annual_depr_full * r + carry_280a_depr
+            depr_available = annual_depr_full * r * share + carry_280a_depr
             depr_this_year = min(depr_available, room)
             carry_280a = tier2 - tier2_deducted
             carry_280a_depr = depr_available - depr_this_year
@@ -372,7 +376,7 @@ def compute_owner_tax_schedule(
             }
         )
 
-    return pd.DataFrame(rows, index=pd.Index(range(1, horizon_years + 1), name="year"))
+    return pd.DataFrame(rows, index=pd.Index(holding_years(horizon_months), name="year"))
 
 
 def owner_sale_tax_function(
@@ -388,7 +392,7 @@ def owner_sale_tax_function(
     section_121 = federal.section_121
     rules = tax_rules_applied(scenario, ctx)
     r = 0.0 if rules["tax_use_class"] == "personal_use" else rules["rental_share"]
-    held_months = 12 * scenario["horizon_years"]
+    held_months = int(scenario["horizon_months"])
     long_term = held_months > federal.long_term_holding_months
 
     cost_basis = rules["cost_basis"]
@@ -396,7 +400,7 @@ def owner_sale_tax_function(
     depr_taken = float(ending["cumulative_depr_taken"])
     released_passive = float(ending["suspended_passive_balance"])
     is_primary_residence = scenario["classification"]["loan_occupancy_class"] == "primary_residence"
-    held_long_enough = scenario["horizon_years"] >= section_121["min_ownership_and_use_years"]
+    held_long_enough = held_months / 12 >= section_121["min_ownership_and_use_years"]
     tax_year = int(ending["tax_year"])
     final_year_items = {
         **NO_PROPERTY,
@@ -476,7 +480,8 @@ def compute_owner_taxes(scenario: dict[str, Any], ctx: RunContext) -> dict[str, 
     ordering). Returns {"annual_schedule" (see compute_owner_tax_schedule), "sale" (see
     compute_owner_sale_tax), "total_tax" (annual "tax" summed + the sale's), "rules" (see
     tax_rules_applied), "jurisdiction" (the composed TaxJurisdiction), "flags" (e.g. the property
-    state's statutory-residency warning; informational, doesn't change any number)}."""
+    state's statutory-residency warning; informational, doesn't change any number), "residency_at_risk" (that
+    warning as a bool: the results show it as a badge)}."""
     annual_schedule = compute_owner_tax_schedule(scenario, ctx)
     sale = compute_owner_sale_tax(scenario, annual_schedule, ctx)
     jurisdiction = get_scenario_tax_jurisdiction(scenario, ctx)
@@ -497,6 +502,7 @@ def compute_owner_taxes(scenario: dict[str, Any], ctx: RunContext) -> dict[str, 
         "rules": tax_rules_applied(scenario, ctx),
         "jurisdiction": jurisdiction,
         "flags": flags,
+        "residency_at_risk": bool(flags),
     }
 
 

@@ -2,6 +2,7 @@
 // section = a new sNN_<id>.js exporting sectionNN() + one entry here; which PAGE shows it is layout.js's job.
 
 import { section01 } from "./s01_scenario.js";
+import { section01b } from "./s01b_property.js";
 import { section02 } from "./s02_forecast_models.js";
 import { section03 } from "./s03_derived_latents.js";
 import { section04 } from "./s04_acquisition.js";
@@ -16,6 +17,6 @@ import { section12 } from "./s12_exit.js";
 import { section13 } from "./s13_run.js";
 
 export function allSections() {
-  return [section01(), section02(), section03(), section04(), section05(), section06(), section07(), section08(),
+  return [section01(), section01b(), section02(), section03(), section04(), section05(), section06(), section07(), section08(),
     section09(), section10(), section11(), section12(), section13()];
 }

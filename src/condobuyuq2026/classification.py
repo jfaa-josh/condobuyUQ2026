@@ -25,6 +25,7 @@ from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     get_annual_personal_days,
     get_rental_manager,
+    rental_enabled,
 )
 from condobuyuq2026.jurisdictions import load_federal_layer
 from condobuyuq2026.models.rental_priors import rented_nights_by_month
@@ -45,6 +46,8 @@ def get_loan_occupancy_class(scenario: dict[str, Any], ctx: RunContext) -> str:
     deck = ctx.deck
     if scenario["residency_state"] == scenario["property_state"]:
         return "primary_residence"
+    if not rental_enabled(deck):  # not rented out: a second home
+        return "second_home"
     managed_by = get_rental_manager(scenario, deck)["managed_by"]
     return "investment" if managed_by == "company" else "second_home"
 

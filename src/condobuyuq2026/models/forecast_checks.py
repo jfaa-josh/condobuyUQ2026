@@ -13,7 +13,7 @@ Two plots per model, saved as plot data in the run (owner model:<model_name>), p
    standardized residuals as a histogram against the standard normal, and a QQ plot (straight line = Gaussian).
 
 2. forecast_horizon_check -- THE PROJECTION against history, one time panel per horizon in use (1 year plus every
-   scenario.horizon_years). From every historical month t with h years of data after it, the model's own
+   scenario.horizon_months, in years). From every historical month t with h years of data after it, the model's own
    projection (models.ou.project_term_structure, started from the growth rate observed at t, a_t) gives a
    median and bands for the change over the next h years; the line is what actually happened. Reported:
    the share of actual outcomes inside the report band (nominal = its width, e.g. 80%) and the outer band
@@ -41,8 +41,8 @@ from scipy.stats import norm
 from condobuyuq2026.context import RunContext
 from condobuyuq2026.input_deck import (
     DERIVED_LATENT_COMPONENTS,
-    _sweep,
     get_forecast_model_name,
+    get_horizon_months,
     get_outer_band,
     get_report_band,
     get_warning_thresholds,
@@ -55,9 +55,10 @@ from condobuyuq2026.models.ou import project_term_structure
 ONE_SD = (float(norm.cdf(-1.0)), float(norm.cdf(1.0)))
 
 
-def check_horizons(deck: dict[str, Any]) -> list[int]:
-    """1 year plus every scenario.horizon_years in the sweep (the horizons the model is actually used at)."""
-    return sorted({1, *(int(h) for h in _sweep(deck["scenario"]["horizon_years"]))})
+def check_horizons(deck: dict[str, Any]) -> list[float]:
+    """1 year plus every holding time in scenario.horizon_months, IN YEARS (e.g. 1.5 for 18 months): the horizons
+    the model is actually used at."""
+    return sorted({1.0, *(m / 12 for m in get_horizon_months(deck))})
 
 
 def _coverage(z: np.ndarray, band: tuple[float, float]) -> float:
@@ -94,11 +95,11 @@ def build_forecast_model_check(name: str, ctx: RunContext) -> dict[str, Any]:
     }
 
     # 2. Horizon back-test: from each month t (a_t known), the projection over h years vs the realized change.
-    horizons: dict[int, dict[str, Any]] = {}
-    series: dict[int, pd.DataFrame] = {}
+    horizons: dict[float, dict[str, Any]] = {}
+    series: dict[float, pd.DataFrame] = {}
     years_of_data = (len(log_index) - 12) / 12
     for h in check_horizons(deck):
-        months = 12 * h
+        months = round(12 * h)
         rows = []
         for t in range(12, len(log_index) - months):
             start_rate = float(a.iloc[t])
@@ -133,7 +134,7 @@ def build_forecast_model_check(name: str, ctx: RunContext) -> dict[str, Any]:
                         f"{fit_check['report_coverage']:.0%} (tolerance +/-{tolerance:.0%})")
     for h, numbers in horizons.items():
         if numbers["starts"] and abs(numbers["report_coverage"] - nominal) > tolerance:
-            warnings.append(f"forecast_models.{name}: {h}-yr outcomes inside the projection's {nominal:.0%} band "
+            warnings.append(f"forecast_models.{name}: {h:g}-yr outcomes inside the projection's {nominal:.0%} band "
                             f"{numbers['report_coverage']:.0%} (tolerance +/-{tolerance:.0%}; actual/model spread "
                             f"{numbers['spread_ratio']:.2f})")
 
@@ -143,7 +144,7 @@ def build_forecast_model_check(name: str, ctx: RunContext) -> dict[str, Any]:
               z_fit, report, outer, fit_check, title)
     save_plot(ctx, "forecast_horizon_check", owner, series, horizons, report, outer, title)
     result = {"name": name, "model_name": model_name, "fit_check": fit_check,
-              "horizons": {str(h): v for h, v in horizons.items()}, "report_band": list(report),
+              "horizons": {f"{h:g}": v for h, v in horizons.items()}, "report_band": list(report),
               "outer_band": list(outer), "warnings": warnings}
     ctx.require_run().save_model(f"distribution_check/{model_name}", result)
     return {**result, "plots": 2, "model": f"distribution_check/{model_name}"}

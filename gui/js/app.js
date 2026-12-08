@@ -2,11 +2,12 @@
 // layout.js, loads the tax data and the starting inputs (the URL's ?session= or ?example=, else the default inputs, behind
 // the Start page), and shows one page at a time: #/<page>[/<section id>]. The address's session or example is reopened only while the same
 // server process runs: the address carries the server's boot id (&boot=, sessions.js setUrl), and an address without
-// the current one (a restart, an old bookmark, the browser's autocomplete) starts fresh at the default inputs with a
-// note (user, 2026-12-02).
+// the current one (a restart, an old bookmark, the browser's autocomplete) starts fresh at the default inputs
+// (user, 2026-12-02).
 
 import { api } from "./core/api.js";
 import { $, el, say } from "./core/dom.js";
+import { paintBrand } from "./core/brand.js";
 import { replaceDeck, setChangeHandler, setInvalidHandler } from "./core/state.js";
 import { toast } from "./core/toast.js";
 import { setTaxData } from "./inputs/tax.js";
@@ -36,6 +37,7 @@ export function buildShell() {
     pages.append(page);
   });
   renderAppBar($("#appbar-session"));
+  paintBrand({});
 }
 
 export function showPage(id) {
@@ -50,16 +52,6 @@ export function route() {
   const target = m && m[2] ? document.getElementById(m[2]) : null;
   if (showSection(page, m && m[2])) window.scrollTo(0, 0);
   else if (target) target.scrollIntoView({ block: "start" }); else window.scrollTo(0, 0);
-}
-
-// A one-off message above the pages, with a link to the Sessions page and a dismiss button.
-function notice(text) {
-  const box = el("div", "panel notice"); box.setAttribute("role", "status");
-  const link = el("a", "btn small ghost", "Sessions"); link.href = "#/sessions";
-  const close = el("button", "btn small ghost", "Dismiss"); close.type = "button";
-  close.addEventListener("click", () => box.remove());
-  box.append(el("p", null, text), link, close);
-  $("#pages").prepend(box);
 }
 
 export async function boot() {
@@ -82,7 +74,6 @@ export async function boot() {
     if ((q.get("session") || q.get("example")) && q.get("boot") !== srv.boot) {
       history.replaceState(null, "", location.pathname + location.hash);
       q.delete("session"); q.delete("example"); q.delete("boot");
-      notice("The program has been restarted since this session was opened, so it started with the default inputs. Your saved sessions are on the Sessions page.");
     }
     loadExampleList().catch((e) => toast(e.message, true));
     if (q.get("session")) {

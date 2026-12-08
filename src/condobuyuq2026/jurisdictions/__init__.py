@@ -70,13 +70,19 @@ def _load_as[LayerT: JurisdictionLayer](key: str, level: str, cls: type[LayerT])
 
 def property_tax_states() -> list[str]:
     """The states whose data file has a `property_tax` block -- the only ones that can be the PROPERTY's state
-    (scenario.property_state, taxes.jurisdiction.state); any state with a file can be a residence state."""
+    (property.state); any state with a file can be a residence state. Read once per process (the data files are
+    tracked, not edited while the program runs; the validators ask often)."""
+    return list(_property_tax_states())
+
+
+@cache
+def _property_tax_states() -> tuple[str, ...]:
     states = []
     for state in available_jurisdictions():
         with (TAX_JURISDICTIONS_DIR / state / LAYER_FILES["state"]).open(encoding="utf-8") as handle:
             if (yaml.safe_load(handle) or {}).get("property_tax"):
                 states.append(state)
-    return states
+    return tuple(states)
 
 
 def jurisdiction_data_tree() -> dict[str, Any]:

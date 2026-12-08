@@ -116,11 +116,11 @@ def print_acquisition_report(scenario: dict[str, Any], acquisition_costs: dict[s
     as returned by scenarios.get_scenario_set (or input_deck.get_scenarios), acquisition_costs as
     returned by acquisition.compute_acquisition_costs for that scenario."""
     print(
-        f"alternative={scenario['alternative']}, horizon_years={scenario['horizon_years']}, "
+        f"closing={scenario['closing_date']}, horizon_months={scenario['horizon_months']}, "
         f"residency_state={scenario['residency_state']}, purchase_price=${acquisition_costs['purchase_price']:,.0f} -> "
         f"closing_costs=${acquisition_costs['closing_costs_total']:,.0f}, "
         f"loan_amount=${acquisition_costs['loan_amount']:,.0f}, "
-        f"family_loan=${acquisition_costs['family_loan']:,.0f}, "
+        f"gift_or_loan=${acquisition_costs['gift_or_loan']:,.0f}, "
         f"total_cash_outlay=${acquisition_costs['total_cash_outlay']:,.0f}"
     )
 
@@ -296,8 +296,8 @@ def print_taxes_report(taxes: dict[str, Any]) -> None:
 def print_exit_report(exit_result: dict[str, Any]) -> None:
     """One developer/testing line for the buy branch's money at the sale (exit.compute_exit)."""
     price, equity = exit_result["sale_price"], exit_result["net_equity"]
-    loan = (f"family loan ${exit_result['family_loan_repaid']:,.0f}" if exit_result["family_loan_repaid_at_sale"]
-            else "family loan not repaid")
+    loan = (f"gift or 0% loan ${exit_result['gift_or_loan_repaid']:,.0f}" if exit_result["gift_or_loan_repaid_at_sale"]
+            else "gift or 0% loan not repaid")
     print(
         f"exit: sale ${price['mean']:,.0f} mean (median ${price['median']:,.0f}) - selling ${exit_result['selling_costs']:,.0f}"
         f" - payoff ${exit_result['mortgage_payoff']:,.0f} - {loan} - tax ${exit_result['sale_tax']:,.0f} expected "
@@ -343,8 +343,8 @@ def print_reference_report(reference_id: int, reference_case: dict[str, Any]) ->
     print_capital_markets_report).
     """
     print(
-        f"reference_id={reference_id}: reference={reference_case['reference']}, "
-        f"horizon_years={reference_case['horizon_years']}, "
+        f"reference_id={reference_id}: comparison={reference_case['comparison']}, "
+        f"closing={reference_case['closing_date']}, horizon_months={reference_case['horizon_months']}, "
         f"residency_state={reference_case['residency_state']} (reference case)"
     )
 

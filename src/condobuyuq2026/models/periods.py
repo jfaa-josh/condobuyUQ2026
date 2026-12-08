@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from condobuyuq2026.horizon import year_count
+
 import numpy as np
 import pandas as pd
 
@@ -63,7 +65,7 @@ def bake_calendar_month_periods(
         month: project_term_structure(
             latent_fit,
             p0=medians_by_month[month],
-            horizon_months=horizon_months,
+            horizon_months=12 * year_count(horizon_months),  # a short final year still samples at its year end
             ci=ci,
             extra_log_variance=extra_log_variance,
         )
@@ -163,7 +165,8 @@ def bake_monthly_periods(projection: pd.DataFrame, ci: tuple[float, float], hori
 
 
 def bake_hoa_monthly_periods(
-    annual_periods: list[dict[str, Any]], association_dues_fraction: float, horizon_months: int, closing_month: int
+    annual_periods: list[dict[str, Any]], association_dues_fraction: float, horizon_months: int, closing_month: int,
+    association_month: int = 1,
 ) -> list[dict[str, Any]]:
     """Expands hoa_dues_annual's own ANNUAL periods (bake_annual_periods -- one combined
     dues+association draw per year) into GENUINELY MONTHLY periods with the January association-fee
@@ -179,13 +182,14 @@ def bake_hoa_monthly_periods(
     charge lands in the REAL January (month 3 for an October closing). It used to land on h % 12 == 0,
     i.e. the closing month. Each scenario year still contains exactly one January, so every scenario
     year's total is unchanged; only which month carries the charge moved. Each period records its
-    `calendar_month`."""
+    `calendar_month`. The charge's month is property.hoa_association_month (`association_month`, 1-12; user
+    2026-12-07 -- it was always January before)."""
     recurring_fraction = 1 - association_dues_fraction
     periods = []
     for month in range(horizon_months):
         year_period = next(p for p in annual_periods if p["start_month"] <= month < p["end_month"])
         calendar_month = MONTH_KEYS[(closing_month - 1 + month) % 12]
-        share = recurring_fraction / 12 + (association_dues_fraction if calendar_month == "jan" else 0.0)
+        share = recurring_fraction / 12 + (association_dues_fraction if calendar_month == MONTH_KEYS[association_month - 1] else 0.0)
         periods.append(
             {
                 "start_month": month,

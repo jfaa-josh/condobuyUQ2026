@@ -5,12 +5,13 @@
 import { el, table, td } from "../core/dom.js";
 import { MONTHS, MONTH_KEYS, usd } from "../core/format.js";
 import { deck } from "../core/state.js";
-import { latentLabel, latentOptions } from "../inputs/approx.js";
+import { firstClosing, latentLabel, latentOptions } from "../inputs/approx.js";
 import { personalMonthMap } from "../inputs/fields.js";
 
 export function section10() {
   return {
-    n: 10, id: "rent_reference", title: "Cost of renting instead",
+    n: 10, id: "rent_reference", title: "Cost of renting instead", when: () => deck.scenario.comparison === "rent_and_invest",
+    offText: "You're comparing with investing only, so there's no rent to enter. To compare with renting, change it under ",
     intro: "If you don't buy: what you'd pay to rent a comparable place. Any arrangement works, because you enter each month.",
     groups: [
       { title: "Rent", fields: [
@@ -29,7 +30,7 @@ export function section10() {
 // Section 10: the rent branch's lease next to the buy branch's alternate lodging, year 1 (both as entered).
 export function previewRentReference(box) {
   const rr = deck.rent_reference, lease = rr.lease_cost_by_month, alt = deck.personal_use.alternate_lodging_cost_by_month;
-  const start = deck.scenario.closing_month - 1;
+  const { year, month } = firstClosing(), start = month - 1;
   let leaseTot = 0, altTot = 0;
   const rows = MONTH_KEYS.map((m, i) => {
     leaseTot += lease[m]; altTot += alt[m];
@@ -42,9 +43,9 @@ export function previewRentReference(box) {
   rows.push(tot);
   const stats = el("div", "stat-row");
   [[usd.format(leaseTot), "rent, year 1"], [usd.format(altTot), "other lodging if you buy, year 1"],
-   [MONTHS[start] + " " + (deck.scenario.closing_year + 1), "first rent increase"]]
+   [MONTHS[start] + " " + (year + 1), "first rent increase" + (deck.scenario.closing_date.length > 1 ? " (first closing date)" : "")]]
     .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, v), el("small", null, l)); stats.append(d); });
   box.append(stats,
     table([["Month"], ["Rent instead", 1], ["Other lodging if you buy", 1], ["Difference", 1]], rows),
-    el("p", "hint", "Rent steps up once a year with " + latentLabel(rr.lease_growth_latent).toLowerCase() + "; other lodging grows every month. Lodging only: if you buy you also have your own nights in the condo, so this isn't the whole comparison."));
+    el("p", "hint", "Rent steps up once a year with " + latentLabel(rr.lease_growth_latent).toLowerCase() + "; other lodging grows every month. Lodging only: if you buy you also have your own nights in the property, so this isn't the whole comparison."));
 }

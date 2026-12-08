@@ -6,13 +6,14 @@ import { el, table, td } from "../core/dom.js";
 import { marginalRate, ratePct, tableFor, usd } from "../core/format.js";
 import { accept, reject } from "../core/invalid.js";
 import { deck } from "../core/state.js";
+import { firstClosing } from "../inputs/approx.js";
 import { RESIDENCE_STATES, TAX_FEDERAL, householdTaxable } from "../inputs/tax.js";
 
 export function section11() {
   return {
     n: 11, id: "capital_markets", title: "Investing the cash instead",
     intro: "If you don't buy, your cash is invested until the end: part in the stock market, part in a cash account.",
-    more: "The split is set once, at closing, with no rebalancing. Interest and dividends are taxed every year and what's left is reinvested; the gain in the market account is taxed at the end. The same split and yields also apply to the difference fund: each month, whoever spends less (buyer or renter) invests the gap.",
+    more: "The split is set once, at closing, with no rebalancing. Interest and dividends are taxed every year and what's left is reinvested; the gain in the market account is taxed at the end. The same split and yields also apply to the difference fund: each month, whoever spends less (the buyer or the other side) invests the gap.",
     groups: [
       { title: "How it's invested", fields: [
         { path: "capital_markets.initial_investment", label: "Invested at closing", kind: "constant", type: "custom", render: investedAmount,
@@ -72,7 +73,7 @@ export function previewCapitalMarkets(box) {
   const niit = t.household_agi > fed.niit.magi_threshold ? fed.niit.rate : 0;
   const rows = s.residency_state.map((r) => {
     const res = RESIDENCE_STATES[r];
-    const stateRate = res && res.income_tax ? marginalRate(ti, tableFor(res.income_tax, s.closing_year)) : 0;
+    const stateRate = res && res.income_tax ? marginalRate(ti, tableFor(res.income_tax, firstClosing().year)) : 0;
     const ordinary = marginalRate(ti, fed.ordinary) + niit + stateRate, qualified = marginalRate(ti, fed.ltcg) + niit + stateRate;
     const tr = el("tr");
     tr.append(td(res ? res.name : r), td(ratePct(ordinary), "num"), td(ratePct(qualified), "num"),
@@ -84,8 +85,8 @@ export function previewCapitalMarkets(box) {
    [usd.format(interest), "interest, year 1"], [usd.format(dividends), "dividends, year 1 (before growth)"]]
     .forEach(([v, l]) => { const d = el("div", "stat"); d.append(el("b", null, v), el("small", null, l)); stats.append(d); });
   box.append(stats,
-    table([["Home state"], ["Tax on interest", 1], ["Tax on dividends", 1], ["Year-1 tax", 1], ["Tax on the gain", 1]], rows),
-    el("p", "hint", "Approximate: rates at your current income (federal, the 3.8% investment tax if it applies, and your home state). "
+    table([["Tax home state"], ["Tax on interest", 1], ["Tax on dividends", 1], ["Year-1 tax", 1], ["Tax on the gain", 1]], rows),
+    el("p", "hint", "Approximate: rates at your current income (federal, the 3.8% investment tax if it applies, and your tax home state). "
       + "The run adds the market's growth and its uncertainty, works out each year's whole return with and without the investments, "
       + "and taxes the gain on top of the last year, which can reach a higher bracket."));
 }

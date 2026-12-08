@@ -41,6 +41,7 @@ import pandas as pd
 from scipy.stats import norm
 
 from condobuyuq2026.context import RunContext
+from condobuyuq2026.horizon import year_end_month
 from condobuyuq2026.input_deck import (
     get_capital_markets_inputs,
     get_closing_date,
@@ -62,10 +63,10 @@ def project_portfolio(
     ctx: RunContext,
 ) -> dict[str, Any]:
     """Projects a portfolio fed by `contributions` (USD at the START of each scenario month h = 0 ..
-    12 x horizon_years - 1, split by capital_markets.allocation) to the horizon, with yearly taxes and the
-    sale (see the module docstring). `case` is a reference case or scenario dict (horizon_years,
-    residency_state). Returns:
-      "annual": DataFrame indexed by scenario year: tax_year, contributions, interest, dividends,
+    horizon_months - 1, split by capital_markets.allocation) to the horizon, with yearly taxes (at each holding
+    year's end; a short final year's at the sale month) and the sale (see the module docstring). `case` is a
+    reference case or scenario dict (horizon_months, residency_state). Returns:
+      "annual": DataFrame indexed by holding year: tax_year, contributions, interest, dividends,
         interest_tax, dividend_tax, federal, property_state, residence_state, tax, cash_end, basis_end,
         market_end_mean and market_end_<band> (pre-sale);
       "sale": {market_value_mean, basis, gain, effective_rate, federal, property_state, residence_state, tax};
@@ -82,8 +83,7 @@ def project_portfolio(
     outer_ci = get_outer_band(deck)
     quantiles = {"median": 0.5, "lo": ci[0], "hi": ci[1], "lo_outer": outer_ci[0], "hi_outer": outer_ci[1]}
 
-    horizon_years = int(case["horizon_years"])
-    horizon_months = horizon_years * 12
+    horizon_months = int(case["horizon_months"])
     contributions = np.asarray(contributions, dtype=float)
     if contributions.shape != (horizon_months,) or (contributions < 0).any():
         raise ValueError(f"contributions must be {horizon_months} monthly amounts >= 0")
@@ -116,8 +116,8 @@ def project_portfolio(
         dividends += month_dividend
         basis += month_dividend
         log_haircut_after[h + 1] = log_haircut_after[h]
-        if (h + 1) % 12 == 0:
-            year = (h + 1) // 12
+        if (h + 1) % 12 == 0 or h + 1 == horizon_months:
+            year = h // 12 + 1
             tax_year = closing_year + year - 1
             tax = investment_income_tax(jurisdiction, taxes_inputs, tax_year, interest, dividends)
             cash -= tax["interest_tax"]
@@ -148,7 +148,7 @@ def project_portfolio(
 
     market_end = []
     for year in annual.index:
-        mean, variance = market_distribution(year * 12)
+        mean, variance = market_distribution(year_end_month(year, horizon_months))
         market_end.append({"market_end_mean": mean, **{f"market_end_{k}": v for k, v in bands(mean, variance).items()}})
     annual = annual.join(pd.DataFrame(market_end, index=annual.index))
 
@@ -192,7 +192,7 @@ def compute_capital_markets(reference_case: dict[str, Any], ctx: RunContext) -> 
     """Cut 1: the rent branch invests capital_markets.initial_investment (= acquisition.
     personal_cash_at_closing) once, at closing, and holds it to the horizon. See project_portfolio."""
     deck = ctx.deck
-    horizon_months = int(reference_case["horizon_years"]) * 12
+    horizon_months = int(reference_case["horizon_months"])
     contributions = np.zeros(horizon_months)
     contributions[0] = get_capital_markets_inputs(deck)["initial_investment"]
     return project_portfolio(contributions, reference_case, ctx)

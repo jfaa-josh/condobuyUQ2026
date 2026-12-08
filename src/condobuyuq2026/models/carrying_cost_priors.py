@@ -48,6 +48,11 @@ from scipy.stats import poisson
                                             # for the worked Jan2023/Jun2024/Jan2025 example)
 
 
+def hoa_charge_month_text(association_month: int) -> str:
+    """The HOA plots' subtitle: which month's payments carry the once-a-year charge (association_month 1-12)."""
+    return f"{MONTH_KEYS[association_month - 1].capitalize()} payments include the once-a-year charge"
+
+
 def build_hoa_dues_prior_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Any]:
     """Builds carrying_costs.hoa_dues_annual's own KNOWN-VALUE+GROWTH projection.
 
@@ -61,12 +66,12 @@ def build_hoa_dues_prior_model(ctx: RunContext, horizon_months: int = 120) -> di
     plus a truncated lognormal above it), not a real lognormal one -- removed entirely.
 
     saved model's saved `periods` are GENUINELY MONTHLY (bake_hoa_monthly_periods), each one already
-    holding its own correct payment (the January ones already include the association share) -- fully
+    holding its own correct payment (the billing-month ones already include the association share) -- fully
     self-sufficient, no separate fraction-math needed to reconstruct "the correct model" from saved model
     alone (fixed 2026-09-30 -- `association_dues_fraction` is still echoed into saved model for
     diagnostics, but nothing downstream needs it any more). model plot reuses the exact same
     plot_periods_stairstep market_value's own stair-step uses (HOA dues are billed monthly and held
-    flat for 11 months then jump every January, structurally identical in shape to market_value's own
+    flat for 11 months then jump in the once-a-year charge's billing month, structurally identical in shape to market_value's own
     reassessment stair-step, just monthly instead of multi-year).
     """
     deck = ctx.deck
@@ -81,7 +86,8 @@ def build_hoa_dues_prior_model(ctx: RunContext, horizon_months: int = 120) -> di
     projection = project_term_structure(latent_fit, p0=initial_combined, horizon_months=horizon_months, ci=ci)
     annual_periods = bake_annual_periods(projection, ci, horizon_months)
     closing_month = get_closing_date(deck)["closing_month"]
-    periods = bake_hoa_monthly_periods(annual_periods, association_dues_fraction, horizon_months, closing_month)
+    periods = bake_hoa_monthly_periods(annual_periods, association_dues_fraction, horizon_months, closing_month,
+                                       config["association_month"])
 
     path_segment = carrying_cost_prior_path("hoa_dues_annual")
     ctx.require_run().save_model(
@@ -91,6 +97,7 @@ def build_hoa_dues_prior_model(ctx: RunContext, horizon_months: int = 120) -> di
             "initial_annual_association_dues": config["initial_annual_association_dues"],
             "latent": config["latent"],
             "association_dues_fraction": association_dues_fraction,
+            "association_month": config["association_month"],
             "closing_month": closing_month,
             "periods": periods,
         },
@@ -265,7 +272,7 @@ def build_all_carrying_cost_prior_models(
     }
 
 
-def special_assessment_count_probabilities(annual_rate: float, horizon_years: int, k_max: int) -> pd.Series:
+def special_assessment_count_probabilities(annual_rate: float, horizon_years: float, k_max: int) -> pd.Series:
     """P(N = k) for k = 0..k_max, where N ~ Poisson(annual_rate x horizon_years) is the number of
     special assessments over the horizon.
 
@@ -289,7 +296,7 @@ def special_assessment_count_probabilities(annual_rate: float, horizon_years: in
     return pd.Series(probabilities, index=pd.Index(k, name="k"), name="probability")
 
 
-def special_assessment_folded_tail_probability(annual_rate: float, horizon_years: int, k_max: int) -> float:
+def special_assessment_folded_tail_probability(annual_rate: float, horizon_years: float, k_max: int) -> float:
     """P(N > k_max): the chance of MORE assessments than the model lists separately -- the amount
     folded into the k_max outcome (see special_assessment_count_probabilities)."""
     expected_count = annual_rate * horizon_years

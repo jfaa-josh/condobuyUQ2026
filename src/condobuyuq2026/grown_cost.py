@@ -26,6 +26,7 @@ import pandas as pd
 from scipy.stats import norm
 
 from condobuyuq2026.context import RunContext
+from condobuyuq2026.horizon import holding_years
 from condobuyuq2026.input_deck import MONTH_KEYS, get_closing_date, get_outer_band, get_report_quantiles
 from condobuyuq2026.models.fits import get_growth_fit
 from condobuyuq2026.rental_operations import (
@@ -40,7 +41,7 @@ from condobuyuq2026.models.ou import project_term_structure
 def project_grown_monthly_cost(
     costs_by_month: dict[str, float],
     growth_latent: str,
-    horizon_years: int,
+    horizon_months: int,
     prefix: str,
     ctx: RunContext,
     renew_every_months: int = 1,
@@ -58,7 +59,7 @@ def project_grown_monthly_cost(
     outer_ci = get_outer_band(deck)
     quantiles = {"median": 0.5, "lo": ci[0], "hi": ci[1], "lo_outer": outer_ci[0], "hi_outer": outer_ci[1]}
 
-    horizon_months = int(horizon_years) * 12
+    horizon_months = int(horizon_months)
     growth = project_term_structure(get_growth_fit(growth_latent, ctx), 1.0, horizon_months, ci=ci)
     growth_mu = np.log(growth["median"].to_numpy())[:horizon_months]
     growth_var = ((np.log(growth["hi"].to_numpy() / growth["median"].to_numpy()) / norm.ppf(ci[1])) ** 2)[:horizon_months]
@@ -98,7 +99,7 @@ def project_grown_monthly_cost(
         return out
 
     annual = pd.DataFrame(
-        [{"year": year, **summarize(np.flatnonzero(years == year))} for year in range(1, int(horizon_years) + 1)]
+        [{"year": year, **summarize(np.flatnonzero(years == year))} for year in holding_years(horizon_months)]
     ).set_index("year")
 
     return {

@@ -135,9 +135,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
 .check-row { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
 .check-row input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 
-/* a one-off notice at the top of the pages */
-.notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; border-left: 4px solid var(--accent); }
-.notice p { margin: 0; flex: 1 1 260px; }
 
 /* derived preview */
 .preview { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 10px; }
@@ -232,8 +229,14 @@ details.sub[open] > summary { margin-bottom: 10px; }
 .appbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
 .appbar-in { max-width: 1212px; margin: 0 auto; padding: 12px max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 10px; }
 .appbar-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.brand { display: grid; gap: 0; color: inherit; text-decoration: none; }
-.brand b { font-family: var(--f-display); font-size: 1.15rem; line-height: 1.2; }
+/* The logo: the mark (the favicon's house, its roof an up-arrow) beside the wordmark, the comparison under it. */
+.brand { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 10px; color: inherit; text-decoration: none; }
+.brand-mark { grid-row: span 2; width: 38px; height: 38px; }
+.brand-mark rect { fill: var(--accent); }
+.brand-mark path { fill: none; stroke: var(--accent-ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.brand-name { font-family: var(--f-display); font-weight: 800; font-size: 1.5rem; line-height: 1; letter-spacing: -0.035em; color: var(--accent); }
+.brand b { font-family: var(--f-body); font-weight: 600; font-size: 0.82rem; line-height: 1.3; color: var(--muted); }
+.brand:hover .brand-name { color: var(--fg); }
 .sess-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 0.88rem; min-width: 0; }
 .sess-chip .name { font-weight: 600; overflow-wrap: anywhere; }
 .sess-chip a.pill { text-decoration: none; }
@@ -355,7 +358,8 @@ details.panel.fold .group-title { margin-top: 8px; }
 
 @media (max-width: 600px) {
   .appbar-in { padding-top: 8px; gap: 4px; }
-  .brand .eyebrow { display: none; }
+  .brand b { display: none; }
+  .brand-mark { grid-row: auto; width: 30px; height: 30px; }
   .tab { padding: 6px 10px; }
 }
 
@@ -377,6 +381,7 @@ body[data-open="example"] { --open: #4456a6; }
 @keyframes flash { 40% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--open) 45%, transparent); transform: scale(1.05); } }
 @media (prefers-reduced-motion: reduce) { .sess-chip.flash .open-tag { animation: none; } }
 .toast { position: fixed; top: calc(var(--bar, 110px) + 14px); left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 10px; background: var(--open); color: var(--open-ink); font-weight: 600; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); overflow-wrap: anywhere; }
+.toast { width: max-content; }
 .toast.bad { background: #a3271f; color: #ffffff; }
 .toast-x { font: inherit; font-size: 1.2rem; line-height: 1; border: 0; background: none; color: inherit; cursor: pointer; padding: 2px 4px; }
 
@@ -400,3 +405,44 @@ body[data-open="example"] { --open: #4456a6; }
 .btn.link { background: none; border-color: transparent; color: var(--accent); padding-inline: 0; justify-self: start; text-decoration: underline; text-underline-offset: 3px; }
 .file-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; align-items: center; }
 @media (max-width: 600px) { .file-rows { grid-template-columns: minmax(0, 1fr); } .file-rows .btn { justify-self: start; } .open-tag { max-width: 60vw; } }
+
+/* What to compare: the comparison cards (one greyed as coming later) and the on/off switches */
+.choice-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.choice-card { position: relative; display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--sunk); cursor: pointer; }
+.choice-card input { margin: 3px 0 0; accent-color: var(--accent); }
+.choice-card:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.choice-card.planned { opacity: 0.5; cursor: not-allowed; border-style: dashed; }
+.choice-body { display: grid; gap: 2px; }
+.choice-body small { color: var(--muted); font-size: 0.82rem; }
+.switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 500; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch-track { position: relative; flex: none; width: 40px; height: 22px; border-radius: 999px; background: var(--line); transition: background 0.15s; }
+.switch-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); transition: transform 0.15s; }
+.switch input:checked + .switch-track { background: var(--accent); }
+.switch input:checked + .switch-track::after { transform: translateX(18px); }
+.switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .switch-track, .switch-track::after { transition: none; } }
+.add { flex-wrap: wrap; align-items: center; }
+.add .affix input[type=number] { width: 54px; min-width: 0; padding-left: 8px; padding-right: 4px; }
+.add .affix span { padding: 0 7px; }
+.add .inline-row { flex-wrap: nowrap; gap: 6px; }
+.add .inline-row select { width: 80px; }
+.add .inline-row input { width: 84px; }
+.add select { max-width: 260px; }
+
+/* Warnings never block: amber, under their field and above Run */
+.f-warn { font-size: 0.82rem; color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 4px 8px; }
+.run-warn { margin: 0 0 10px; padding: 8px 12px 8px 28px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 0.88rem; }
+.off-note p { display: inline; }
+.self-row td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.group-intro { margin: 0 0 .75rem; max-width: 70ch; }
+/* A note that mustn't be missed, e.g. a limit next to the input it bites (property.assessor_values). */
+.callout { border-left: 4px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 0.9rem; max-width: 70ch; }
+.callout.warn { background: var(--warn-bg); border-left-color: var(--warn); }
+.callout.warn b { color: var(--warn); }
+/* The assessor's values: compact columns, divided headers. */
+.tbl-wrap.assessor { width: fit-content; max-width: 100%; }
+.assessor table { width: auto; }
+.assessor th + th, .assessor td + td { border-left: 1px solid var(--line); }
+.assessor td.cell-in input { width: 7rem; }
+.assessor td.cell-in .affix input { width: 10rem; }

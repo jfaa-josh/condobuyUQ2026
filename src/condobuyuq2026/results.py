@@ -15,6 +15,7 @@ import pandas as pd
 matplotlib.use("Agg")  # headless-safe: these scripts only ever save figures, never display them
 
 from condobuyuq2026.context import RunContext
+from condobuyuq2026.horizon import holding_text
 from condobuyuq2026.carrying_costs import (
     compute_total_carrying_costs_schedule,
     utilities_scenario_periods,
@@ -26,22 +27,42 @@ from condobuyuq2026.models.rental_priors import rentable_nights_by_month
 from condobuyuq2026.plotting.registry import save_plot
 
 
+def horizon_label(months: int) -> str:
+    """A holding time in a label: 12 -> "1y", 18 -> "1y6m", 6 -> "6m"."""
+    years, rest = divmod(int(months), 12)
+    return (f"{years}y" if years else "") + (f"{rest}m" if rest or not years else "")
+
+
 def scenario_label(scenario: dict[str, Any]) -> str:
-    """buy_h<horizon_years>y_p<purchase_price>_<residency_state>[_loan_kept]_<rental_manager>_<personal_use_plan> --
-    a readable name from the scenario's own SWEPT fields (the only ones that can distinguish two scenarios --
-    everything else is a fixed deck constant). "_loan_kept" only when family_loan_repaid_at_sale is false. The
-    scenario's key in the run database (store.RunHandle cases/stage results; plot owner "buy:<label>")."""
-    label = f"buy_h{scenario['horizon_years']}y_p{scenario['purchase_price']}_{scenario['residency_state']}"
-    if not scenario.get("family_loan_repaid_at_sale", True):
+    """buy_h<holding time>_c<closing date>_p<purchase_price>_<residency_state>[_loan_kept][_<rental_manager>]_<personal_use_plan>
+    -- a readable name from the scenario's own SWEPT fields (the only ones that can distinguish two scenarios --
+    everything else is a fixed constant), e.g. buy_h5y_c2026-10_p375000_FL_company_b_two_weeks. "_loan_kept" only
+    when gift_or_loan_repaid_at_sale is false; no manager when the property isn't rented out. The scenario's key
+    in the run database (store.RunHandle cases/stage results; plot owner "buy:<label>"). Runs before 2026-12-07
+    (no horizon_months) used buy_h<years>y_p..._<manager>_<plan>; their fields still give their old labels."""
+    if "horizon_months" not in scenario:  # an old run's case
+        label = f"buy_h{scenario['horizon_years']}y_p{scenario['purchase_price']}_{scenario['residency_state']}"
+        if not scenario.get("family_loan_repaid_at_sale", True):
+            label += "_loan_kept"
+        return label + f"_{scenario['rental_manager']}_{scenario['personal_use_plan']}"
+    label = (f"buy_h{horizon_label(scenario['horizon_months'])}_c{scenario['closing_date']}"
+             f"_p{scenario['purchase_price']}_{scenario['residency_state']}")
+    if scenario.get("gift_or_loan_repaid_at_sale") is False:
         label += "_loan_kept"
-    return label + f"_{scenario['rental_manager']}_{scenario['personal_use_plan']}"
+    if scenario.get("rental_manager"):
+        label += f"_{scenario['rental_manager']}"
+    return label + f"_{scenario['personal_use_plan']}"
 
 
 def reference_label(reference_id: int, reference_case: dict[str, Any]) -> str:
-    """rent_ref<reference_id>_h<horizon_years>y_<residency_state> -- one per reference case (scenarios.
-    get_scenario_set), the rent-branch counterpart of scenario_label (plot owner "rent:<label>"). The id is
-    first-seen order, so it's stable across repeated runs of the same deck only."""
-    return f"rent_ref{reference_id}_h{reference_case['horizon_years']}y_{reference_case['residency_state']}"
+    """rent_ref<reference_id>_h<holding time>_c<closing date>_<residency_state> -- one per reference case (the other
+    side of the comparison, scenarios.get_scenario_set; "rent" is the case kind's internal name even when the other
+    side only invests), the counterpart of scenario_label (plot owner "rent:<label>"). The id is first-seen order,
+    so it's stable across repeated runs of the same inputs only. Old runs: rent_ref<id>_h<years>y_<state>."""
+    if "horizon_months" not in reference_case:
+        return f"rent_ref{reference_id}_h{reference_case['horizon_years']}y_{reference_case['residency_state']}"
+    return (f"rent_ref{reference_id}_h{horizon_label(reference_case['horizon_months'])}"
+            f"_c{reference_case['closing_date']}_{reference_case['residency_state']}")
 
 
 def save_carrying_cost_result_plots(scenario: dict[str, Any], ctx: RunContext) -> int:
@@ -52,7 +73,7 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], ctx: RunContext) -
                                 carrying_costs.utilities_scenario_periods): the full monthly curve + a final-year
                                 distribution (every plot shows a REAL distribution, not just a median -- the
                                 user's catch, 2026-09-30);
-      hoa_dues                  a monthly stair-step (flat 11 months, a January jump for the association charge);
+      hoa_dues                  a monthly stair-step (flat 11 months, a jump in the once-a-year charge's month);
       property_tax              per-year distributions, grouped by market_value's saved period (rescaled to tax
                                 dollars via carrying_costs.market_value_periods_to_tax_periods);
       special_assessment_cost   the exact discrete total-cost distribution over the horizon
@@ -66,8 +87,8 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], ctx: RunContext) -
     """
     deck = ctx.deck
     owner = f"buy:{scenario_label(scenario)}"
-    horizon_years = scenario["horizon_years"]
-    horizon_months = horizon_years * 12
+    horizon_months = int(scenario["horizon_months"])
+    horizon_years = horizon_months / 12  # plot data in years (fractional for a short final year)
     report_quantiles = get_report_quantiles(deck)
     ci = (report_quantiles[0], report_quantiles[-1])
     outer_ci = get_outer_band(deck)
@@ -96,9 +117,9 @@ def save_carrying_cost_result_plots(scenario: dict[str, Any], ctx: RunContext) -
 
     special_assessment = scenario["carrying_costs"]["special_assessment"]
     if special_assessment["enabled"]:  # annual_rate: 0 is the deck's off switch -- nothing to plot
-        horizon_label = f"{horizon_years}-Year Horizon (λ = {special_assessment['annual_rate']:g}/yr)"
+        held_label = f"Held {holding_text(horizon_months)} (λ = {special_assessment['annual_rate']:g}/yr)"
         save_plot(ctx, "special_assessment_cost", owner, special_assessment["outcomes"], special_assessment["k_max"],
-                  title=f"Special Assessments — Total Cost Distribution, {horizon_label}, "
+                  title=f"Special Assessments — Total Cost Distribution, {held_label}, "
                   f"timing: {special_assessment['timing']}")
         count += 1
 
@@ -196,8 +217,8 @@ def save_capital_markets_result_plots(
     return 1
 
 
-_EXIT_PLOT_KEYS = ("sale_price", "net_equity", "family_loan_repaid_at_sale", "selling_costs", "mortgage_payoff",
-                   "family_loan_repaid", "sale_tax", "marginal_sale_tax_rate")
+_EXIT_PLOT_KEYS = ("sale_price", "net_equity", "gift_or_loan_repaid_at_sale", "selling_costs", "mortgage_payoff",
+                   "gift_or_loan_repaid", "sale_tax", "marginal_sale_tax_rate")
 
 
 def save_exit_result_plots(scenario: dict[str, Any], ctx: RunContext) -> int:
@@ -205,7 +226,7 @@ def save_exit_result_plots(scenario: dict[str, Any], ctx: RunContext) -> int:
     scenario["exit"] (exit.compute_exit). Returns 1."""
     ex = scenario["exit"]
     save_plot(ctx, "sale_proceeds", f"buy:{scenario_label(scenario)}",
-              ex={key: ex[key] for key in _EXIT_PLOT_KEYS}, horizon_years=scenario["horizon_years"])
+              ex={key: ex[key] for key in _EXIT_PLOT_KEYS}, horizon_years=scenario["horizon_months"] / 12)
     return 1
 
 
@@ -249,7 +270,7 @@ def save_delta_w_result_plots(scenario: dict[str, Any], ctx: RunContext) -> int:
     Reads scenario["delta_w"]. Returns 4."""
     dw = scenario["delta_w"]
     owner = f"buy:{scenario_label(scenario)}"
-    horizon = scenario["horizon_years"]
+    horizon = scenario["horizon_months"] / 12
     overlay = dw["overlay"]
     overlay_plot = {"enabled": False}
     if overlay["enabled"]:

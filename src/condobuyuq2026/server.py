@@ -14,7 +14,8 @@ at /docs.
                                                   saves the inputs as a NEW example (refuses an existing id)
   PUT    /api/examples/{id}         {confirm: id, inputs, name?, description?, files?, files_from_*?}
                                                   overwrites an existing example (Developer page)
-  POST   /api/validate              {inputs}      every validation error a run would raise, with its field path
+  POST   /api/validate              {inputs}      every validation error a run would raise, with its field path,
+                                                 and the warnings that don't block a run (tax residency)
   GET    /api/sessions                            saved sessions (latest revision of each)
   POST   /api/sessions              {name, inputs, session_id?, note?, files?, files_from_*?}
                                                   saves a NEW session, or a new REVISION of session_id; input files
@@ -114,6 +115,7 @@ from condobuyuq2026.sessions import (
     save_session,
     update_session_details,
     validate,
+    warnings as input_warnings,
 )
 from condobuyuq2026.settings import load_settings, save_settings
 from condobuyuq2026.store import Store
@@ -436,7 +438,7 @@ def examples_update(example_id: str, body: ExampleBody) -> Response:
 
 @app.post("/api/validate")
 def validate_inputs(body: InputsBody) -> Response:
-    return _json({"errors": validate(body.inputs)})
+    return _json({"errors": validate(body.inputs), "warnings": input_warnings(body.inputs)})
 
 
 @app.get("/api/sessions")

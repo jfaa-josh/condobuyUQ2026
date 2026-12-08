@@ -77,7 +77,7 @@ export function setTaxData(tree) {
   RESIDENCE_STATES = Object.fromEntries(Object.entries(TAX_JURISDICTIONS).map(([code, st]) => [code, { name: st.name, income_tax: st.income_tax }]));
 }
 
-// The household's federal taxable income WITHOUT the condo or the portfolio (section 9's household facts).
+// The household's federal taxable income WITHOUT the property or the portfolio (section 9's household facts).
 export function householdTaxable() {
   const t = deck.taxes, fed = TAX_FEDERAL;
   const salt = Math.max(fed.salt_2026.floor, fed.salt_2026.cap - fed.salt_2026.rate * Math.max(0, t.household_agi - fed.salt_2026.threshold));
@@ -87,7 +87,7 @@ export function householdTaxable() {
 
 // The selected layers (state, county, municipality objects or null), mirroring jurisdictions.load_tax_jurisdiction.
 export function taxLayers() {
-  const j = deck.taxes.jurisdiction;
+  const j = deck.property;
   const state = j.state ? TAX_JURISDICTIONS[j.state] : null;
   const county = state && j.county ? state.counties[j.county] : null;
   const muni = county && j.municipality ? county.municipalities[j.municipality] : null;
@@ -96,47 +96,38 @@ export function taxLayers() {
 
 // Property tax via the state layer's model (CO: local on value − min(10%, $70k), school on full value) × the deck's mill levies.
 export function propertyTaxFor(value) {
-  const st = taxLayers().state, ml = deck.carrying_costs.property_tax.mill_levy;
+  const st = taxLayers().state, ml = deck.property.mill_levy;
   if (!st || !st.property_tax) return 0;
   const lp = st.property_tax.local, sp = st.property_tax.school;
   const localBase = value - Math.min(lp.reduction.fraction * value, lp.reduction.cap);
   return localBase * lp.rate * ml.local + value * sp.rate * ml.school;
 }
 
-// Where the condo is: ONE picker for the two places the inputs name it (scenario.property_state and
-// taxes.jurisdiction.state, which must match). If they don't match yet, nothing is selected, so any choice fixes it.
+// The property's state: only states with property-tax data in the program (Colorado today). A new state clears the
+// county and town.
 export function propertyStateSelect(wrap, onChange) {
-  const sel = el("select"); sel.setAttribute("aria-label", "State the condo is in");
+  const sel = el("select"); sel.setAttribute("aria-label", "State the property is in");
   const paint = () => {
-    const s = deck.scenario, j = deck.taxes.jurisdiction;
     sel.textContent = "";
     sel.append(new Option("— choose a state —", ""));
     Object.entries(TAX_JURISDICTIONS).filter(([, v]) => v.property_tax).forEach(([k, v]) => sel.append(new Option(v.name, k)));
-    sel.value = s.property_state && s.property_state === j.state ? s.property_state : "";
+    sel.value = deck.property.state || "";
   };
   sel.addEventListener("change", () => {
-    const j = deck.taxes.jurisdiction;
-    if (j.state !== (sel.value || null)) { j.county = null; j.municipality = null; }
-    deck.scenario.property_state = sel.value; j.state = sel.value || null;
+    const p = deck.property;
+    if (p.state !== (sel.value || null)) { p.county = null; p.municipality = null; }
+    p.state = sel.value || null;
     onChange();
   });
   paint(); wrap._repaint = paint;
   wrap.append(sel);
 }
 
-// The state, shown on the Taxes section (chosen in section 1).
-export function jurisdictionState(wrap) {
-  const p = el("p", "plain-value");
-  const paint = () => { const { state } = taxLayers(); p.textContent = state ? state.name : "Not chosen yet"; };
-  paint(); wrap._repaint = paint;
-  wrap.append(p);
-}
-
 // One cascading combo box per layer: the state → county enables (only Summit) → municipality enables (only Keystone).
 export function jurisdictionSelect(level) {
   return (wrap, onChange) => {
-    const sel = el("select"); sel.setAttribute("aria-label", "Tax layer: " + level);
-    const j = deck.taxes.jurisdiction;
+    const sel = el("select"); sel.setAttribute("aria-label", level === "county" ? "County" : "Town");
+    const j = deck.property;
     const paint = () => {
       const { state, county } = taxLayers();
       let opts, enabled;

@@ -4,8 +4,6 @@ Denver-to-Keystone linear calibration against the property's known reassessments
 
 from __future__ import annotations
 
-import io
-
 from typing import Any, cast
 
 import numpy as np
@@ -17,7 +15,7 @@ from condobuyuq2026.models.prior_store import carrying_cost_prior_path
 from condobuyuq2026.input_deck import get_closing_date
 from condobuyuq2026.input_deck import get_forecast_model_name
 from condobuyuq2026.models.fits import get_growth_fit
-from condobuyuq2026.input_deck import get_market_value_config
+from condobuyuq2026.input_deck import get_market_value_at_closing
 from condobuyuq2026.input_deck import get_outer_band
 from condobuyuq2026.input_deck import get_report_quantiles
 from condobuyuq2026.raw_data import load_monthly_series
@@ -120,13 +118,13 @@ def fit_market_value_calibration(
     exact averaging window (window_start through window_end, matching what the assessor actually
     used for that record -- see load_market_value_history). load_market_value_history always returns
     at least ONE record (see that function's own docstring), so this always has something to fit
-    even before any real workspace/inputs/files/<...>.csv exists.
+    even for a property with no past values (just the one in effect at closing).
 
     Returns {"slope", "intercept", "observations": [{"effective_year", "denver_window_avg",
     "keystone_actual"}, ...]}.
     """
     deck = ctx.deck
-    config = get_market_value_config(deck)
+    config = get_market_value_at_closing(deck)
     monthly_series = load_monthly_series(ctx.workspace, get_forecast_model_name(config["latent"], deck))
     history = history if history is not None else load_market_value_history(ctx)
 
@@ -134,7 +132,7 @@ def fit_market_value_calibration(
         {
             "effective_year": record["effective_year"],
             "denver_window_avg": _window_average_index(monthly_series, record["window_start"], record["window_end"]),
-            "keystone_actual": record["assessed_value"],
+            "keystone_actual": record["actual_value"],
         }
         for record in history
     ]
@@ -208,7 +206,7 @@ def build_market_value_naive_reference(
     "median"/"lo"/"hi"/"lo_outer"/"hi_outer", all pre-scaled to USD by the plain factor.
     """
     deck = ctx.deck
-    config = get_market_value_config(deck)
+    config = get_market_value_at_closing(deck)
     latent_fit = get_growth_fit(config["latent"], ctx)
     monthly_series = load_monthly_series(ctx.workspace, get_forecast_model_name(config["latent"], deck))
     history = history if history is not None else load_market_value_history(ctx)
@@ -247,7 +245,7 @@ def build_market_value_change_magnitude(ctx: RunContext, horizon_months: int = 1
     """Builds market_value's own CHANGE-MAGNITUDE model, already in ACTUAL USD -- no further
     scaling needed downstream (see fit_market_value_calibration's own docstring for the fitting/
     validation approach, and the "no more scaling" rationale below) -- independent of any particular
-    scenario's horizon_years or purchase_price. The expensive part (real historical lookups + OU
+    scenario's horizon_months or purchase_price. The expensive part (real historical lookups + OU
     projections + the pre-closing/projected averaging blend, see
     carrying_costs.project_market_value_schedule's own docstring for the full per-reassessment
     mechanism) is done ONCE here, so a scenario run never repeats it. Called by
@@ -255,7 +253,7 @@ def build_market_value_change_magnitude(ctx: RunContext, horizon_months: int = 1
     carrying_costs.project_market_value_schedule, which just loads the SAVED result directly.
 
     horizon_months: the "extrapolation limit" -- how far out to precompute reassessment periods for.
-    Must cover whatever scenario.horizon_years the deck's sweep might need; defaults to 120 (10
+    Must cover whatever scenario.horizon_months the deck's sweep might need; defaults to 120 (10
     years), matching every other carrying_cost_prior build function's own default.
 
     Returns {"closing_month", "first_reassessment_year", "reassessment_frequency_years", "latent",
@@ -282,7 +280,7 @@ def build_market_value_change_magnitude(ctx: RunContext, horizon_months: int = 1
     fit_market_value_calibration's own docstring for why those are different things).
     """
     deck = ctx.deck
-    config = get_market_value_config(deck)
+    config = get_market_value_at_closing(deck)
     if config["latent"] not in DERIVED_LATENT_COMPONENTS:
         raise NotImplementedError(
             f"market_value.latent={config['latent']!r} isn't a founding process -- the pre-closing "
@@ -380,77 +378,31 @@ def build_market_value_change_magnitude(ctx: RunContext, horizon_months: int = 1
     }
 
 
-def _current_cycle_observation(deck: dict[str, Any]) -> dict[str, Any]:
-    """Synthesizes THIS cycle's own known-real-value observation from initial_price/
-    first_reassessment_year/reassessment_frequency_years directly, rather than requiring it to be
-    hand-duplicated as a row in the history CSV (which would risk drifting out of sync with
-    initial_price if one gets edited and not the other). "This cycle" means the reassessment
-    effective at or before closing -- i.e. the one initial_price itself reflects (see
-    market_value's own deck comment for the "reassessment = effective date" convention this
-    depends on): effective_year = closing_year + first_reassessment_year - reassessment_frequency_years
-    (one cycle earlier than the NEXT reassessment first_reassessment_year points to), and its own
-    averaging window is the same first-18-months-of-the-preceding-cycle rule every other
-    reassessment uses.
-
-    Returns {"effective_year", "window_start", "window_end", "assessed_value": initial_price} in the
-    same shape load_market_value_history's own CSV-sourced records use.
-    """
-    config = get_market_value_config(deck)
-    closing = get_closing_date(deck)
-    effective_year = closing["closing_year"] + config["first_reassessment_year"] - config["reassessment_frequency_years"]
-    window_start = pd.Timestamp(year=effective_year - config["reassessment_frequency_years"], month=1, day=1)
-    window_end = window_start + pd.DateOffset(months=REASSESSMENT_AVERAGING_WINDOW_MONTHS - 1)
-    return {
-        "effective_year": effective_year,
-        "window_start": window_start,
-        "window_end": window_end,
-        "assessed_value": config["initial_price"],
-    }
-
-
-MARKET_VALUE_HISTORY_COLUMNS = ("effective_year", "window_start", "window_end", "assessed_value")
+def reassessment_window(effective_year: int, reassessment_frequency_years: int) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """The averaging window a reassessment effective January 1 of `effective_year` was worked out from: the first
+    REASSESSMENT_AVERAGING_WINDOW_MONTHS months of the preceding cycle (Colorado: 2023's value from 2021-01 through
+    2022-06). Returns (first month, last month)."""
+    window_start = pd.Timestamp(year=effective_year - reassessment_frequency_years, month=1, day=1)
+    return window_start, window_start + pd.DateOffset(months=REASSESSMENT_AVERAGING_WINDOW_MONTHS - 1)
 
 
 def load_market_value_history(ctx: RunContext) -> list[dict[str, Any]]:
-    """Loads market_value.validation_data_source (a filename under <workspace>/inputs/files/ -- see that field's
-    own deck comment for the file format) -- the county assessor's
-    own ACTUAL past reassessment records for this property -- PLUS an automatically-synthesized
-    record for the CURRENT cycle (see _current_cycle_observation; this is what "add the current
-    initial price to the same variable" means -- initial_price is never hand-duplicated into the
-    CSV, it's derived from the deck fields that already exist).
+    """The assessor's known values of this property, from property.assessor_values (a table in the inputs since
+    2026-12-07; it was the value at closing plus an optional CSV file): every row up to and including the one in
+    effect at closing (input_deck.get_market_value_at_closing's "history"; that last row IS the value at closing),
+    each with its averaging window (reassessment_window).
 
-    Returns a list of {"effective_year": int, "window_start"/"window_end": pd.Timestamp,
-    "assessed_value": float} dicts, sorted chronologically. If validation_data_source is blank/
-    absent, returns just the synthesized current-cycle record (so this function ALWAYS returns at
-    least one observation) -- compute_market_value_offset's own single-point fallback then
-    degenerates to using that one record, equivalent to the model's original initial_price-only
-    anchor. A NAMED file that is missing, or lacks the columns effective_year, window_start,
-    window_end, assessed_value, is an error (blank the field to run without it).
+    Returns [{"effective_year": int, "window_start"/"window_end": pd.Timestamp, "actual_value": float}], oldest
+    first -- always at least one record (the value at closing), so fit_market_value_calibration's single-point
+    fallback covers a property with no past values.
     """
-    deck = ctx.deck
-    config = get_market_value_config(deck)
-    records: list[dict[str, Any]] = [_current_cycle_observation(deck)]
-
-    filename = config["validation_data_source"]
-    if filename:
-        content = ctx.read_input_file(filename)
-        if content is not None:
-            df = pd.read_csv(io.BytesIO(content))
-            missing = [c for c in MARKET_VALUE_HISTORY_COLUMNS if c not in df.columns]
-            if missing:
-                raise ValueError(f"input file {filename}: missing column(s) {', '.join(missing)} "
-                                 f"(expected {', '.join(MARKET_VALUE_HISTORY_COLUMNS)})")
-            records.extend(
-                {
-                    "effective_year": int(row["effective_year"]),
-                    "window_start": pd.Timestamp(f"{row['window_start']}-01"),
-                    "window_end": pd.Timestamp(f"{row['window_end']}-01"),
-                    "assessed_value": float(row["assessed_value"]),
-                }
-                for _, row in df.iterrows()
-            )
-
-    return sorted(records, key=lambda r: cast(pd.Timestamp, r["window_start"]))
+    config = get_market_value_at_closing(ctx.deck)
+    records = []
+    for row in config["history"]:
+        window_start, window_end = reassessment_window(row["year"], config["reassessment_frequency_years"])
+        records.append({"effective_year": row["year"], "window_start": window_start, "window_end": window_end,
+                        "actual_value": row["value"]})
+    return records
 
 
 def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120) -> dict[str, Any]:
@@ -459,8 +411,7 @@ def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120
     that function's own docstring) and its sanity-check plot, PLUS (this is the "informed" half) a
     validation plot showing the fitted Denver-to-Keystone calibration line against the real
     observations that informed it, if load_market_value_history returns at least 2 records (the
-    synthesized current-cycle one plus at least one real historical row from
-    market_value.validation_data_source's own CSV).
+    value at closing plus at least one earlier row of property.assessor_values).
 
     FITTING AND VALIDATION, IN BRIEF (see fit_market_value_calibration's own docstring for the full
     version): home_price's OU fit supplies the Denver-metro TREND and its propagated uncertainty from
@@ -515,7 +466,7 @@ def build_market_value_informed_model(ctx: RunContext, horizon_months: int = 120
         save_plot(
             ctx, "market_value_calibration", f"model:{path_segment}",
             calibration,
-            title="Market Value — Denver-to-Keystone Calibration",
+            title="Market Value — Home-Price Index to This Property's Value",
         )
         result["plots"] += 1
         result["calibration_report"] = calibration

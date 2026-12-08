@@ -25,7 +25,7 @@ from condobuyuq2026.context import RunContext
 from condobuyuq2026.delta_w import compute_delta_w
 from condobuyuq2026.exit import compute_exit
 from condobuyuq2026.financing import compute_financing
-from condobuyuq2026.input_deck import get_build_horizon_months, get_warning_thresholds
+from condobuyuq2026.input_deck import get_build_horizon_months, get_comparison, get_warning_thresholds, rental_enabled
 from condobuyuq2026.models.carrying_cost_priors import build_all_carrying_cost_prior_models
 from condobuyuq2026.models.derived_latents import build_all_derived_latent_models
 from condobuyuq2026.models.fits import snapshot_forecast_model_fits
@@ -83,6 +83,14 @@ class BuildStage:
     report: Callable[[Any], None] | None = None
     description: str = ""
     section: str = ""  # the input section it belongs to (its id): where the GUI's Developer page offers it
+    # Built once per closing date (its models depend on the closing date: month 0, closing-date dollars), under a
+    # model prefix when the run compares several (pipeline.run); else once per run.
+    per_closing: bool = False
+    # Whether it applies to these inputs (deck -> bool; None = always). A skipped stage saves nothing.
+    enabled: Callable[[dict[str, Any]], bool] | None = None
+
+    def applies(self, deck: dict[str, Any]) -> bool:
+        return self.enabled is None or self.enabled(deck)
 
 
 @dataclass
@@ -114,6 +122,10 @@ class CaseStage:
     exclude: tuple[str, ...] = ()
     description: str = ""
     section: str = ""  # the input section it belongs to (its id): where the GUI's Developer page offers it
+    enabled: Callable[[dict[str, Any]], bool] | None = None  # as BuildStage.enabled
+
+    def applies(self, deck: dict[str, Any]) -> bool:
+        return self.enabled is None or self.enabled(deck)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -132,14 +144,17 @@ BUILD_STAGES: tuple[BuildStage, ...] = (
                description="Weighted mixes of the founding processes", section="derived_latents"),
     BuildStage("rental_priors", (), build_rental_operations_prior_models,
                report=print_rental_operations_prior_build_report,
-               description="Occupancy and ADR priors from the rental sources", section="rental_operations"),
+               description="Occupancy and ADR priors from the rental sources", section="rental_operations",
+               per_closing=True, enabled=rental_enabled),
     BuildStage("manager_comparison", ("rental_priors", "derived_latents"), build_manager_comparison,
                report=print_manager_comparison_report,
-               description="Year-1 gross and net under each rental manager", section="rental_operations"),
+               description="Year-1 gross and net under each rental manager", section="rental_operations",
+               per_closing=True, enabled=rental_enabled),
     BuildStage("carrying_cost_priors", ("forecast_fits", "derived_latents", "rental_priors"),
                lambda ctx: build_all_carrying_cost_prior_models(ctx, get_build_horizon_months(ctx.deck)),
                report=print_carrying_cost_prior_build_report,
-               description="HOA, insurance, maintenance, special assessments, market value, utilities", section="carrying_costs"),
+               description="HOA, insurance, maintenance, special assessments, market value, utilities", section="carrying_costs",
+               per_closing=True),
 )
 
 
@@ -154,11 +169,12 @@ CASE_STAGES: tuple[CaseStage, ...] = (
     CaseStage("rent_reference", "rent", (), lambda c, ctx: compute_rent_reference(c.data, ctx),
               report=lambda c, r, ctx: print_rent_reference_report(r),
               plots=lambda c, r, ctx: save_rent_reference_result_plots(c.reference_id or 0, c.data, r, ctx),
-              plots_label="rent_reference", description="The rent branch's lease cost", section="rent_reference"),
+              plots_label="rent_reference", description="The lease cost, when the other side rents", section="rent_reference",
+              enabled=lambda deck: get_comparison(deck) == "rent_and_invest"),
     CaseStage("capital_markets", "rent", (), lambda c, ctx: compute_capital_markets(c.data, ctx),
               report=lambda c, r, ctx: print_capital_markets_report(r),
               plots=lambda c, r, ctx: save_capital_markets_result_plots(c.reference_id or 0, c.data, r, ctx),
-              plots_label="capital_markets", description="The rent branch's invested portfolio", section="capital_markets"),
+              plots_label="capital_markets", description="The other side's invested portfolio", section="capital_markets"),
     CaseStage("taxes", "rent", ("capital_markets",), lambda c, ctx: compute_renter_taxes(c.results["capital_markets"]),
               report=lambda c, r, ctx: print_renter_taxes_report(r), description="The portfolio's taxes", section="taxes"),
     # --- buy scenarios ---
@@ -176,17 +192,19 @@ CASE_STAGES: tuple[CaseStage, ...] = (
               description="Property tax, HOA, insurance, maintenance, utilities, special assessments", section="carrying_costs"),
     CaseStage("rental_operations", "buy", (), lambda c, ctx: compute_rental_operations(c.data, ctx),
               report=lambda c, r, ctx: print_rental_operations_report(r),
-              plots=lambda c, r, ctx: save_rental_operations_result_plots(c.data, ctx), plots_label="rental",
+              plots=lambda c, r, ctx: save_rental_operations_result_plots(c.data, ctx) if rental_enabled(ctx.deck) else 0,
+              plots_label="rental",
               description="Rented nights, ADR, gross and net rent", section="rental_operations"),
     CaseStage("personal_use", "buy", (), lambda c, ctx: compute_personal_use(c.data, ctx),
               report=lambda c, r, ctx: print_personal_use_report(r),
               plots=lambda c, r, ctx: save_personal_use_result_plots(c.data, ctx), plots_label="personal_use",
-              description="Alternate lodging cost", section="personal_use"),
+              description="Alternate lodging cost", section="personal_use",
+              enabled=lambda deck: get_comparison(deck) == "rent_and_invest"),
     CaseStage("taxes", "buy", ("acquisition", "classification", "financing", "carrying_costs", "rental_operations"),
               lambda c, ctx: compute_owner_taxes(c.data, ctx),
               report=lambda c, r, ctx: print_taxes_report(r),
               plots=lambda c, r, ctx: save_tax_result_plots(c.data, ctx), plots_label="taxes",
-              exclude=("jurisdiction",), description="The condo's income-tax effect, yearly and at the sale", section="taxes"),
+              exclude=("jurisdiction",), description="The property's income-tax effect, yearly and at the sale", section="taxes"),
     CaseStage("exit", "buy", ("acquisition", "financing", "taxes"), lambda c, ctx: compute_exit(c.data, ctx),
               report=lambda c, r, ctx: print_exit_report(r),
               plots=lambda c, r, ctx: save_exit_result_plots(c.data, ctx), plots_label="exit",
@@ -196,7 +214,7 @@ CASE_STAGES: tuple[CaseStage, ...] = (
               lambda c, ctx: compute_delta_w(c.data, c.rent.results if c.rent else {}, ctx),
               report=lambda c, r, ctx: print_delta_w_report(r, c.reference_id or 0),
               plots=lambda c, r, ctx: save_delta_w_result_plots(c.data, ctx), plots_label="delta W",
-              exclude=("cornish_fisher",), description="ΔW = W_buy - W_rent and P(buy beats rent)", section="run"),
+              exclude=("cornish_fisher",), description="ΔW = W_buy - W_other and P(buying wins)", section="run"),
 )
 
 

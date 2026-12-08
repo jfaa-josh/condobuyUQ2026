@@ -27,6 +27,7 @@ export const srv = {
   pendingFiles: {},  // {filename: base64} attached here, saved with the next save
   checked: false,    // a server check has come back since the inputs were loaded
   errors: [],        // the last server check: [{path, message, preflight?}] (preflight: found when a run was started)
+  warnings: [],      // the last server check's warnings (never block): [{path, message}]
   sessions: []
 };
 export const sb = {};  // Sessions-page elements
@@ -50,7 +51,7 @@ export function openAndShow(fn) {
 
 const openKind = () => srv.session ? "saved" : srv.example ? "example" : "new";
 const exampleName = (x) => { const t = x.name.replace(/^Example:\s*/i, ""); return t[0].toUpperCase() + t.slice(1); };
-const openName = () => srv.session ? srv.session.name : srv.example ? exampleName(srv.example) : "New inputs";
+const openName = () => srv.session ? srv.session.name : srv.example ? exampleName(srv.example) : "Untitled";
 const isOlder = (s) => s.revision < Math.max(...s.revisions.map((r) => r.revision));
 
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
@@ -82,7 +83,7 @@ export function paintAppBar() {
   const s = srv.session, n = countProblems(), any = n.fix + n.fill > 0;
   document.body.dataset.open = openKind();
   ab.kind.textContent = srv.example && !s ? "Current session (example)" : "Current session";
-  ab.label.textContent = s || srv.example ? openName() : "New, not saved yet";
+  ab.label.textContent = openName();
   ab.dirty.hidden = !srv.dirty;
   ab.check.className = "pill " + (n.fix ? "bad" : !srv.checked ? "neutral" : any ? "warn" : "ok");
   ab.check.textContent = n.fix || (srv.checked && any) ? problemWords(n) : !srv.checked ? "checking…" : "✓ ready to run";
@@ -157,7 +158,7 @@ export function paintSession() {
   if (!sb.kind) return;
   const s = srv.session, x = srv.example;
   sb.kind.textContent = x && !s ? "Current session (example)" : "Current session";
-  sb.name.replaceChildren(s || x ? openName() : "New inputs", ...(srv.dirty ? [sb.dirty] : []));
+  sb.name.replaceChildren(openName(), ...(srv.dirty ? [sb.dirty] : []));
   sb.when.textContent = s ? (srv.dirty ? "Last saved " : "Saved ") + fmtWhen(s.saved) + (isOlder(s) ? " · an earlier version" : "")
     : x ? "Read-only. Save as… makes your own copy." : "Not saved yet";
   sb.note.textContent = s && s.note ? s.note : ""; sb.note.hidden = !sb.note.textContent;
@@ -325,7 +326,9 @@ export async function save(asNew) {
 // Asks for a name, then saves a new session. False = cancelled.
 export async function saveAs(title = "Save as a new session", confirm = "Save") {
   refuseRejected();
-  const d = await nameDialog({ title, confirm, name: srv.session ? srv.session.name + " (copy)" : srv.suggest, note: (srv.session && srv.session.note) || "" });
+  // A new session is named after the property's street address when there is one (user, 2026-12-07).
+  const address = String((deck.property || {}).address || "").trim();
+  const d = await nameDialog({ title, confirm, name: srv.session ? srv.session.name + " (copy)" : address || srv.suggest, note: (srv.session && srv.session.note) || "" });
   if (!d) return false;
   await save(d);
   return true;

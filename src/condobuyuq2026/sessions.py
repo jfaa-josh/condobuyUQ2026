@@ -13,8 +13,7 @@ deletes the oldest beyond that (user, 2026-12-02). Runs keep their own inputs sn
 The name and note belong to the whole session (update_session_details).
 Each revision records FORMAT_VERSION; MIGRATIONS upgrades older stored inputs when the format changes.
 
-FILES. Input files the inputs name (carrying_costs.property_tax.market_value.validation_data_source,
-carrying_costs.utilities.seasonal_data_source) are stored WITH each revision, so a session is self-contained;
+FILES. Input files the inputs name (carrying_costs.utilities.seasonal_data_source) are stored WITH each revision, so a session is self-contained;
 export_session / import_session move one as a single JSON file (files base64-encoded) -- the user's backup, since
 the workspace isn't in git.
 """
@@ -23,6 +22,8 @@ from __future__ import annotations
 
 import base64
 import copy
+import csv
+import io
 import json
 import re
 from collections.abc import Callable
@@ -30,11 +31,11 @@ from datetime import datetime
 from typing import Any
 
 
-from condobuyuq2026.input_deck import validate_deck
+from condobuyuq2026.input_deck import input_warnings, validate_deck
 from condobuyuq2026.store import Store
 from condobuyuq2026.workspace import LEGACY_FIT_NAMES
 
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 MAX_REVISIONS = 5  # versions kept per session; a save deletes the oldest beyond this
 # Upgraders for stored inputs: {old format version: function(inputs) -> inputs at old version + 1}.
 
@@ -62,37 +63,141 @@ def _v2_to_v3(inputs: dict[str, Any]) -> dict[str, Any]:
     return inputs
 
 
-MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _v1_to_v2, 2: _v2_to_v3}
+def _pop(node: Any, *path: str) -> Any:
+    """Removes and returns node[path...] (None when any part is missing)."""
+    for part in path[:-1]:
+        node = node.get(part) if isinstance(node, dict) else None
+    return node.pop(path[-1], None) if isinstance(node, dict) else None
 
 
-def migrate_inputs(inputs: dict[str, Any], version: Any) -> dict[str, Any]:
+def _assessor_values_from_v3(price: Any, market_value: dict[str, Any], closing_year: Any, file_name: Any,
+                             files: dict[str, bytes] | None) -> list[dict[str, Any]]:
+    """The format-4 table property.assessor_values from a format-3 market_value block: [{year, value}], oldest first.
+    The old CSV's column assessed_value held the assessor's ACTUAL value (its name was wrong)."""
+    rows: dict[int, float] = {}
+    if isinstance(file_name, str) and file_name and files and file_name in files:
+        for row in csv.DictReader(io.StringIO(files[file_name].decode("utf-8-sig"))):
+            try:
+                rows[int(row["effective_year"])] = float(row["assessed_value"])
+            except (KeyError, TypeError, ValueError):
+                continue
+    first, frequency = market_value.get("first_reassessment_year"), market_value.get("reassessment_frequency_years")
+    if isinstance(price, int | float) and all(isinstance(v, int) for v in (first, frequency, closing_year)):
+        rows[closing_year + first - frequency] = price
+    return [{"year": year, "value": value} for year, value in sorted(rows.items())]
+
+
+def _v3_to_v4(inputs: dict[str, Any], files: dict[str, bytes] | None = None) -> dict[str, Any]:
+    """2026-12-07 ("What to compare" rebuild, user design):
+    - scenario: `reference: rent` + `alternatives: [buy]` -> `comparison: rent_and_invest`; two switches,
+      `gift_or_loan` (on when acquisition.family_loan > 0) and `rental_property` (on); `horizon_years` ->
+      `horizon_months`; `closing_month` + `closing_year` -> the sweep `closing_date` ['YYYY-MM'];
+      `family_loan_repaid_at_sale` -> `gift_or_loan_repaid_at_sale`; `property_state` moves to `property`.
+    - acquisition.family_loan -> acquisition.gift_or_loan.
+    - NEW section `property`: the property's fixed facts, gathered from where they were: the location (scenario.
+      property_state, taxes.jurisdiction), acquisition.percent_improved, the mill levies, the HOA dues and
+      utilities.heating_type; plus records-only fields (address, type, bedrooms, bathrooms, square feet, year
+      built), blank; the HOA once-a-year charge's billing month (`hoa_association_month`, "jan" -- the only month
+      before); and `assessor_values`, the assessor's values as a table [{year, value}] (_assessor_values_from_v3):
+      the value at closing (market_value.initial_price, in effect since closing_year + first_reassessment_year -
+      reassessment_frequency_years) plus the rows of the old CSV file (market_value.validation_data_source) when
+      `files` holds it. first_reassessment_year is dropped (it follows from the table).
+    - rental_operations.managers gets the built-in "self" entry (manage it yourself) first, if it has none."""
+    inputs = copy.deepcopy(inputs)
+    scenario = inputs.setdefault("scenario", {})
+    acquisition = inputs.setdefault("acquisition", {})
+    costs = inputs.setdefault("carrying_costs", {})
+    _pop(scenario, "reference")
+    _pop(scenario, "alternatives")
+    loan = _pop(acquisition, "family_loan")
+    acquisition["gift_or_loan"] = loan if loan is not None else 0
+    years = _pop(scenario, "horizon_years") or []
+    month, year = _pop(scenario, "closing_month"), _pop(scenario, "closing_year")
+    repaid = _pop(scenario, "family_loan_repaid_at_sale")
+    jurisdiction = _pop(inputs, "taxes", "jurisdiction") or {}
+    closing_year = year
+    state = _pop(scenario, "property_state") or jurisdiction.get("state")
+    new_scenario = {
+        "comparison": "rent_and_invest",
+        "gift_or_loan": isinstance(loan, int | float) and loan > 0,
+        "rental_property": True,
+        "horizon_months": [h * 12 if isinstance(h, int | float) else h for h in years],
+        "residency_state": scenario.pop("residency_state", []),
+        "purchase_price": scenario.pop("purchase_price", []),
+        "closing_date": ([f"{int(year):04d}-{int(month):02d}"] if isinstance(month, int) and isinstance(year, int)
+                         else []),
+        "gift_or_loan_repaid_at_sale": repaid if repaid is not None else [True],
+        "rental_manager": scenario.pop("rental_manager", []),
+        "personal_use_plan": scenario.pop("personal_use_plan", []),
+    }
+    new_scenario.update(scenario)  # anything unknown is kept
+    inputs["scenario"] = new_scenario
+    market_value = (costs.get("property_tax") or {}).get("market_value") or {}
+    hoa = costs.get("hoa_dues_annual") or {}
+    prop = {
+        "address": "", "property_type": None, "bedrooms": None, "bathrooms": None, "square_feet": None,
+        "year_built": None,
+        "state": state, "county": jurisdiction.get("county"), "municipality": jurisdiction.get("municipality"),
+        "percent_improved": _pop(acquisition, "percent_improved"),
+        "assessor_values": _assessor_values_from_v3(market_value.pop("initial_price", None), market_value, closing_year,
+                                                    market_value.pop("validation_data_source", None), files),
+        "mill_levy": _pop(costs, "property_tax", "mill_levy") or {},
+        "hoa_annual_dues": hoa.pop("initial_annual_dues", None),
+        "hoa_annual_association_dues": hoa.pop("initial_annual_association_dues", None),
+        "hoa_association_month": "jan",
+        "heating_type": _pop(costs, "utilities", "heating_type"),
+    }
+    market_value.pop("first_reassessment_year", None)
+    ordered = {}
+    for key, value in inputs.items():
+        ordered[key] = value
+        if key == "scenario":
+            ordered["property"] = prop
+    inputs = ordered if "property" in ordered else {**ordered, "property": prop}
+    managers = (inputs.get("rental_operations") or {}).get("managers")
+    if isinstance(managers, list) and not any(isinstance(m, dict) and m.get("name") == SELF_MANAGER for m in managers):
+        managers.insert(0, {"name": SELF_MANAGER, "managed_by": "self", "channel_commission_fraction": 0.0,
+                            "mgmt_fee_fraction": 0.0})
+    return inputs
+
+
+SELF_MANAGER = "self"  # the built-in "manage it yourself" rental manager (no management fee)
+MIGRATIONS: dict[int, Callable[..., dict[str, Any]]] = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4}
+NEEDS_FILES = {3}  # migrations that also read the input files stored with the inputs (keyword `files`)
+
+
+def migrate_inputs(inputs: dict[str, Any], version: Any, files: dict[str, bytes] | None = None) -> dict[str, Any]:
     """Upgrades stored inputs from `version` to FORMAT_VERSION (MIGRATIONS); a newer version than this code knows is
-    refused (it was saved by newer code and may hold fields this code would silently drop)."""
+    refused (it was saved by newer code and may hold fields this code would silently drop). `files`: the input
+    files stored with them, for a migration that turns a file into inputs (NEEDS_FILES)."""
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         raise ValueError(f"unknown session format version {version!r}")
     if version > FORMAT_VERSION:
         raise ValueError(f"the session was saved in format version {version}, newer than this code's {FORMAT_VERSION}")
     while version < FORMAT_VERSION:
-        inputs = MIGRATIONS[version](inputs)
+        inputs = MIGRATIONS[version](inputs, files=files) if version in NEEDS_FILES else MIGRATIONS[version](inputs)
         version += 1
     return inputs
 
 # The deck's wrapped fields ({kind: constant, value} / {kind: sweep, values}) -- every other node is stored as is.
 SWEEP_FIELDS = (
-    "scenario.alternatives", "scenario.horizon_years", "scenario.residency_state", "scenario.purchase_price",
-    "scenario.family_loan_repaid_at_sale", "scenario.rental_manager", "scenario.personal_use_plan",
+    "scenario.horizon_months", "scenario.residency_state", "scenario.purchase_price", "scenario.closing_date",
+    "scenario.gift_or_loan_repaid_at_sale", "scenario.rental_manager", "scenario.personal_use_plan",
 )
 CONSTANT_FIELDS = (
-    "scenario.reference", "scenario.property_state", "scenario.closing_month", "scenario.closing_year",
+    "scenario.comparison", "scenario.gift_or_loan", "scenario.rental_property",
+    "property.address", "property.property_type", "property.bedrooms", "property.bathrooms",
+    "property.square_feet", "property.year_built", "property.state", "property.county", "property.municipality",
+    "property.percent_improved", "property.assessor_values", "property.hoa_annual_dues",
+    "property.hoa_annual_association_dues", "property.hoa_association_month", "property.heating_type",
     "acquisition.purchase_closing_costs.fixed_fees", "acquisition.purchase_closing_costs.percent_of_price",
-    "acquisition.percent_improved", "acquisition.personal_cash_at_closing", "acquisition.family_loan",
+    "acquisition.personal_cash_at_closing", "acquisition.gift_or_loan",
     "acquisition.initial_furnishing", "financing.mortgage_rate.primary_residence",
     "financing.mortgage_rate.second_home", "financing.mortgage_rate.investment",
     "financing.non_warrantable_premium", "financing.loan_term_years",
-    "carrying_costs.property_tax.mill_levy.local", "carrying_costs.property_tax.mill_levy.school",
     "rental_operations.occupancy_adr_correlation", "rental_operations.adr_growth_latent",
     "personal_use.alternate_lodging_cost_by_month", "personal_use.alternate_lodging_growth_latent",
-    "taxes.jurisdiction", "taxes.filing_status", "taxes.household_agi", "taxes.other_itemized_deductions",
+    "taxes.filing_status", "taxes.household_agi", "taxes.other_itemized_deductions",
     "taxes.other_salt_paid", "taxes.average_guest_stay_nights", "taxes.owner_materially_participates",
     "rent_reference.lease_cost_by_month", "rent_reference.lease_growth_latent",
     "capital_markets.initial_investment", "capital_markets.allocation", "capital_markets.cash_yield",
@@ -103,6 +208,8 @@ CONSTANT_FIELDS = (
     "run.solver.cornish_fisher.grid_points", "run.solver.cornish_fisher.check_z",
     "run.warning_thresholds.special_assessment_tail", "run.warning_thresholds.forecast_band_coverage",
 )
+# Maps whose every entry is a constant (the mill levies: one per component of the property state's tax model).
+CONSTANT_MAPS = ("property.mill_levy",)
 # Fixed `kind` tags of the deck's compound blocks (not stored in sessions).
 BLOCK_KINDS = {
     "carrying_costs.hoa_dues_annual": "known_plus_growth",
@@ -115,8 +222,7 @@ BLOCK_KINDS = {
 # Deck-only discoverability stub ("SEE scenario.purchase_price"): {kind: sweep, values: null}.
 STUB_FIELDS = ("acquisition.purchase_price",)
 # The deck fields naming input files (stored with the session).
-FILE_FIELDS = ("carrying_costs.property_tax.market_value.validation_data_source",
-               "carrying_costs.utilities.seasonal_data_source")
+FILE_FIELDS = ("carrying_costs.utilities.seasonal_data_source",)
 
 
 def _get(node: dict[str, Any], path: str) -> Any:
@@ -159,6 +265,11 @@ def to_deck(inputs: dict[str, Any]) -> dict[str, Any]:
         if parent is not None and key in parent:
             kind = "sweep" if path in SWEEP_FIELDS else "constant"
             parent[key] = {"kind": kind, "values" if kind == "sweep" else "value": parent[key]}
+    for path in CONSTANT_MAPS:
+        node = _get(deck, path)
+        if isinstance(node, dict):
+            for key in node:
+                node[key] = {"kind": "constant", "value": node[key]}
     for path in STUB_FIELDS:
         parent, key = _parent(deck, path)
         if parent is not None and key not in parent:
@@ -202,6 +313,29 @@ def from_deck(deck: dict[str, Any]) -> dict[str, Any]:
     return inputs
 
 
+def migrate_deck(deck: dict[str, Any], files: dict[str, bytes] | None = None) -> dict[str, Any]:
+    """A deck-shaped inputs snapshot (a run's) in today's format: an older one (before format 4 there was no
+    `property` section) goes through from_deck -> MIGRATIONS -> to_deck, so re-running a stage of an old run, or
+    opening its inputs, still works. Runs never recorded their format version; the shape tells it apart. `files`:
+    the input files it named (the old assessor's-values CSV becomes rows of property.assessor_values).
+    Also upgrades runs made by the first draft of format 4 (2026-12-07, never released: property.assessed_value /
+    assessment_history_file instead of property.assessor_values)."""
+    if isinstance(deck, dict) and "property" not in deck and isinstance(deck.get("scenario"), dict):
+        return to_deck(migrate_inputs(from_deck(deck), 3, files))
+    prop = deck.get("property") if isinstance(deck, dict) else None
+    if isinstance(prop, dict) and "assessor_values" not in prop and "assessed_value" in prop:
+        inputs = from_deck(deck)
+        p, market_value = inputs["property"], inputs["carrying_costs"]["property_tax"]["market_value"]
+        dates = inputs["scenario"].get("closing_date") or []
+        year = int(dates[0][:4]) if dates and isinstance(dates[0], str) else None
+        p["assessor_values"] = _assessor_values_from_v3(p.pop("assessed_value", None), market_value, year,
+                                                        p.pop("assessment_history_file", None), files)
+        p.setdefault("hoa_association_month", "jan")
+        market_value.pop("first_reassessment_year", None)
+        return to_deck(inputs)
+    return deck
+
+
 def input_file_names(inputs: dict[str, Any]) -> list[str]:
     """The input files a session's inputs name (FILE_FIELDS that are set)."""
     names = []
@@ -222,6 +356,11 @@ def validate(inputs: dict[str, Any]) -> list[dict[str, str]]:
     if not isinstance(inputs, dict):
         return [{"path": "", "message": f"the inputs must be a mapping of sections, got {type(inputs).__name__}"}]
     return validate_deck(to_deck(inputs))
+
+
+def warnings(inputs: dict[str, Any]) -> list[dict[str, str]]:
+    """input_deck.input_warnings on a session's inputs: worth knowing before a run, never blocking."""
+    return input_warnings(to_deck(inputs)) if isinstance(inputs, dict) else []
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -291,9 +430,9 @@ def load_session(store: Store, session_id: str, revision: int | None = None) -> 
     if row is None:
         raise KeyError(f"no revision {revision} of session {session_id!r}")
     name, saved, version, inputs_json, note = row
-    inputs = migrate_inputs(json.loads(inputs_json), version)
     files = dict(conn.execute("SELECT filename, content FROM session_files WHERE session_id = ? AND revision = ?",
                               (session_id, revision)).fetchall())
+    inputs = migrate_inputs(json.loads(inputs_json), version, files)
     return {"session_id": session_id, "revision": revision, "name": name, "saved": saved, "note": note,
             "inputs": inputs, "files": files}
 
@@ -345,6 +484,6 @@ def import_session(store: Store, document: dict[str, Any], name: str | None = No
     inputs = document.get("inputs")
     if not isinstance(inputs, dict):
         raise ValueError("the exported session has no inputs")
-    inputs = migrate_inputs(inputs, document.get("format_version", 1))
     files = {n: base64.b64decode(c) for n, c in document.get("files", {}).items()}
+    inputs = migrate_inputs(inputs, document.get("format_version", 1), files)
     return save_session(store, name or document.get("name") or "imported session", inputs, files)

@@ -325,16 +325,19 @@ def plot_market_value_correction_diagnostic(
     _draw_periods_stairstep(ax_actual, periods, ci, outer_ci, horizon_months)
     ax_actual.set_title("Calibrated Model:\nLatent model with linear calibration and averaging to 2 year reporting period")
 
+    def actual(o: dict[str, Any]) -> float:  # "assessed_value" in plot data saved before 2026-12-07
+        return o["actual_value"] if "actual_value" in o else o["assessed_value"]
+
     for ax in (ax_naive, ax_actual):
         months = [o["month_since_closing"] for o in observations]
-        values = [o["assessed_value"] for o in observations]
+        values = [actual(o) for o in observations]
         ax.scatter(months, values, color="C3", zorder=5, s=40, label="Actuals")
         for month, value, obs in zip(months, values, observations, strict=True):
             ax.annotate(str(obs["effective_year"]), (month, value), textcoords="offset points", xytext=(6, 6))
         for i, obs in enumerate(observations):
             ax.plot(
                 [obs["window_start_month"], obs["window_end_month"]],
-                [obs["assessed_value"], obs["assessed_value"]],
+                [actual(obs), actual(obs)],
                 color="red",
                 linestyle="--",
                 linewidth=1,
@@ -345,7 +348,7 @@ def plot_market_value_correction_diagnostic(
     for i, obs in enumerate(observations):
         ax_actual.plot(
             [obs["period_start_month"], obs["period_end_month"]],
-            [obs["assessed_value"], obs["assessed_value"]],
+            [actual(obs), actual(obs)],
             color="black",
             linestyle="--",
             linewidth=1,
@@ -700,13 +703,13 @@ def plot_horizon_check(
         ax.plot(x, _pct_change(med), color="C1", linewidth=1, label="Projected median")
         ax.plot(x, _pct_change(frame["realized"]), color="C0", linewidth=1.6, label="What actually happened")
         ax.axhline(0, color="k", linewidth=0.6)
-        ax.set_ylabel(f"Change over {h} yr, %")
+        ax.set_ylabel(f"Change over {h:g} yr, %")
         ax.grid(alpha=0.3)
         ax.set_title(
-            f"{h}-year horizon: inside the {format_band(*report)} band {n['report_coverage']:.0%} of the time (should be "
+            f"{h:g}-year horizon: inside the {format_band(*report)} band {n['report_coverage']:.0%} of the time (should be "
             f"{report[1] - report[0]:.0%}); inside {format_band(*outer)} {n['outer_coverage']:.0%} (should be "
             f"{outer[1] - outer[0]:.0%}); actual/model spread {n['spread_ratio']:.2f} (1 = matches); "
-            f"~{n['independent_periods']:g} independent {h}-yr periods",
+            f"~{n['independent_periods']:g} independent {h:g}-yr periods",
             fontsize=9,
         )
     axes[0, 0].legend(fontsize="small", loc="upper left", ncol=2)

@@ -6,18 +6,19 @@ import { el, row, table, td } from "../core/dom.js";
 import { DAYS, MONTHS, MONTH_KEYS, pct, usd } from "../core/format.js";
 import { accept, note, reject } from "../core/invalid.js";
 import { deck } from "../core/state.js";
-import { latentOptions, firstPlanDays, managerKeep, rentalMonthFit, sourceAnnual } from "../inputs/approx.js";
+import { firstClosing, latentOptions, firstPlanDays, managerKeep, rentalMonthFit, sourceAnnual } from "../inputs/approx.js";
 import { monthGrid, numInput, removeButton } from "../inputs/fields.js";
 
 export function section07() {
   return {
-    n: 7, id: "rental_operations", title: "Renting it out",
+    n: 7, id: "rental_operations", title: "Renting it out", when: () => deck.scenario.rental_property !== false,
+    offText: "Rental property is off, so nothing here is used. To rent it out, turn it on under ",
     intro: "Who manages the rental, and every piece of rental data you have. Enter amounts before lodging tax.",
-    more: "From your data the model works out how full the condo is and what it rents for (the average nightly rate, or ADR) in each calendar month. It applies that to the nights you leave free under Using it yourself. Guests pay lodging tax on top and the manager passes it on, so it never reduces your income.",
+    more: "From your data the model works out how full the property is and what it rents for (the average nightly rate, or ADR) in each calendar month. It applies that to the nights you leave free under Using it yourself. Guests pay lodging tax on top and the manager passes it on, so it never reduces your income.",
     groups: [
       { title: "Managers to choose from", fields: [
         { path: "rental_operations.managers", label: "Managers", kind: "constant", type: "custom", render: renderManagers, wide: true,
-          hint: "A new manager isn't in the run until you tick it under What to compare.",
+          hint: "Managing it yourself is always there, with no manager's fee. A new manager isn't in the run until you add it under What to compare.",
           more: "Booking-site fees: Airbnb, VRBO or agent fees passed on to you, taken off the rent first (0 if the manager's fee covers them). Manager's fee: their share of what's left, covering cleaning and platform costs. Managed by sets the type of loan: a company means an investment loan, yourself a second-home loan. The plot “What you keep under each manager” on Results shows each data source under each manager." }
       ]},
       { title: "How rents move", fields: [
@@ -26,7 +27,7 @@ export function section07() {
       ]},
       { title: "Your rental data", fields: [
         { path: "rental_operations.sources", label: "Data sources", kind: "constant", type: "custom", render: renderSources, wide: true, hint: "Occupancy = nights rented ÷ nights available to rent. Nightly rate = rent ÷ nights rented.",
-          more: "Real results are this condo's own; an estimate is a projection or a market figure. Rates from other years are restated to closing-date dollars with inflation. The manager only labels the source on a plot. Nights available leaves out the owner's own nights. A month with no bookings has no nightly rate. Enter each past year once, month by month if you can. If you have a range, enter one value from it." }
+          more: "Real results are this property's own; an estimate is a projection or a market figure. Rates from other years are restated to closing-date dollars with inflation. The manager only labels the source on a plot. Nights available leaves out the owner's own nights. A month with no bookings has no nightly rate. Enter each past year once, month by month if you can. If you have a range, enter one value from it." }
       ]}
     ],
     preview: previewRental
@@ -43,6 +44,7 @@ export function renderManagers(wrap, onChange, err) {
   const paint = () => {
     box.textContent = "";
     const rows = list.map((m, idx) => {
+      if (m.name === SELF) return selfRow(m, err, onChange);
       const tr = el("tr");
       const keep = el("span", "mono");
       const paintKeep = () => { keep.textContent = pct(managerKeep(m), 1); };
@@ -79,7 +81,7 @@ export function renderManagers(wrap, onChange, err) {
     });
     box.append(table([["Name"], ["Managed by"], ["Booking-site fees", 1], ["Manager's fee", 1], ["You keep", 1], [""]], rows));
   };
-  const add = el("button", "btn ghost", "Add a manager"); add.type = "button";
+  const add = el("button", "btn ghost", "Add a management company"); add.type = "button";
   add.addEventListener("click", () => {
     let k = list.length + 1; while (list.some((x) => x.name === "manager_" + k)) k++;
     list.push({ name: "manager_" + k, managed_by: "company", channel_commission_fraction: 0.0, mgmt_fee_fraction: 0.25 });
@@ -87,6 +89,19 @@ export function renderManagers(wrap, onChange, err) {
   });
   paint();
   wrap.append(box, add);
+}
+
+// The built-in "manage it yourself" row (sessions.SELF_MANAGER): its name, who manages it and its manager's fee (none)
+// are fixed; only the booking-site fees are yours to set. It can't be removed.
+export const SELF = "self";
+function selfRow(m, err, onChange) {
+  const tr = el("tr", "self-row"), keep = el("span", "mono");
+  const paintKeep = () => { keep.textContent = pct(managerKeep(m), 1); };
+  const comm = el("div", "affix");
+  comm.append(numInput(m.channel_commission_fraction, { min: 0, max: 99, step: 0.1, pct: true, label: "Booking-site fees when you manage it %" }, (v) => { m.channel_commission_fraction = v; paintKeep(); onChange(); }, err), el("span", null, "%"));
+  paintKeep();
+  tr.append(td(el("b", null, "Manage it yourself")), td("yourself", "dim"), td(comm, "num cell-in"), td("none", "num dim"), td(keep, "num"), td(""));
+  return tr;
 }
 
 export function sourceCard(src, idx, repaint, onChangeOuter) {
@@ -183,7 +198,7 @@ export function renderSources(wrap, onChange) {
   [["Add a whole-year source", "annual"], ["Add a monthly source", "monthly"]].forEach(([t, r]) => {
     const b = el("button", "btn ghost", t); b.type = "button";
     b.addEventListener("click", () => {
-      const base = { label: "New source", include: true, kind: "estimate", year: deck.scenario.closing_year, resolution: r, owner_nights_by_month: null, manager: null };
+      const base = { label: "New source", include: true, kind: "estimate", year: firstClosing().year, resolution: r, owner_nights_by_month: null, manager: null };
       deck.rental_operations.sources.push(r === "annual" ? Object.assign(base, { occupancy: 0.3, adr: 200 })
         : Object.assign(base, { months: Object.fromEntries(MONTH_KEYS.map((m) => [m, { occupancy: 0.3, adr: 200 }])) }));
       paint(); onChange();

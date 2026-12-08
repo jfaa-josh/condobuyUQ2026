@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt  # noqa: E402
 from condobuyuq2026.models.periods import resolve_period
+from condobuyuq2026.horizon import holding_text, holding_years, months_from_years, year_end_month
 
 
 def _year_band(periods: list[dict[str, Any]], year: int, z_lo: float, z_hi: float) -> tuple[float, float, float]:
@@ -143,7 +144,7 @@ def draw_carrying_cost_projection(
 
 
 def draw_property_tax_distributions(
-    periods: list[dict[str, Any]], horizon_years: int, ci: tuple[float, float], title: str, save_path: Path
+    periods: list[dict[str, Any]], horizon_years: float, ci: tuple[float, float], title: str, save_path: Path
 ) -> Path:
     """Composite plot: one lognormal PDF curve (or a vertical marker line, for a period with zero
     growth_sigma -- a known constant) per DISTINCT saved market_value-shaped period ({"start_month",
@@ -186,7 +187,8 @@ def draw_property_tax_distributions(
         effective_sigma = float(np.log(hi / median) / z_hi) if hi > median else 0.0
         return (label_prefix, median, effective_sigma, lo, hi)
 
-    year_periods = [resolve_period(periods, year * 12) for year in range(1, horizon_years + 1)]
+    horizon_months = months_from_years(horizon_years)
+    year_periods = [resolve_period(periods, year_end_month(year, horizon_months)) for year in holding_years(horizon_months)]
 
     entries: list[tuple[str, float, float, float, float]] = []
     first_period = periods[0]
@@ -233,7 +235,7 @@ def draw_total_carrying_costs(
     """Monthly STAIR-STEP plot of carrying_costs.compute_total_carrying_costs_schedule's combined
     total: each month drawn as its own flat box (confidence band) with a flat median bar, like
     hoa_dues plot -- redesigned 2026-11-22 at the user's request. The old continuous line joined
-    consecutive months with diagonals, so the one-month January HOA association charge read as a sharp
+    consecutive months with diagonals, so the one-month HOA once-a-year charge read as a sharp
     spike in a continuous (daily-looking) cost, when every value here is one month's total. Schedule
     row m (1..horizon_months) is scenario month m - 1, drawn over [m - 1, m].
 
@@ -425,7 +427,7 @@ def draw_portfolio(annual: pd.DataFrame, sale: dict[str, Any], horizon: dict[str
                 fmt="none", ecolor="k", capsize=4, linewidth=1.2)
     ax.set_ylabel("USD")
     ax.set_title(
-        f"Rent Branch Portfolio — ${horizon['contributions']:,.0f} invested at closing, buy and hold\n"
+        f"If You Don't Buy: the Portfolio — ${horizon['contributions']:,.0f} invested at closing, buy and hold\n"
         f"(market = forecast_models.market price growth + dividends reinvested after tax; "
         f"sale gain ${sale['gain']:,.0f} taxed at {sale['effective_rate']:.1%})"
     )
@@ -450,17 +452,19 @@ def draw_portfolio(annual: pd.DataFrame, sale: dict[str, Any], horizon: dict[str
     return save_path
 
 
-def draw_sale_proceeds(ex: dict[str, Any], horizon_years: int, save_path: Path) -> Path:
-    """A waterfall from the sale price through selling costs, mortgage payoff, family loan (if repaid) and the
+def draw_sale_proceeds(ex: dict[str, Any], horizon_years: float, save_path: Path) -> Path:
+    """A waterfall from the sale price through selling costs, mortgage payoff, gift or 0% loan (if repaid) and the
     expected sale tax (negative = a saving from a deductible loss, drawn as an increase) to net equity, at
     EXPECTED values, with the sale price's and net equity's bands as whiskers. `ex`: exit.compute_exit's result
     (the keys in _EXIT_PLOT_KEYS)."""
     price, equity = ex["sale_price"], ex["net_equity"]
     save_path = Path(save_path)
     save_path.parent.mkdir(parents=True, exist_ok=True)
-    loan_label = "Family loan\n(repaid)" if ex["family_loan_repaid_at_sale"] else "Family loan\n(not repaid)"
+    repaid_at_sale = ex.get("gift_or_loan_repaid_at_sale", ex.get("family_loan_repaid_at_sale", True))  # old runs
+    repaid = ex.get("gift_or_loan_repaid", ex.get("family_loan_repaid", 0.0))
+    loan_label = "Gift or 0% loan\n(repaid)" if repaid_at_sale else "Gift or 0% loan\n(not repaid)"
     steps = [("Selling costs", ex["selling_costs"]), ("Mortgage\npayoff", ex["mortgage_payoff"]),
-             (loan_label, ex["family_loan_repaid"]), ("Sale tax", ex["sale_tax"])]
+             (loan_label, repaid), ("Sale tax", ex["sale_tax"])]
 
     fig, ax = plt.subplots(figsize=(12, 6.5))
     width = 0.6
@@ -490,7 +494,7 @@ def draw_sale_proceeds(ex: dict[str, Any], horizon_years: int, save_path: Path) 
     ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"${v:,.0f}"))
     ax.set_ylabel("USD")
     ax.set_title(
-        f"Buy Branch at the Sale (year {horizon_years}) — expected values; whiskers: "
+        f"Buying: the Sale after {holding_text(months_from_years(horizon_years))} — expected values; whiskers: "
         f"{format_band(*price['report_band'])} (solid), {format_band(*price['outer_band'])} (dashed)\nSale price = purchase price grown by forecast_models.home_price; sale tax = its expected "
         f"value over the price distribution\n(negative = a saving, e.g. a deductible loss); marginal "
         f"{ex['marginal_sale_tax_rate']:.1%} across the price band"
@@ -536,13 +540,13 @@ def draw_tax_effects_by_year(schedule: pd.DataFrame, sale: dict[str, float], lin
         fontsize=9,
     )
     ax.set_ylim(min(float(neg_base.min()), 0) - 0.12 * span, max(float(pos_base.max()), 0) + 0.12 * span)
-    ax.set_ylabel("USD (above 0 = the condo adds tax; below 0 = it saves tax)")
+    ax.set_ylabel("USD (above 0 = the property adds tax; below 0 = it saves tax)")
     ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda value, _: f"${value:,.0f}"))
     ax.grid(axis="y", alpha=0.3)
     ax.set_axisbelow(True)
     passive = "" if rules["passive_status"] == "n/a" else f", losses {rules['passive_status']}"
     ax.set_title(
-        f"Condo Tax Effect by Year — {jurisdiction_label}; residence {residence_name}\n"
+        f"The Property's Tax Effect by Year — {jurisdiction_label}; residence {residence_name}\n"
         f"total ${total_tax:,.0f} (annual ${schedule['tax'].sum():,.0f} + sale ${sale['tax']:,.0f}); "
         f"use class {rules['tax_use_class']}, depreciation {rules['depreciation_years']:g} yr{passive}",
         fontsize=11,
@@ -588,7 +592,7 @@ def _tex_safe(text: str) -> str:
 _MONEY = matplotlib.ticker.FuncFormatter(lambda v, _: f"${v:,.0f}")
 
 
-def draw_delta_w_distribution(dw: dict[str, Any], horizon_years: int, save_path: Path) -> Path:
+def draw_delta_w_distribution(dw: dict[str, Any], horizon_years: float, save_path: Path) -> Path:
     """ΔW = W_buy - W_rent: density (top) and P(ΔW <= x) (bottom), Cornish-Fisher rebuilt from the saved moments
     and solver settings (delta_w.cornish_fisher_for), with P(buy beats rent) at 0; dashed = with the
     special-assessment overlay."""
@@ -606,7 +610,7 @@ def draw_delta_w_distribution(dw: dict[str, Any], horizon_years: int, save_path:
         cdf = delta_w_cdf(dw, x, with_overlay=with_overlay)
         p = overlay["p_buy_beats_rent"] if with_overlay else dw["p_buy_beats_rent"]
         ax_pdf.plot(x, np.gradient(cdf, x), "C0", linestyle=style, linewidth=2,
-                    label=f"{label}: P(buy beats rent) = {p:.1%}")
+                    label=f"{label}: P(buying wins) = {p:.1%}")
         ax_cdf.plot(x, cdf, "C0", linestyle=style, linewidth=2)
     ax_pdf.axvspan(bands["lo"], bands["hi"], color="C0", alpha=0.12,
                    label=f"{dw['ci'][0]:.0%}-{dw['ci'][1]:.0%} band (ΔW)")
@@ -616,7 +620,7 @@ def draw_delta_w_distribution(dw: dict[str, Any], horizon_years: int, save_path:
         ax.grid(alpha=0.3)
     top = ax_pdf.get_ylim()[1]
     ax_pdf.text(dw["mean"], top * 0.97, f" mean ${dw['mean']:,.0f}", color="C1", va="top", fontsize=9)
-    ax_pdf.text(0, top * 0.85, " buy beats rent →", va="top", fontsize=9)
+    ax_pdf.text(0, top * 0.85, " buying wins →", va="top", fontsize=9)
     ax_pdf.set_ylabel("Density")
     ax_pdf.set_yticks([])
     ax_pdf.legend(fontsize="small", loc="upper left")
@@ -625,7 +629,7 @@ def draw_delta_w_distribution(dw: dict[str, Any], horizon_years: int, save_path:
     ax_cdf.xaxis.set_major_formatter(_MONEY)
     subtitle = "Cornish-Fisher from exact moments" + ("; dashed = with the special-assessment overlay"
                                                        if overlay["enabled"] else "")
-    ax_pdf.set_title(_tex_safe(f"Buy vs Rent after {horizon_years} years — ΔW mean ${dw['mean']:,.0f}, "
+    ax_pdf.set_title(_tex_safe(f"Buying vs the alternative after {holding_text(months_from_years(horizon_years))} — ΔW mean ${dw['mean']:,.0f}, "
                                f"sd ${dw['sd']:,.0f}, skew {dw['skewness']:.2f}\n{subtitle}"))
     fig.tight_layout()
     fig.savefig(save_path)
@@ -633,7 +637,7 @@ def draw_delta_w_distribution(dw: dict[str, Any], horizon_years: int, save_path:
     return save_path
 
 
-def draw_delta_w_variance_breakdown(variance_breakdown: dict[str, float], sd: float, horizon_years: int,
+def draw_delta_w_variance_breakdown(variance_breakdown: dict[str, float], sd: float, horizon_years: float,
                                     save_path: Path) -> Path:
     """Share of Var(ΔW) by source (first-order shares, scaled to the exact variance); sources under 0.5% are
     grouped as "everything else"."""
@@ -654,7 +658,7 @@ def draw_delta_w_variance_breakdown(variance_breakdown: dict[str, float], sd: fl
     ax.set_xlabel("Share of Var(ΔW), %")
     ax.set_xlim(0, max(100.0, float(shares.max()) * 100 + 25))
     ax.grid(alpha=0.3, axis="x")
-    ax.set_title(_tex_safe(f"What drives the uncertainty in ΔW (year {horizon_years}) — sd ${sd:,.0f}\n"
+    ax.set_title(_tex_safe(f"What drives the uncertainty in ΔW (after {holding_text(months_from_years(horizon_years))}) — sd ${sd:,.0f}\n"
                  "first-order shares by source; own share = a derived latent's part not tied to the founding processes"))
     fig.tight_layout()
     fig.savefig(save_path)
@@ -662,7 +666,7 @@ def draw_delta_w_variance_breakdown(variance_breakdown: dict[str, float], sd: fl
     return save_path
 
 
-def draw_delta_w_components(components: dict[str, float], horizon_years: int, save_path: Path) -> Path:
+def draw_delta_w_components(components: dict[str, float], horizon_years: float, save_path: Path) -> Path:
     """Expected W_buy (net equity + buy-held fund) vs W_rent (portfolio + rent-held fund) at the sale."""
     save_path = Path(save_path)
     save_path.parent.mkdir(parents=True, exist_ok=True)
@@ -673,7 +677,7 @@ def draw_delta_w_components(components: dict[str, float], horizon_years: int, sa
            label="Difference fund (buy household holds it)")
     ax.bar(1, comp["portfolio"], 0.55, color="C1", label="Invested portfolio (section 11)")
     ax.bar(1, comp["rent_held_fund"], 0.55, bottom=comp["portfolio"], color="C4",
-           label="Difference fund (rent household holds it)")
+           label="Difference fund (the other household holds it)")
     for xi, total in ((0, comp["w_buy"]), (1, comp["w_rent"])):
         ax.text(xi, total, f"${total:,.0f}", ha="center", va="bottom", fontsize=10)
     ax.set_xticks([0, 1], ["Buy (W_buy)", "Rent (W_rent)"])
@@ -681,7 +685,7 @@ def draw_delta_w_components(components: dict[str, float], horizon_years: int, sa
     ax.set_ylabel("USD at the sale, after tax (expected)")
     ax.grid(alpha=0.3, axis="y")
     ax.legend(fontsize="small", loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=2)
-    ax.set_title(_tex_safe(f"Expected wealth at the sale (year {horizon_years}): ΔW = ${comp['w_buy'] - comp['w_rent']:,.0f}\n"
+    ax.set_title(_tex_safe(f"Expected wealth at the sale (after {holding_text(months_from_years(horizon_years))}): ΔW = ${comp['w_buy'] - comp['w_rent']:,.0f}\n"
                  "savings both households make either way are left out of both (they cancel)"))
     fig.tight_layout()
     fig.savefig(save_path)
@@ -689,7 +693,7 @@ def draw_delta_w_components(components: dict[str, float], horizon_years: int, sa
     return save_path
 
 
-def draw_delta_w_difference_fund(flows_by_source: dict[str, float], fund_annual: pd.DataFrame, horizon_years: int,
+def draw_delta_w_difference_fund(flows_by_source: dict[str, float], fund_annual: pd.DataFrame, horizon_years: float,
                                  save_path: Path) -> Path:
     """The expected spending gap by source over the horizon (top) and the difference fund's expected balance by
     year, signed by holder, with its yearly taxes (bottom)."""
@@ -709,8 +713,8 @@ def draw_delta_w_difference_fund(flows_by_source: dict[str, float], fund_annual:
     ax_flow.axvline(0, color="k", linewidth=0.8)
     ax_flow.xaxis.set_major_formatter(_MONEY)
     ax_flow.grid(alpha=0.3, axis="x")
-    ax_flow.set_title(_tex_safe(f"Spending gap over {horizon_years} years (expected, nominal): buy − rent = ${values.sum():,.0f}\n"
-                      "red = the buy household spends more (the rent household invests it); green = the reverse"))
+    ax_flow.set_title(_tex_safe(f"Spending gap over {holding_text(months_from_years(horizon_years))} (expected, nominal): buy − other side = ${values.sum():,.0f}\n"
+                      "red = the buy household spends more (the other household invests it); green = the reverse"))
     years = fund.index.to_numpy()
     balance = fund["balance_signed"].to_numpy()
     ax_fund.bar(years, balance, 0.6, color=np.where(balance >= 0, "C4", "C2"), label="Balance (year end)")
@@ -722,8 +726,9 @@ def draw_delta_w_difference_fund(flows_by_source: dict[str, float], fund_annual:
                          va="bottom" if row["balance_signed"] >= 0 else "top", fontsize=7)
     ax_fund.axhline(0, color="k", linewidth=0.8)
     ax_fund.yaxis.set_major_formatter(_MONEY)
-    ax_fund.set_xlabel("Scenario year (the last bar is after the sale and its tax)")
-    ax_fund.set_ylabel("USD (+ rent household holds it, − buy household)")
+    ax_fund.set_xticks(years)
+    ax_fund.set_xlabel("Holding year (the last bar is after the sale and its tax; it may be a short year)")
+    ax_fund.set_ylabel("USD (+ the other household holds it, − buy household)")
     ax_fund.grid(alpha=0.3, axis="y")
     ax_fund.legend(fontsize="small", loc="upper left")
     ax_fund.set_title(_tex_safe("Difference fund (expected path), taxed on the holder's own return each year"))
@@ -734,15 +739,20 @@ def draw_delta_w_difference_fund(flows_by_source: dict[str, float], fund_annual:
 
 
 def draw_run_summary(table: pd.DataFrame, save_path: Path) -> Path:
-    """P(buy beats rent) vs horizon, one line per purchase price (solid; dashed = with the special-assessment
+    """P(buying wins) vs the holding time, one line per purchase price (solid; dashed = with the special-assessment
     overlay), a 50% reference line, one panel per combination of the OTHER swept fields that take more than one
-    value (residency, loan switch, ...). A first cut (user, 2026-11-25: "I won't know until I see it")."""
+    value (closing date, tax home state, loan switch, ...). A first cut (user, 2026-11-25: "I won't know until I
+    see it"). Old runs' tables (horizon_years, family_loan_repaid_at_sale, alternative) still draw."""
     save_path = Path(save_path)
     save_path.parent.mkdir(parents=True, exist_ok=True)
 
-    facet_fields = [f for f in ("alternative", "residency_state", "family_loan_repaid_at_sale", "rental_manager",
-                                "personal_use_plan") if table[f].nunique() > 1]
-    facets = list(table.groupby(facet_fields)) if facet_fields else [((), table)]
+    table = table.copy()
+    table["held_years"] = (table["horizon_months"] / 12 if "horizon_months" in table
+                           else table["horizon_years"].astype(float))
+    facet_fields = [f for f in ("comparison", "closing_date", "residency_state", "gift_or_loan_repaid_at_sale",
+                                "family_loan_repaid_at_sale", "rental_manager", "personal_use_plan")
+                    if f in table and table[f].nunique(dropna=False) > 1]
+    facets = list(table.groupby(facet_fields, dropna=False)) if facet_fields else [((), table)]
     ncols = 2 if len(facets) == 4 else min(len(facets), 3)  # 4 panels read best as 2 x 2
     nrows = -(-len(facets) // ncols)
     fig, grid = plt.subplots(nrows, ncols, figsize=(6.5 * ncols + 1, 5.5 * nrows), sharey=True, squeeze=False)
@@ -753,29 +763,29 @@ def draw_run_summary(table: pd.DataFrame, save_path: Path) -> Path:
     colors = {price: f"C{i % 10}" for i, price in enumerate(prices)}
     for ax, (key, rows) in zip(axes[0], facets, strict=True):
         for price in prices:
-            sub = rows[rows["purchase_price"] == price].sort_values("horizon_years")
+            sub = rows[rows["purchase_price"] == price].sort_values("held_years")
             if sub.empty:
                 continue
-            ax.plot(sub["horizon_years"], sub["p_buy_beats_rent"] * 100, "-o", color=colors[price], linewidth=2,
+            ax.plot(sub["held_years"], sub["p_buy_beats_rent"] * 100, "-o", color=colors[price], linewidth=2,
                     label=f"${price:,.0f}")
             with_sa = sub["p_buy_beats_rent_with_special_assessments"]
             if with_sa.notna().any():
-                ax.plot(sub["horizon_years"], with_sa.astype(float) * 100, "--", color=colors[price], linewidth=1.2,
+                ax.plot(sub["held_years"], with_sa.astype(float) * 100, "--", color=colors[price], linewidth=1.2,
                         alpha=0.8)
         ax.axhline(50, color="k", linewidth=0.8, linestyle=":")
         ax.text(ax.get_xlim()[0], 50, " 50%: a coin flip", va="bottom", fontsize=8)
         ax.set_ylim(0, 100)
-        ax.set_xticks(sorted(table["horizon_years"].unique()))
-        ax.set_xlabel("Horizon (years held before selling)")
+        ax.set_xticks(sorted(table["held_years"].unique()))
+        ax.set_xlabel("Years held before selling")
         ax.grid(alpha=0.3)
         keys = key if isinstance(key, tuple) else (key,)
         label = ", ".join(f"{field.replace('_', ' ')}: {value}" for field, value in zip(facet_fields, keys, strict=True))
         ax.set_title(label or "All scenarios", fontsize=10)
     for row in grid:
-        row[0].set_ylabel("P(buy beats rent), %")
+        row[0].set_ylabel("Chance buying wins, %")
     axes[0][0].legend(title="Purchase price (solid; dashed = with special assessments)", fontsize="small",
                       title_fontsize="small", loc="upper left")
-    fig.suptitle("Buy vs Rent across scenarios — chance that buying leaves you wealthier at the sale")
+    fig.suptitle("Across scenarios — chance that buying leaves you wealthier at the sale than the alternative")
     fig.tight_layout()
     fig.savefig(save_path)
     plt.close(fig)

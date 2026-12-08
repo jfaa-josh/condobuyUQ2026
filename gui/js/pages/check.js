@@ -37,10 +37,10 @@ export function invalidInputsChanged() {
 
 export async function validateNow() {
   const seq = ++vSeq;
-  let errors;
-  try { errors = (await api("POST", "/validate", { inputs: deck })).errors; }
+  let errors, warnings = [];
+  try { ({ errors, warnings = [] } = await api("POST", "/validate", { inputs: deck })); }
   catch (e) { errors = [{ path: null, message: "The check itself failed: " + e.message }]; }
-  if (seq === vSeq) { srv.errors = errors; srv.checked = true; paintErrors(); }
+  if (seq === vSeq) { srv.errors = errors; srv.warnings = warnings; srv.checked = true; paintErrors(); }
 }
 
 // --- Finding a problem's field --------------------------------------------------------------------------------------
@@ -90,7 +90,7 @@ const FIX = [
   [/heating_share must be/, "must be from 0 to under 100%"],
   [/must add up to 1\b|must sum to 1\b/, "must add up to 100%"], [/a\^2\+b\^2\+c\^2/, "lower one of the sliders: together they explain more than 100%"],
   [/twice/, "the same value is listed twice"], [/no bookings\), so adr must be null/, "a month with no bookings can't have a nightly rate"],
-  [/so adr must be a number > 0/, "enter the nightly rate"], [/must match scenario\.property_state/, "choose the condo's state again"],
+  [/so adr must be a number > 0/, "enter the nightly rate"], [/must match (?:scenario|property)\.(?:property_)?state/, "choose the property's state again"],
   [/at least one entry must have include/, "tick at least one"], [/vacant_setpoint_f must be/, "can't be above the occupied setting"],
   [/no fitted model/, "isn't downloaded yet: use Download and fit under Forecast models"],
   [/no raw data/, "its data isn't downloaded yet: use Update now under Forecast models"]
@@ -159,7 +159,7 @@ export function goToNextProblem() {
 }
 
 export function paintErrors() {
-  document.querySelectorAll(".f-err.srv, .errc").forEach((n) => n.remove());
+  document.querySelectorAll(".f-err.srv, .f-warn, .errc").forEach((n) => n.remove());
   // Each list is rebuilt; an opened one stays open.
   const open = new Set([...document.querySelectorAll(".check-list details[open]")].map((d) => d.closest(".page").dataset.page));
   document.querySelectorAll(".check-list").forEach((n) => { n.textContent = ""; n.className = "check-list"; });
@@ -177,6 +177,9 @@ export function paintErrors() {
     d.title = ps.map((p) => p.raw).join("\n");
     field.append(d);
   });
+  // Warnings: under their field, never counted (they don't block anything).
+  const idx = fieldIndex();
+  (srv.warnings || []).forEach((w) => { const field = w.path ? fieldFor(w.path, idx) : null; if (field) field.append(el("div", "f-warn", w.message)); });
   const badge = (a, n) => {
     if (!a) return;
     if (n.fix) { const c = el("span", "errc", String(n.fix)); c.title = n.fix + " to fix"; a.append(c); }

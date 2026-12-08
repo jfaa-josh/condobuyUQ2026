@@ -1,14 +1,14 @@
 """exit runtime (deck section 12): the BUY branch's money at the sale, as a distribution -- the mirror of
 capital_markets' after-tax portfolio for the rent branch, so the ΔW stage can compare the two.
 
-    net equity(P) = P - selling costs(P) - mortgage payoff - family loan - sale tax(P)
+    net equity(P) = P - selling costs(P) - mortgage payoff - gift or 0% loan - sale tax(P)
 
 - P, the sale price: lognormal (carrying_costs.project_sale_price: purchase_price grown by
   forecast_models.home_price, proportionally).
 - selling costs(P) = exit.selling_costs.fixed_fees + percent_of_price x P, so net proceeds
   N(P) = (1 - pct) x P - fixed.
 - mortgage payoff: the loan balance left at the horizon (scenario["financing"]["ending_balance"]), known.
-- family loan: acquisition.family_loan if scenario["family_loan_repaid_at_sale"] (a scenario sweep, user
+- gift or 0% loan: acquisition.gift_or_loan if scenario["gift_or_loan_repaid_at_sale"] (a scenario sweep, user
   decision 2026-11-25), else 0. Known.
 - sale tax(P): taxes.owner_sale_tax_function (recapture, long- or short-term gain, the rental part's
   ordinary loss, released passive losses, NIIT, state; see taxes.py's SALE notes), evaluated at EACH price.
@@ -44,11 +44,11 @@ def compute_exit(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
     ["classification"], ["financing"] and ["taxes"] (compute_owner_taxes; must have run).
     Returns:
       "sale_price": project_sale_price's result (mu, sigma, median, mean, sd, bands);
-      "selling_costs": at the expected price; "mortgage_payoff", "family_loan_repaid": known;
+      "selling_costs": at the expected price; "mortgage_payoff", "gift_or_loan_repaid": known;
       "sale_tax": the EXPECTED sale tax E[tax(P)] (so the waterfall adds up to net equity's mean);
       "sale_tax_at_expected_price": tax(E[P]) (= scenario["taxes"]["sale"]["tax"]);
       "sale_tax_by_band": {<band>: tax at that band's price};
-      "marginal_sale_tax_rate": the secant rate m; "family_loan_repaid_at_sale": the switch;
+      "marginal_sale_tax_rate": the secant rate m; "gift_or_loan_repaid_at_sale": the switch;
       "net_equity": {"mean", "sd", <band>} with the same bands as sale_price (exact);
       "linear": {"a", "b"} (net equity ~ a x P + b, for ΔW)."""
     deck = ctx.deck
@@ -59,14 +59,14 @@ def compute_exit(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
 
     price = project_sale_price(scenario, ctx)
     payoff = float(scenario["financing"]["ending_balance"])
-    repaid = bool(scenario["family_loan_repaid_at_sale"])
-    family_loan = float(get_acquisition_inputs(deck)["family_loan"]) if repaid else 0.0
+    repaid = bool(scenario["gift_or_loan_repaid_at_sale"])
+    gift_or_loan = float(get_acquisition_inputs(deck)["gift_or_loan"]) if repaid else 0.0
 
     def net_proceeds(p: float) -> float:
         return (1 - pct) * p - fixed
 
     def equity(p: float, tax: float) -> float:
-        return net_proceeds(p) - tax - payoff - family_loan
+        return net_proceeds(p) - tax - payoff - gift_or_loan
 
     tax_by_band = {band: sale_tax(price[band])["tax"] for band in BAND_NAMES}
 
@@ -90,8 +90,8 @@ def compute_exit(scenario: dict[str, Any], ctx: RunContext) -> dict[str, Any]:
         "sale_price": price,
         "selling_costs": fixed + pct * price["mean"],
         "mortgage_payoff": payoff,
-        "family_loan_repaid": family_loan,
-        "family_loan_repaid_at_sale": repaid,
+        "gift_or_loan_repaid": gift_or_loan,
+        "gift_or_loan_repaid_at_sale": repaid,
         "sale_tax": mean_tax,
         "sale_tax_at_expected_price": float(taxes["sale"]["tax"]),
         "sale_tax_by_band": tax_by_band,
