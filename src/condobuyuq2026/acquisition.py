@@ -1,5 +1,5 @@
 """Computes `acquisition`'s derived dollar amounts for one scenario -- purchase closing costs, the
-amount financed, and the total cash outlay -- see README.md section 5.4 (acquisition inputs) and 5.0 (two-part
+amount financed, and the total cash outlay -- see README.md section 4.4 (acquisition inputs) and 4.0 (two-part
 costs: fixed fees + a fraction of price).
 
 Deliberately NOT part of input_deck.py: that module's job is loading/validating/normalizing the
@@ -26,9 +26,10 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
 
     Returns:
     - purchase_price: as given by the scenario.
-    - closing_costs_fixed_fees / closing_costs_percent_of_price / closing_costs_total: from
-      acquisition.purchase_closing_costs, total = fixed_fees + percent_of_price * purchase_price
-      (the deck's "COMPOSITE COST FORMULAS" pattern).
+    - closing_costs_fixed_fees / closing_costs_percent_of_price / closing_costs_agent_fee / closing_costs_total:
+      from acquisition.purchase_closing_costs, agent_fee = agent_fee_percent_of_price * purchase_price (your
+      agent's fee when you pay it), total = fixed_fees + percent_of_price * purchase_price + agent_fee (the deck's
+      "COMPOSITE COST FORMULAS" pattern). The total is part of the cost basis (taxes.py), as an agent's fee is.
     - gift_or_loan: acquisition.gift_or_loan, as given (a 0%-interest loan, so it's treated as
       ordinary cash here too -- no separate interest-cost modeling needed).
     - total_cash_outlay: DERIVED, acquisition.personal_cash_at_closing + gift_or_loan -- ALL cash put
@@ -46,7 +47,9 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
     inputs = get_acquisition_inputs(deck)
 
     purchase_price = scenario["purchase_price"]
-    closing_costs_total = inputs["closing_costs_fixed_fees"] + inputs["closing_costs_percent_of_price"] * purchase_price
+    agent_fee = inputs["closing_costs_agent_fee_fraction"] * purchase_price
+    closing_costs_total = (inputs["closing_costs_fixed_fees"] + inputs["closing_costs_percent_of_price"] * purchase_price
+                           + agent_fee)
     total_cash_outlay = inputs["personal_cash_at_closing"] + inputs["gift_or_loan"]
     loan_amount = purchase_price + closing_costs_total - total_cash_outlay
     if loan_amount < 0:
@@ -63,6 +66,7 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
         "purchase_price": purchase_price,
         "closing_costs_fixed_fees": inputs["closing_costs_fixed_fees"],
         "closing_costs_percent_of_price": inputs["closing_costs_percent_of_price"],
+        "closing_costs_agent_fee": agent_fee,
         "closing_costs_total": closing_costs_total,
         "loan_amount": loan_amount,
         "gift_or_loan": inputs["gift_or_loan"],

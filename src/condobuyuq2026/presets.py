@@ -36,13 +36,13 @@ _DEFAULTS_HEADER = """\
 # The GUI's starting inputs (condobuyuq2026.presets): every input field, with generic placeholders -- zeros and
 # blanks to replace, except section 13 (`run`), whose values are the real recommended settings. Tracked in git.
 # Change it on the GUI's Developer page ("Update the default inputs") or by hand. What each field means:
-# README.md, section 5 ("Input reference"). Worked, realistic inputs: src/condobuyuq2026/examples/.
+# README.md, section 4 ("Input reference"). Worked, realistic inputs: src/condobuyuq2026/examples/.
 """
 
 _EXAMPLE_HEADER = """\
 # An example set of inputs (condobuyuq2026.presets), opened from the GUI's Sessions page (read-only: saving makes a
 # new session). Tracked in git with its input files (files/). Change it on the GUI's Developer page or by hand.
-# What each field means: README.md, section 5 ("Input reference"). `notes`: where this example's values came from.
+# What each field means: README.md, section 4 ("Input reference"). `notes`: where this example's values came from.
 """
 
 

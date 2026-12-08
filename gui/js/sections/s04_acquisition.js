@@ -18,7 +18,10 @@ export function section04() {
       ]},
       { title: "Closing costs when you buy", fields: [
         { path: "acquisition.purchase_closing_costs.fixed_fees", label: "Fixed fees", kind: "constant", type: "money", hint: "Title, escrow, recording, attorney." },
-        { path: "acquisition.purchase_closing_costs.percent_of_price", label: "Plus a percent of the price", kind: "constant", type: "percent", step: 0.05, max: 10, hint: "Loan points, transfer tax." }
+        { path: "acquisition.purchase_closing_costs.percent_of_price", label: "Plus a percent of the price", kind: "constant", type: "percent", step: 0.05, max: 10, hint: "Loan points, transfer tax." },
+        { path: "acquisition.purchase_closing_costs.agent_fee_percent_of_price", label: "Your agent's fee", kind: "constant", type: "percent", step: 0.25, max: 10,
+          hint: "A percent of the price, if you pay your agent. 0 if the seller pays.",
+          more: "Since 2024 buyers often agree their agent's pay directly; the seller may still cover it. Like the other closing costs it's part of the loan math and is added to the property's tax basis (lowering the taxable gain when you sell)." }
       ]},
       { title: "Cash at closing", fields: [
         { path: "acquisition.personal_cash_at_closing", label: "Your own cash", kind: "constant", type: "money", hint: "If you rent instead, this is what you invest." },

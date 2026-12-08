@@ -72,7 +72,9 @@ export function renderSection(sec) {
   const s = el("section", "deck-section"); s.id = sec.id; s.setAttribute("aria-labelledby", "h-" + sec.id);
   const head = el("div", "sec-head");
   const h = el("h2", null, sec.title); h.id = "h-" + sec.id;
-  head.append(h, el("code", "eyebrow tech", sec.id + " · README 5." + sec.n));
+  const help = el("a", "help-link", "Help"); help.href = "#/help/4." + sec.n; help.title = "This section in the manual";
+  const side = el("span", "sec-head-side"); side.append(el("code", "eyebrow tech", sec.id + " · README 4." + sec.n), help);
+  head.append(h, side);
   const intro = el("div", "sec-intro"); intro.append(...helpText(sec.intro, sec.more));
   s.append(head, intro);
   const panel = el("div", "panel");

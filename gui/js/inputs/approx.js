@@ -34,7 +34,8 @@ export function assessorValueAtClosing() {
 
 export function acqFor(price) {
   const a = deck.acquisition;
-  const closing = a.purchase_closing_costs.fixed_fees + a.purchase_closing_costs.percent_of_price * price;
+  const c = a.purchase_closing_costs;
+  const closing = c.fixed_fees + (c.percent_of_price + (c.agent_fee_percent_of_price || 0)) * price;
   const outlay = a.personal_cash_at_closing + (deck.scenario.gift_or_loan ? a.gift_or_loan : 0);
   return { closing, outlay, loan: price + closing - outlay };
 }

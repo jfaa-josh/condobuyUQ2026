@@ -1,7 +1,7 @@
 # The GUI's starting inputs (condobuyuq2026.presets): every input field, with generic placeholders -- zeros and
 # blanks to replace, except section 13 (`run`), whose values are the real recommended settings. Tracked in git.
 # Change it on the GUI's Developer page ("Update the default inputs") or by hand. What each field means:
-# README.md, section 5 ("Input reference"). Worked, realistic inputs: src/condobuyuq2026/examples/.
+# README.md, section 4 ("Input reference"). Worked, realistic inputs: src/condobuyuq2026/examples/.
 
 format_version: 4
 inputs:
@@ -42,7 +42,7 @@ inputs:
     adr: {market: 0.0, home_price: 0.0, general: 0.0}
     utilities: {market: 0.0, home_price: 0.0, general: 0.0}
   acquisition:
-    purchase_closing_costs: {fixed_fees: 0, percent_of_price: 0.0}
+    purchase_closing_costs: {fixed_fees: 0, percent_of_price: 0.0, agent_fee_percent_of_price: 0.0}
     personal_cash_at_closing: 0
     initial_furnishing: 0
     gift_or_loan: 0

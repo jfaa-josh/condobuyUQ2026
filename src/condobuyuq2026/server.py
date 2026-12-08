@@ -4,6 +4,7 @@ at /docs.
 
   GET    /api/health                              status, the workspace, and this server process's boot_id (the GUI
                                                   starts fresh after a restart instead of reopening the address's session)
+  GET    /api/manual                              README.md rendered for the Help page, and its intro (Start page)
   GET    /api/settings                            the program settings (settings.py: every session, not saved in one)
   PUT    /api/settings              {auto_update_forecasts?}  changes them (switching auto-update on starts it)
   GET    /api/defaults                            the default inputs (presets.py: generic placeholders; the GUI's start)
@@ -91,6 +92,7 @@ from condobuyuq2026.freshness import (
     update_stale_forecast_models,
 )
 from condobuyuq2026.jurisdictions import jurisdiction_data_tree
+from condobuyuq2026.manual import manual
 from condobuyuq2026.paths import REPO_ROOT
 from condobuyuq2026.pipeline.run import execute_run, preflight, rerun_stage
 from condobuyuq2026.pipeline.stages import BUILD_STAGES, case_stages, ordered
@@ -369,6 +371,12 @@ class RerunBody(BaseModel):
 @app.get("/api/health")
 def health() -> Response:
     return _json({"status": "ok", "workspace": WORKSPACE.root.as_posix(), "boot_id": BOOT_ID})
+
+
+@app.get("/api/manual")
+def manual_get() -> Response:
+    """README.md rendered (the Help page) plus its intro block (the Start page), read fresh on every request."""
+    return _json(manual())
 
 
 @app.get("/api/settings")

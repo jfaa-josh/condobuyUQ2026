@@ -3,6 +3,7 @@
 
 import { $, button, el, row } from "../core/dom.js";
 import { fmtWhen } from "../core/format.js";
+import { loadManual } from "./help.js";
 import { openAndShow, openBlank, openExample, openSession, srv } from "./sessions.js";
 
 function card(title, text, ...actions) {
@@ -11,9 +12,18 @@ function card(title, text, ...actions) {
   return c;
 }
 
+// The intro above the cards is the README's intro block (one copy: README.md, rendered by the server).
 export function renderStart(host) {
-  const box = el("div", "start-cards"); box.id = "start-cards";
-  host.append(box);
+  const intro = el("div", "panel start-intro"), box = el("div", "start-cards"); box.id = "start-cards";
+  intro.hidden = true;
+  host.append(intro, box);
+  loadManual().then((m) => {
+    if (!m.intro_html) return;
+    intro.innerHTML = m.intro_html;
+    intro.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+    const more = el("a", null, "Read the manual →"); more.href = "#/help";
+    intro.append(more); intro.hidden = false;
+  }).catch(() => {});
 }
 
 // Repainted when the lists of sessions and examples load.

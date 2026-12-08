@@ -75,7 +75,7 @@ function renderAssessorValues(wrap, onChange, err) {
     marks.forEach(([r, cell]) => {
       cell.replaceChildren(r === now ? el("span", "pill ok", "at closing") : el("span", "dim", r.year > y ? "after closing: not used" : ""));
     });
-    // The limit (README §9): the value must still be in effect at every closing date; the next one isn't forecast.
+    // The limit (README §8): the value must still be in effect at every closing date; the next one isn't forecast.
     const every = deck.carrying_costs.property_tax.market_value.reassessment_frequency_years || 1;
     const next = (now ? now.year : y) + every;
     limit.replaceChildren(el("b", null, "Closing in " + next + " or later?"),

@@ -58,7 +58,7 @@ export function renderDeveloper(host) {
 function renderDevSection(sec) {
   const s = el("section", "deck-section"); s.id = "dev-" + sec.id;
   const head = el("div", "sec-head"), h = el("h2");
-  h.append(sec.title); head.append(h, el("code", "eyebrow", sec.id + " · README 5." + sec.n));
+  h.append(sec.title); head.append(h, el("code", "eyebrow", sec.id + " · README 4." + sec.n));
   s.append(head);
   if (sec.id === "forecast_models") s.append(renderForecastTools());
   const panel = el("div", "panel"); panel.dataset.devSection = sec.id;

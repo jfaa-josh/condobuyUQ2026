@@ -16,6 +16,7 @@ import { loadSettings } from "./pages/settings.js";
 import { INPUTS_PAGE, PAGES } from "./layout.js";
 import { invalidInputsChanged, validateNow } from "./pages/check.js";
 import { loadJobs } from "./pages/developer.js";
+import { showHelp } from "./pages/help.js";
 import { applyTech, buildSections, refresh, renderSectionsPage, showSection } from "./pages/inputs.js";
 import { loadResultsLists } from "./pages/results.js";
 import { resumeJob } from "./pages/run.js";
@@ -46,9 +47,10 @@ export function showPage(id) {
 }
 
 export function route() {
-  const m = location.hash.match(/^#\/([\w-]+)(?:\/([\w-]+))?/);
+  const m = location.hash.match(/^#\/([\w-]+)(?:\/([^/?#]+))?/);
   const page = m && PAGES.some((p) => p.id === m[1]) ? m[1] : srv.session || srv.example ? INPUTS_PAGE : "start";
   showPage(page);
+  if (page === "help") { showHelp(m && m[2]); return; }
   const target = m && m[2] ? document.getElementById(m[2]) : null;
   if (showSection(page, m && m[2])) window.scrollTo(0, 0);
   else if (target) target.scrollIntoView({ block: "start" }); else window.scrollTo(0, 0);

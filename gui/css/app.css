@@ -76,7 +76,7 @@ section { display: grid; gap: 14px; }
 .kind { font-family: var(--f-mono); font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .kind.sweep { border-color: var(--accent); color: var(--accent); }
 .kind.fitted { border-color: var(--s-general); color: var(--s-general); }
-input[type="number"], input[type="text"], input[type="month"], select {
+input[type="number"], input[type="text"], input[type="month"], input[type="search"], select {
   width: 100%; font: inherit; color: var(--fg); background: var(--sunk);
   border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; min-width: 0;
 }
@@ -446,3 +446,38 @@ body[data-open="example"] { --open: #4456a6; }
 .assessor th + th, .assessor td + td { border-left: 1px solid var(--line); }
 .assessor td.cell-in input { width: 7rem; }
 .assessor td.cell-in .affix input { width: 10rem; }
+/* The Start page's intro (the README's intro block). */
+.start-intro { max-width: 78ch; gap: 10px; }
+.start-intro h3 { font-size: 1.35rem; }
+.start-intro p { margin: 0; }
+/* The Help page: the manual (README.md), one top-level section at a time. */
+.sec-head-side { display: inline-flex; align-items: baseline; gap: 12px; }
+.help-link { font-size: 0.85rem; font-weight: 600; color: var(--accent); text-decoration: none; }
+.help-link::before { content: "?"; display: inline-grid; place-items: center; width: 1.2em; height: 1.2em; margin-right: 5px; border-radius: 50%; border: 1.5px solid currentColor; font-size: 0.75rem; }
+.help-link:hover { text-decoration: underline; }
+.help-search { width: 100%; }
+.help-subs { padding-left: 12px !important; }
+.help-subs a { font-size: 0.84rem; font-weight: 400; padding: 3px 10px; color: var(--muted); }
+.manual { line-height: 1.6; }
+.manual .help-chunk { display: grid; gap: 12px; min-width: 0; }
+.manual .help-chunk[hidden] { display: none; }
+.manual h1 { font-size: 1.8rem; }
+.manual h2 { font-size: 1.5rem; }
+.manual h3 { font-size: 1.15rem; margin-top: 12px; }
+.manual h4 { font-size: 1rem; margin-top: 6px; }
+.manual :is(h1, h2, h3, h4) { scroll-margin-top: calc(var(--bar, 110px) + 16px); }
+.manual p, .manual ul, .manual ol, .manual blockquote { margin: 0; max-width: 85ch; }
+.manual li + li { margin-top: 4px; }
+.manual blockquote { border-left: 3px solid var(--accent); padding: 4px 14px; background: var(--sunk); border-radius: 0 8px 8px 0; }
+.manual code { font-family: var(--f-mono); font-size: 0.85em; background: var(--sunk); padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+.manual pre { background: var(--sunk); padding: 12px 14px; border-radius: 8px; overflow-x: auto; margin: 0; }
+.manual pre code { background: none; padding: 0; overflow-wrap: normal; }
+.manual td { white-space: normal; vertical-align: top; min-width: 90px; }
+.manual .tbl-wrap { contain: inline-size; }
+.help-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.help-hits a { font-weight: 600; }
+.help-hits small { margin-left: 8px; }
+.help-hits mark { background: var(--warn-bg); color: inherit; }
+.manual a, .start-intro a, .help-hits a { color: var(--accent); }
+.start-intro > a { font-weight: 600; text-decoration: none; width: fit-content; }
+.start-intro > a:hover { text-decoration: underline; }

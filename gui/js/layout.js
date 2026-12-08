@@ -7,6 +7,7 @@
 // the problem links and the Developer page's order follow.
 
 import { renderDeveloper } from "./pages/developer.js";
+import { renderHelp } from "./pages/help.js";
 import { renderResults } from "./pages/results.js";
 import { renderRunControls } from "./pages/run.js";
 import { renderSessionsPage } from "./pages/sessions.js";
@@ -14,8 +15,7 @@ import { renderProgramSettings } from "./pages/settings.js";
 import { renderStart } from "./pages/start.js";
 
 export const PAGES = [
-  { id: "start", title: "Should you buy the property?", tab: false, render: renderStart,
-    lede: "Describe the property and your finances, pick what buying is up against, and see the chance that buying leaves you better off." },
+  { id: "start", title: "Should you buy the property?", tab: false, render: renderStart },
   { id: "sessions", title: "Sessions", wide: true, render: renderSessionsPage,
     lede: "A session is a saved set of inputs." },
   { id: "inputs", title: "Inputs", wide: true,
@@ -34,6 +34,7 @@ export const PAGES = [
   { id: "results", title: "Results", wide: true, render: renderResults },
   { id: "settings", title: "Settings", top: renderProgramSettings, sections: ["run"],
     lede: "Things most people never need to change." },
+  { id: "help", title: "Help", wide: true, render: renderHelp },
   { id: "developer", title: "Developer", wide: true, render: renderDeveloper,
     lede: "Tools for developers, by input section: re-run one pipeline stage from a saved run, or rebuild a forecast. Then the general tools: examples and default inputs, background jobs, the inputs as JSON, and the API's documentation." }
 ];

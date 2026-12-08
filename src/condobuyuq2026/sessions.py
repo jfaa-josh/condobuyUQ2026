@@ -102,7 +102,9 @@ def _v3_to_v4(inputs: dict[str, Any], files: dict[str, bytes] | None = None) -> 
       the value at closing (market_value.initial_price, in effect since closing_year + first_reassessment_year -
       reassessment_frequency_years) plus the rows of the old CSV file (market_value.validation_data_source) when
       `files` holds it. first_reassessment_year is dropped (it follows from the table).
-    - rental_operations.managers gets the built-in "self" entry (manage it yourself) first, if it has none."""
+    - rental_operations.managers gets the built-in "self" entry (manage it yourself) first, if it has none.
+    - acquisition.purchase_closing_costs.agent_fee_percent_of_price, 0 (your agent's fee; added 2026-12-08, before
+      any format-4 session was saved, so format 4 was edited in place)."""
     inputs = copy.deepcopy(inputs)
     scenario = inputs.setdefault("scenario", {})
     acquisition = inputs.setdefault("acquisition", {})
@@ -154,6 +156,9 @@ def _v3_to_v4(inputs: dict[str, Any], files: dict[str, bytes] | None = None) -> 
         if key == "scenario":
             ordered["property"] = prop
     inputs = ordered if "property" in ordered else {**ordered, "property": prop}
+    closing_costs = acquisition.get("purchase_closing_costs")
+    if isinstance(closing_costs, dict):
+        closing_costs.setdefault("agent_fee_percent_of_price", 0.0)
     managers = (inputs.get("rental_operations") or {}).get("managers")
     if isinstance(managers, list) and not any(isinstance(m, dict) and m.get("name") == SELF_MANAGER for m in managers):
         managers.insert(0, {"name": SELF_MANAGER, "managed_by": "self", "channel_commission_fraction": 0.0,
@@ -191,7 +196,7 @@ CONSTANT_FIELDS = (
     "property.percent_improved", "property.assessor_values", "property.hoa_annual_dues",
     "property.hoa_annual_association_dues", "property.hoa_association_month", "property.heating_type",
     "acquisition.purchase_closing_costs.fixed_fees", "acquisition.purchase_closing_costs.percent_of_price",
-    "acquisition.personal_cash_at_closing", "acquisition.gift_or_loan",
+    "acquisition.purchase_closing_costs.agent_fee_percent_of_price", "acquisition.personal_cash_at_closing", "acquisition.gift_or_loan",
     "acquisition.initial_furnishing", "financing.mortgage_rate.primary_residence",
     "financing.mortgage_rate.second_home", "financing.mortgage_rate.investment",
     "financing.non_warrantable_premium", "financing.loan_term_years",
@@ -319,9 +324,13 @@ def migrate_deck(deck: dict[str, Any], files: dict[str, bytes] | None = None) ->
     opening its inputs, still works. Runs never recorded their format version; the shape tells it apart. `files`:
     the input files it named (the old assessor's-values CSV becomes rows of property.assessor_values).
     Also upgrades runs made by the first draft of format 4 (2026-12-07, never released: property.assessed_value /
-    assessment_history_file instead of property.assessor_values)."""
+    assessment_history_file instead of property.assessor_values; no agent fee, added 2026-12-08)."""
     if isinstance(deck, dict) and "property" not in deck and isinstance(deck.get("scenario"), dict):
         return to_deck(migrate_inputs(from_deck(deck), 3, files))
+    closing_costs = ((deck.get("acquisition") if isinstance(deck, dict) else None) or {}).get("purchase_closing_costs")
+    if isinstance(closing_costs, dict) and "agent_fee_percent_of_price" not in closing_costs:
+        deck = copy.deepcopy(deck)
+        deck["acquisition"]["purchase_closing_costs"]["agent_fee_percent_of_price"] = {"kind": "constant", "value": 0.0}
     prop = deck.get("property") if isinstance(deck, dict) else None
     if isinstance(prop, dict) and "assessor_values" not in prop and "assessed_value" in prop:
         inputs = from_deck(deck)

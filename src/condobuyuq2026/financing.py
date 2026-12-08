@@ -1,6 +1,6 @@
 """Resolves the applicable mortgage rate for one scenario (via classification.
 get_loan_occupancy_class) and amortizes acquisition.compute_acquisition_costs' loan_amount over
-that scenario's own horizon -- see README.md section 5.5.
+that scenario's own horizon -- see README.md section 4.5.
 
 Deliberately NOT part of input_deck.py (deck loading/validation only) or classification.py
 (occupancy/tax classification only) -- this is the loan's own cost, the first of this deck section's

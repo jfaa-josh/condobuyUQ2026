@@ -20,7 +20,7 @@ cache-and-pair strategy possible -- see that module. reference_id is a plain int
 NOT the rent branch's invested amount: total_cash_outlay is used ONLY to decide how many distinct
 reference cases are needed (see below), never as a value to invest -- the inputs'
 capital_markets.initial_investment (which points at acquisition.personal_cash_at_closing -- a SEPARATE
-input from acquisition.compute_acquisition_costs' total_cash_outlay; README.md sections 5.4 and 5.11) is what
+input from acquisition.compute_acquisition_costs' total_cash_outlay; README.md sections 4.4 and 4.11) is what
 the capital_markets stage reads (input_deck.get_capital_markets_inputs).
 
 Buy scenarios that only differ in purchase_price but land on the same total_cash_outlay (e.g. a

@@ -44,7 +44,7 @@ from condobuyuq2026.models.utilities import build_utilities_prior_model
 from scipy.stats import poisson
 
 
-                                            # convention (see README.md section 5.6, market_value,
+                                            # convention (see README.md section 4.6, market_value,
                                             # for the worked Jan2023/Jun2024/Jan2025 example)
 
 

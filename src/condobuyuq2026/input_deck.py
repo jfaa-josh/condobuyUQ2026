@@ -1,5 +1,5 @@
 """VALIDATING every input -- the single source of truth for what a valid set of inputs is (a run's preflight and the
-GUI's server check both use it). Field-by-field documentation: README.md, section 5 ("Input reference").
+GUI's server check both use it). Field-by-field documentation: README.md, section 4 ("Input reference").
 
 THE DECK SHAPE. The inputs as the validators and the stages read them (sections scenario, forecast_models,
 derived_latents, acquisition, ...; sessions.to_deck builds it from the session format the GUI, saved sessions and
@@ -357,9 +357,10 @@ def get_acquisition_inputs(deck: dict[str, Any]) -> dict[str, float]:
     """Unwraps `acquisition`'s own `kind: constant` fields to plain values -- everything except
     purchase_price, which is a discoverability stub only (the real value comes from a scenario's
     own "purchase_price", see get_scenarios). Returns:
-    {"closing_costs_fixed_fees", "closing_costs_percent_of_price", "building_fraction",
-    "personal_cash_at_closing", "gift_or_loan", "initial_furnishing"}, straight off
-    acquisition.purchase_closing_costs.fixed_fees/.percent_of_price, property.percent_improved
+    {"closing_costs_fixed_fees", "closing_costs_percent_of_price", "closing_costs_agent_fee_fraction",
+    "building_fraction", "personal_cash_at_closing", "gift_or_loan", "initial_furnishing"}, straight off
+    acquisition.purchase_closing_costs.fixed_fees/.percent_of_price/.agent_fee_percent_of_price (your agent's fee
+    when you pay it, user 2026-12-08), property.percent_improved
     (the listing sheet's "% Improved", 0-100, returned as a 0-1 building_fraction -- the depreciable
     share), acquisition.personal_cash_at_closing, acquisition.gift_or_loan (0 when scenario.gift_or_loan is off:
     the amount is kept in the inputs but not used), acquisition.initial_furnishing respectively.
@@ -374,6 +375,9 @@ def get_acquisition_inputs(deck: dict[str, Any]) -> dict[str, float]:
         "closing_costs_fixed_fees": _number(_constant(closing_costs["fixed_fees"]), f"{where}.purchase_closing_costs.fixed_fees", minimum=0),
         "closing_costs_percent_of_price": _fraction(_constant(closing_costs["percent_of_price"]),
                                                     f"{where}.purchase_closing_costs.percent_of_price", upper_inclusive=False),
+        "closing_costs_agent_fee_fraction": _fraction(_constant(closing_costs["agent_fee_percent_of_price"]),
+                                                      f"{where}.purchase_closing_costs.agent_fee_percent_of_price",
+                                                      upper_inclusive=False),
         "building_fraction": _fraction(_constant(deck["property"]["percent_improved"]), "property.percent_improved",
                                        upper=100) / 100,
         "personal_cash_at_closing": _number(_constant(acquisition["personal_cash_at_closing"]), f"{where}.personal_cash_at_closing", minimum=0),
