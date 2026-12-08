@@ -133,7 +133,9 @@ def get_scenario_options(deck: dict[str, Any]) -> dict[str, Any]:
     "rent_and_invest" = rent a place to live and invest the cash; "invest_only" = your housing doesn't change either
     way, so the other side only invests the cash -- no lease, and the buy side has no alternate lodging),
     "gift_or_loan" (bool: acquisition.gift_or_loan money is part of the purchase), "rental_property" (bool: the
-    property is rented out; off = no rental income, no managers, no rental fits)}."""
+    property is rented out; off = no rental income, no managers, no rental fits), "main_home" (bool: you'd live there
+    as your main home -- only possible with the property's state as your tax home, so it applies to the comparisons
+    with that tax home state; user 2026-12-08: it used to be implied by the tax home state alone)}."""
     scenario = deck["scenario"]
     comparison = _constant(scenario["comparison"])
     if comparison in SCENARIO_COMPARISONS_PLANNED:
@@ -141,7 +143,7 @@ def get_scenario_options(deck: dict[str, Any]) -> dict[str, Any]:
     if comparison not in SCENARIO_COMPARISONS:
         raise ValueError(f"scenario.comparison: must be one of {', '.join(SCENARIO_COMPARISONS)}, got {comparison!r}")
     options: dict[str, Any] = {"comparison": comparison}
-    for name in ("gift_or_loan", "rental_property"):
+    for name in ("gift_or_loan", "rental_property", "main_home"):
         value = _constant(scenario[name])
         if not isinstance(value, bool):
             raise ValueError(f"scenario.{name}: must be true or false, got {value!r}")
@@ -219,10 +221,11 @@ def get_scenarios(deck: dict[str, Any]) -> list[dict[str, Any]]:
     gift_or_loan_repaid_at_sale (bool; only when scenario.gift_or_loan is on) x rental_manager (a name from
     rental_operations.managers; only when scenario.rental_property is on) x personal_use_plan (a name from
     personal_use.plans) -- into the full cartesian product of buy scenarios. Each dict also carries the fixed
-    choices (comparison, gift_or_loan, rental_property) and property_state, e.g.:
+    choices (comparison, gift_or_loan, rental_property), property_state and main_home (scenario.main_home AND this
+    tax home state is the property's state), e.g.:
 
         {"alternative": "buy", "comparison": "rent_and_invest", "closing_date": "2026-10", "closing_month": 10,
-         "closing_year": 2026, "horizon_months": 60, "residency_state": "FL", "property_state": "CO",
+         "closing_year": 2026, "horizon_months": 60, "residency_state": "FL", "property_state": "CO", "main_home": False,
          "purchase_price": 375000, "gift_or_loan": True, "gift_or_loan_repaid_at_sale": True,
          "rental_property": True, "rental_manager": "company_b", "personal_use_plan": "ski_and_summer"}
 
@@ -242,6 +245,9 @@ def get_scenarios(deck: dict[str, Any]) -> list[dict[str, Any]]:
         raise ValueError(f"scenario.residency_state: must list states with tax data ({', '.join(states_with_data)}), "
                          f"got {residency_states!r}")
     _distinct(residency_states, "scenario.residency_state")
+    if options["main_home"] and property_state not in residency_states:
+        raise ValueError(f"scenario.main_home: a main home needs {property_state} (the property's state) as a tax home "
+                         "state; add it under tax home state, or switch Your main home off")
     prices = _sweep(scenario["purchase_price"])
     if not prices:
         raise ValueError("scenario.purchase_price: must list at least one price")
@@ -284,6 +290,7 @@ def get_scenarios(deck: dict[str, Any]) -> list[dict[str, Any]]:
             "horizon_months": horizon_months,
             "residency_state": residency_state,
             "property_state": property_state,
+            "main_home": options["main_home"] and residency_state == property_state,
             "purchase_price": purchase_price,
             "gift_or_loan": options["gift_or_loan"],
             "gift_or_loan_repaid_at_sale": repaid,
@@ -387,25 +394,71 @@ def get_acquisition_inputs(deck: dict[str, Any]) -> dict[str, float]:
     }
 
 
-def get_financing_inputs(deck: dict[str, Any]) -> dict[str, float | int]:
+LOAN_CLASSES = ("primary_residence", "second_home", "investment")
+SELF_MANAGED_LOAN_CLASSES = ("second_home", "investment")
+# fixed: an ordinary amortizing loan at the loan type's rate; interest_only: interest-only for the first years, then
+# amortizing over the rest of the term; dscr: an investor loan qualified on the rental's income (rentals that aren't
+# your main home only). An adjustable rate (arm) is shown in the GUI but not built.
+LOAN_PRODUCTS = ("fixed", "interest_only", "dscr")
+LOAN_PRODUCTS_PLANNED = ("arm",)
+
+
+def get_financing_inputs(deck: dict[str, Any]) -> dict[str, Any]:
     """Unwraps `financing`'s own `kind: constant` fields to plain values. Returns
     {"mortgage_rate_primary_residence", "mortgage_rate_second_home", "mortgage_rate_investment",
-    "non_warrantable_premium", "loan_term_years"}, straight off financing.mortgage_rate's three
-    sub-fields, financing.non_warrantable_premium, financing.loan_term_years respectively.
-    loan_occupancy_class itself is DERIVED, not read here -- see
-    classification.get_loan_occupancy_class."""
+    "non_warrantable_premium", "loan_term_years", "self_managed_rental_loan", "loan_product",
+    "interest_only_years", "interest_only_rate_premium", "dscr_rate", "dscr_interest_only_years", "dscr_min_ratio",
+    "points", "pmi_annual_rate"}. loan_occupancy_class itself is DERIVED, not read here -- see
+    classification.get_loan_occupancy_class; which product a comparison gets is classification.get_loan_product.
+    A DSCR loan is refused when no comparison can have one (the property isn't rented out, or every comparison is your
+    main home)."""
 
     financing = deck["financing"]
     mortgage_rate = financing["mortgage_rate"]
     rates = {name: _number(_constant(mortgage_rate[name]), f"financing.mortgage_rate.{name}", minimum=0, below=1)
-             for name in ("primary_residence", "second_home", "investment")}
+             for name in LOAN_CLASSES}
+    term = _whole(_constant(financing["loan_term_years"]), "financing.loan_term_years", minimum=1, maximum=50)
+    self_managed = _constant(financing["self_managed_rental_loan"])
+    if self_managed not in SELF_MANAGED_LOAN_CLASSES:
+        raise ValueError(f"financing.self_managed_rental_loan: must be one of {', '.join(SELF_MANAGED_LOAN_CLASSES)}, "
+                         f"got {self_managed!r}")
+    product = _constant(financing["loan_product"])
+    if product in LOAN_PRODUCTS_PLANNED:
+        raise ValueError(f"financing.loan_product: {product!r} isn't built yet; pick one of {', '.join(LOAN_PRODUCTS)}")
+    if product not in LOAN_PRODUCTS:
+        raise ValueError(f"financing.loan_product: must be one of {', '.join(LOAN_PRODUCTS)}, got {product!r}")
+    interest_only, dscr = financing["interest_only"], financing["dscr"]
+    io_years = _whole(_constant(interest_only["years"]), "financing.interest_only.years", minimum=1, maximum=term - 1) \
+        if product == "interest_only" else _whole(_constant(interest_only["years"]), "financing.interest_only.years")
+    dscr_io_years = _whole(_constant(dscr["interest_only_years"]), "financing.dscr.interest_only_years",
+                           maximum=max(term - 1, 0))
+    if product == "dscr":
+        options = get_scenario_options(deck)
+        if not options["rental_property"]:
+            raise ValueError("financing.loan_product: a DSCR loan is for a property you rent out; switch Rental property "
+                             "on, or pick another loan")
+        property_state = get_property_location(deck)["state"]
+        if options["main_home"] and all(r == property_state for r in _sweep(deck["scenario"]["residency_state"])):
+            raise ValueError("financing.loan_product: a DSCR loan isn't for your main home, and every comparison is your "
+                             "main home; pick another loan")
     return {
         "mortgage_rate_primary_residence": rates["primary_residence"],
         "mortgage_rate_second_home": rates["second_home"],
         "mortgage_rate_investment": rates["investment"],
         "non_warrantable_premium": _number(_constant(financing["non_warrantable_premium"]),
                                            "financing.non_warrantable_premium", minimum=0, below=1),
-        "loan_term_years": _whole(_constant(financing["loan_term_years"]), "financing.loan_term_years", minimum=1, maximum=50),
+        "loan_term_years": term,
+        "self_managed_rental_loan": self_managed,
+        "loan_product": product,
+        "interest_only_years": io_years,
+        "interest_only_rate_premium": _number(_constant(interest_only["rate_premium"]),
+                                              "financing.interest_only.rate_premium", minimum=0, below=1),
+        "dscr_rate": _number(_constant(dscr["rate"]), "financing.dscr.rate", minimum=0, below=1),
+        "dscr_interest_only_years": dscr_io_years,
+        "dscr_min_ratio": _number(_constant(dscr["min_ratio"]), "financing.dscr.min_ratio", minimum=0, below=10),
+        "points": _fraction(_constant(financing["points"]), "financing.points", upper=0.2),
+        "pmi_annual_rate": _number(_constant(financing["pmi_annual_rate"]), "financing.pmi_annual_rate", minimum=0,
+                                   below=0.1),
     }
 
 
@@ -1308,35 +1361,115 @@ DECK_VALIDATORS: tuple[tuple[str, Callable[[dict[str, Any]], Any]], ...] = (
 
 def input_warnings(deck: dict[str, Any]) -> list[dict[str, str]]:
     """Things worth knowing BEFORE a run that don't stop it, as [{"path", "message"}] (the GUI shows them beside
-    the fields and above Run). Today: the tax-residency check (user design 2026-12-07: warn, never change or skip
-    anything). A personal-use plan whose nights in the property reach the property state's statutory-residency days
-    (e.g. Colorado: 183) makes any OTHER tax home doubtful for that plan. The program only knows a lower bound on
-    your days in the state (nights in the property; other days there count too, and domicile is a separate test),
-    so it can't decide residency for you. Runs show the same combinations with a badge (taxes.py's flag). Invalid
-    inputs give no warnings (their errors come first)."""
+    the fields and above Run): _residency_warnings, _main_home_warnings and _down_payment_warnings. Invalid inputs
+    give no warnings (their errors come first)."""
+    out: list[dict[str, str]] = []
+    for check in (_residency_warnings, _main_home_warnings, _down_payment_warnings):
+        try:
+            out += check(deck)
+        except Exception:  # noqa: BLE001 -- invalid inputs: their errors are reported by validate_deck
+            pass
+    return out
+
+
+def _residency_warnings(deck: dict[str, Any]) -> list[dict[str, str]]:
+    """The tax-residency check (user design 2026-12-07: warn, never change or skip anything). A personal-use plan
+    whose nights in the property reach the property state's statutory-residency days (e.g. Colorado: 183) makes any
+    OTHER tax home doubtful for that plan. The program only knows a lower bound on your days in the state (nights in
+    the property; other days there count too, and domicile is a separate test), so it can't decide residency for
+    you. Runs show the same combinations with a badge (taxes.py's flag)."""
     from condobuyuq2026.jurisdictions import load_tax_jurisdiction  # here: jurisdictions loads layers on demand
 
-    try:
-        location = get_property_location(deck)
-        homes = [r for r in _sweep(deck["scenario"]["residency_state"]) if r != location["state"]]
-        plans = _sweep(deck["scenario"]["personal_use_plan"])
-        if not homes or not plans:
-            return []
-        layer = load_tax_jurisdiction(location, location["state"]).property_state
-        limit = layer.statutory_residency_days
-        if limit is None:
-            return []
-        out = []
-        for plan in plans:
-            days = get_annual_personal_days(deck, plan)
-            if days >= limit:
-                out.append({"path": "scenario.residency_state", "message": (
-                    f"Plan {plan}: {days:g} nights a year in {layer.name}, and {layer.name} counts {limit:g} or more "
-                    f"days as a resident, so {' and '.join(homes)} as your tax home is doubtful with this plan. "
-                    "Those results get a badge.")})
-        return out
-    except Exception:  # noqa: BLE001 -- invalid inputs: their errors are reported by validate_deck
+    location = get_property_location(deck)
+    homes = [r for r in _sweep(deck["scenario"]["residency_state"]) if r != location["state"]]
+    plans = _sweep(deck["scenario"]["personal_use_plan"])
+    if not homes or not plans:
         return []
+    layer = load_tax_jurisdiction(location, location["state"]).property_state
+    limit = layer.statutory_residency_days
+    if limit is None:
+        return []
+    out = []
+    for plan in plans:
+        days = get_annual_personal_days(deck, plan)
+        if days >= limit:
+            out.append({"path": "scenario.residency_state", "message": (
+                f"Plan {plan}: {days:g} nights a year in {layer.name}, and {layer.name} counts {limit:g} or more "
+                f"days as a resident, so {' and '.join(homes)} as your tax home is doubtful with this plan. "
+                "Those results get a badge.")})
+    return out
+
+
+MAIN_HOME_MIN_DAYS = 183  # a main home is where you live most of the year
+
+
+def _main_home_warnings(deck: dict[str, Any]) -> list[dict[str, str]]:
+    """scenario.main_home with a personal-use plan of fewer than MAIN_HOME_MIN_DAYS nights a year: lenders (a main-
+    home loan expects you to live there) and the home-sale exclusion (2 of the last 5 years lived in) both doubt it."""
+    if not get_scenario_options(deck)["main_home"]:
+        return []
+    out = []
+    for plan in _sweep(deck["scenario"]["personal_use_plan"]):
+        days = get_annual_personal_days(deck, plan)
+        if days < MAIN_HOME_MIN_DAYS:
+            out.append({"path": "scenario.main_home", "message": (
+                f"Plan {plan}: {days:g} nights a year there. A main home is where you live most of the year; with this "
+                "plan a lender may not give a main-home loan, and the home-sale tax exclusion may not apply.")})
+    return out
+
+
+def loan_classes_and_products(deck: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Every (tax home state, loan type, loan product) the comparisons can have -- the same rules as
+    classification.get_loan_occupancy_class / get_loan_product, for checks before a run."""
+    options = get_scenario_options(deck)
+    financing = get_financing_inputs(deck)
+    property_state = get_property_location(deck)["state"]
+    managers = {m["name"]: m["managed_by"] for m in get_rental_managers(deck)} if options["rental_property"] else {}
+    out = []
+    for residency in _sweep(deck["scenario"]["residency_state"]):
+        main_home = options["main_home"] and residency == property_state
+        if main_home:
+            classes = ["primary_residence"]
+        elif not options["rental_property"]:
+            classes = ["second_home"]
+        else:
+            classes = sorted({"investment" if managers[name] == "company" else financing["self_managed_rental_loan"]
+                              for name in _sweep(deck["scenario"]["rental_manager"])})
+        product = financing["loan_product"]
+        if product == "dscr" and (main_home or not options["rental_property"]):
+            product = "fixed"
+        out += [(residency, loan_class, product) for loan_class in classes]
+    return out
+
+
+def _down_payment_warnings(deck: dict[str, Any]) -> list[dict[str, str]]:
+    """A down payment (1 - loan / price) below the usual lender minimum for a loan the comparisons can have
+    (financing.MIN_DOWN_PAYMENT), per price."""
+    from condobuyuq2026.acquisition import loan_for_price
+    from condobuyuq2026.financing import LOAN_PRODUCT_NAMES, LOAN_TYPE_NAMES, MIN_DOWN_PAYMENT
+
+    acquisition = get_acquisition_inputs(deck)
+    points = float(get_financing_inputs(deck)["points"])
+    cash = acquisition["personal_cash_at_closing"] + acquisition["gift_or_loan"]
+    out, seen = [], set()
+    for _, loan_class, product in loan_classes_and_products(deck):
+        minimum = MIN_DOWN_PAYMENT.get((product, loan_class))
+        if minimum is None or (loan_class, product) in seen:
+            continue
+        seen.add((loan_class, product))
+        short = []
+        for price in _sweep(deck["scenario"]["purchase_price"]):
+            closing = (acquisition["closing_costs_fixed_fees"] + (acquisition["closing_costs_percent_of_price"]
+                       + acquisition["closing_costs_agent_fee_fraction"]) * price)
+            down = 1 - loan_for_price(price, closing, cash, points) / price
+            if down < minimum - 1e-9:
+                short.append(f"${price:,.0f} ({down:.1%})")
+        if short:
+            out.append({"path": "acquisition.personal_cash_at_closing", "message": (
+                f"Down payment below the usual {minimum:.0%} for a {LOAN_PRODUCT_NAMES[product]} "
+                f"{LOAN_TYPE_NAMES[loan_class]} loan at {', '.join(short)}: a lender may not approve it. "
+                "(Down payment = 1 − loan ÷ price; the closing costs and points are in the loan here.)")})
+    return out
 
 
 _FIELD_PATH = re.compile(r"([A-Za-z_]\w*(?:\.\w+|\[\d+\])+)")

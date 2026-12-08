@@ -174,7 +174,8 @@ it's a menu at the top. These are the same sections as in the [Input reference](
 - **Show technical names** (under the list) adds each field's name in the code and its kind. Your browser remembers
   the choice.
 - **Quick check**, at the end of most sections, shows key numbers worked out from your entries. They're approximate:
-  the run does the real math. **Show the details** opens the tables.
+  the run does the real math. **Show the details** opens the longer tables (the Mortgage section shows its table
+  open: it's the whole check).
 - The property's fixed facts (the street address, where it is, the listing sheet, the assessor's values by year and
   the tax rates, the HOA dues and the once-a-year charge's month, the heating type) are entered once, under
   **Property information**, and used everywhere they're needed. Its property-tax part starts with a short note on
@@ -313,7 +314,9 @@ garbage out. Four layers, from earliest to latest:
    plus closing costs, i.e. a negative loan; gas heating, which isn't supported yet). They stop the run with a
    message, and the run is marked failed.
 
-**Warnings** don't block anything. Layer 2 also gives one today: a personal-use plan with at least as many nights
+**Warnings** don't block anything. Layer 2 gives three today. **Down payment**: below the usual lender minimum
+for a loan your comparisons can have ([4.5](#45-financing)). **Main home**: `main_home` on with a plan of fewer than
+183 nights a year there. **Residency**: a personal-use plan with at least as many nights
 a year as the property state's residency limit (Colorado: 183), while your tax home state is a different one. That
 state may treat you as a resident, and its income tax would then apply to all your income. The run doesn't change
 your choice or skip the comparison; it says so under the field and above Run, and marks those results
@@ -361,7 +364,7 @@ blocks a run.
 
 ### 4.1 Scenario (every sweep lives here)
 
-What buying is compared with, two switches, and every sweep. The full run is the cross product closing_date ×
+What buying is compared with, three switches, and every sweep. The full run is the cross product closing_date ×
 horizon_months × residency_state × purchase_price × gift_or_loan_repaid_at_sale (only with the gift or loan on) ×
 rental_manager (only with the rental on) × personal_use_plan. Watch the count: each way of buying takes about the
 same run time (the Run tab shows the count).
@@ -369,7 +372,8 @@ same run time (the Run tab shows the count).
 | Field | Kind | Enter | Notes |
 |---|---|---|---|
 | `comparison` | constant | `rent_and_invest` or `invest_only` | **The other side** of every comparison. `rent_and_invest`: you rent a comparable place (section 10) and invest your own cash (section 11); if you buy, you pay for other lodging when you're not in the property (section 8). `invest_only`: you only invest the cash; there is no lease and no other lodging on either side, so the comparison is the property against the investments alone. Comparing two properties (`another_property`) is planned; the GUI shows it greyed out. |
-| `rental_property` | constant | `true` / `false` | **Rent it out** when you're not using it. Off: no rental income, no manager, the property is a second home (or your main home, see [4.5](#45-financing)) for the loan and personal-use for taxes; section 7 and `rental_manager` are unused. |
+| `rental_property` | constant | `true` / `false` | **Rent it out** when you're not using it. Off: no rental income, no manager, the property is a second home for the loan (or your main home, with `main_home` on) and personal-use for taxes; section 7 and `rental_manager` are unused. |
+| `main_home` | constant | `true` / `false` | **Your main home**: you'd live there most of the year. It needs the property's state among the tax home states (a run won't start otherwise), and applies only to the comparisons whose tax home is that state (a Florida tax home can't have a Colorado main home). Such a comparison gets a main-home loan (the lowest rate and down payment, [4.5](#45-financing)), deducts loan points at once, and can use the home-sale exclusion (§121) at the sale. A plan with fewer than 183 nights a year there is warned about: a lender, or the IRS, may not accept it as your main home. Off (the default): a second home or an investment, as before. |
 | `gift_or_loan` | constant | `true` / `false` | **A gift or 0% loan** toward the purchase (from family, say). Off: `acquisition.gift_or_loan` and `gift_or_loan_repaid_at_sale` are unused (counted as 0). |
 | `purchase_price` | sweep | whole USD > 0 | The real purchase-price input. |
 | `horizon_months` | sweep | whole months, 1–600 (the GUI takes years and months) | The holding time, from closing to the sale. **Both sides always cash out at the end, and both are taxed** (not a toggle): you sell the property, the other side sells its portfolio. Taxing both is what makes the comparison fair; otherwise the side that never realizes its gains looks better. A time that isn't whole years ends with a **short final year** ([5.3](#53-scenarios)). The models are built out to the longest time, rounded up to whole years. |
@@ -437,7 +441,7 @@ fitting them to your own rental and utility history (with plots) is a planned re
 | Field | Enter | Notes |
 |---|---|---|
 | `purchase_closing_costs.fixed_fees` | USD ≥ 0 | Buy-side costs that don't scale with price: title insurance, escrow, recording, attorney fees. ("Purchase" keeps it distinct from section 12's selling costs.) |
-| `purchase_closing_costs.percent_of_price` | fraction, 0 ≤ x < 1 (0.015 = 1.5%) | Costs that scale with price: loan origination points, any transfer tax. No property-tax proration credit is modeled (see [Assumptions](#7-assumptions-and-implementation-choices)). |
+| `purchase_closing_costs.percent_of_price` | fraction, 0 ≤ x < 1 (0.015 = 1.5%) | Costs that scale with price, such as any transfer tax. Loan points are entered under [4.5](#45-financing). No property-tax proration credit is modeled (see [Assumptions](#7-assumptions-and-implementation-choices)). |
 | `purchase_closing_costs.agent_fee_percent_of_price` | fraction, 0 ≤ x < 1 (0.025 = 2.5%) | **Your agent's fee**, when you pay your own (buyer's) agent; 0 when the seller pays it. Since 2024 buyers often agree this pay directly. Added to the closing costs, so it's part of the loan math and of the tax basis (it lowers the taxable gain at the sale, and the building's share is depreciated), which is how an agent's fee is treated. |
 | `personal_cash_at_closing` | USD ≥ 0 | **Your own** money toward closing (the down payment, not the gift or loan). This is also exactly what the other side invests: your own cash wouldn't disappear if you didn't buy. |
 | `gift_or_loan` | USD ≥ 0 | With `scenario.gift_or_loan` on: money toward closing at no interest (a gift, or a 0% loan from family). It lowers the mortgage. Whether it's repaid at the sale is a section 1 sweep. Never invested on the other side (it exists only to fund a purchase). Off: counted as 0. |
@@ -446,23 +450,64 @@ fitting them to your own rental and utility history (with plots) is a planned re
 (The building's share of the value, `percent_improved`, is in [4.1b](#41b-property-information).)
 
 Derived: closing costs = fixed fees + (percent of price + agent's fee) × price; total cash outlay = personal cash +
-gift or loan; **loan = price + closing costs − total cash outlay**
-(it can't be negative: a run stops if your cash exceeds price plus closing costs).
+gift or loan; **loan = (price + closing costs − total cash outlay) / (1 − points)**: the points are paid out of the
+loan, so it grows to cover them (it can't be negative: a run stops if your cash exceeds price plus closing costs).
+A down payment (1 − loan / price) below the lender's usual minimum ([4.5](#45-financing)) is warned about under
+`personal_cash_at_closing`.
 
 ### 4.5 Financing
 
-The **loan occupancy class** is derived, not entered (it's a lender's term; the tax code's own classification is
-the tax use class, decided by day counts):
-- `primary_residence` only if your residency state equals the property state (a Colorado resident living in the
-  Colorado property). A Florida resident can never be primary, however many days spent there.
-- Otherwise `second_home` if the property isn't rented out (`rental_property` off) or the scenario's manager is
-  `managed_by: self` (you occupy it part of the year, no rental program controlling who stays), or `investment` if
-  `managed_by: company` (a short-term rental run through a property manager almost always is).
+**The loan type** (the lender's occupancy class) is derived, not entered (the tax code's own classification is the
+tax use class, decided by day counts). For each comparison:
+- `primary_residence` (main home) only with `scenario.main_home` on **and** a tax home state equal to the
+  property's state. A Florida tax home never gets a Colorado main-home loan, however many nights you spend there.
+- Otherwise, not rented out (`rental_property` off): `second_home`.
+- Otherwise, rented through a company (`managed_by: company`): `investment`.
+- Otherwise, managed yourself: `self_managed_rental_loan` (`second_home` or `investment`; ask your lender).
+
+**The kind of loan** (`loan_product`) is chosen once for every comparison:
+- `fixed`: an ordinary fixed-rate loan at the loan type's rate.
+- `interest_only`: interest only for `interest_only.years`, then principal and interest over the rest of the term
+  (a higher payment). Rate: the loan type's rate + `interest_only.rate_premium`.
+- `dscr`: an investor loan qualified on the rental's income instead of yours, at `dscr.rate`. Only for a rental: a
+  comparison that's your main home (or a property that isn't rented out) gets `fixed` instead; a run won't start if
+  no comparison can have a DSCR loan. The results warn when the first year's expected rent is below
+  `dscr.min_ratio` × (principal and interest + property tax + insurance + HOA dues), the lender's usual test.
+- An adjustable rate (ARM) and refinancing are not modeled (the Mortgage page shows them greyed out).
+
+`non_warrantable_premium` is added to every rate. Results show each comparison's loan (e.g. "investment loan ·
+fixed-rate · 7.25%").
+
+**Points** (a fraction of the loan) are paid at closing out of the loan (so the loan grows: [4.4](#44-acquisition));
+they aren't a closing cost and aren't in the tax basis. They're deducted as mortgage interest: all in the first year
+for your main home; otherwise spread evenly over the term, with what's left deducted at the sale.
+
+**Mortgage insurance (PMI)**, fixed-rate loans only: when the loan is more than 80% of the price,
+`pmi_annual_rate` × the loan a year, charged monthly until the balance falls to 78% of the price (the automatic
+cancellation point). Interest-only and DSCR loans need 20% down, so they don't carry it. Its tax: the rental share is
+a rental expense; the personal share is an itemized deduction from 2026 (the 2025 law, OBBBA), reduced by 10% for
+each $1,000 of income over $100,000.
+
+**Down payment.** A down payment below the usual lender minimum is warned about, never refused (lenders differ):
+
+| Loan | Main home | Second home | Investment |
+|---|---|---|---|
+| Fixed-rate | 3% | 10% | 15% |
+| Interest-only, DSCR | 20% | 20% | 20% |
 
 | Field | Enter | Notes |
 |---|---|---|
-| `mortgage_rate.primary_residence`, `.second_home`, `.investment` | annual fraction, 0 ≤ x < 1 | One rate per class; confirm with a real lender. A half-year rental schedule may push even a self-managed property into investment pricing. An investment (managed rental) rate is typically 0.5–1 point over a second-home rate. |
-| `non_warrantable_premium` | fraction, 0 ≤ x < 1 | Added on top of the applicable rate if the property is a condo in a project that isn't warrantable (Fannie/Freddie-eligible); 0 if it is (the common case; confirm with the HOA or a lender). |
+| `mortgage_rate.primary_residence`, `.second_home`, `.investment` | annual fraction, 0 ≤ x < 1 | One rate per loan type; confirm with a real lender. An investment rate is typically 0.5–1 point over a second-home rate. The GUI shows only the rates your comparisons use. |
+| `self_managed_rental_loan` | `second_home` or `investment` | The loan type for a rental you manage yourself. A lender may call even a self-managed rental an investment if it's rented much of the year. |
+| `loan_product` | `fixed`, `interest_only` or `dscr` | The kind of loan, above. |
+| `interest_only.years` | whole years, 1 to term − 1 | With `interest_only`: how long the payment is interest only. |
+| `interest_only.rate_premium` | annual fraction, 0 ≤ x < 1 | With `interest_only`: added to the loan type's rate. |
+| `dscr.rate` | annual fraction, 0 ≤ x < 1 | With `dscr`: the loan's rate (replaces the loan type's rate). |
+| `dscr.interest_only_years` | whole years, 0 to term − 1 | With `dscr`: an interest-only start (0 = none). |
+| `dscr.min_ratio` | number, 0 ≤ x < 10 (typically 1.0–1.25) | With `dscr`: the lender's rent-to-payment minimum, for the warning above. |
+| `points` | fraction of the loan, 0–0.2 (0.01 = 1 point) | Paid at closing to buy down the rate (enter the rate you get with them). |
+| `pmi_annual_rate` | annual fraction, 0 ≤ x < 0.1 (0.005 = 0.5%) | Mortgage insurance, above. Typically 0.3–1.5% a year, depending on your credit and down payment. The GUI greys it out, saying why, when no comparison would pay it (every loan 80% of the price or less, or an interest-only or DSCR loan); the value is kept. |
+| `non_warrantable_premium` | fraction, 0 ≤ x < 1 | Added on top of the rate if the property is a condo in a project that isn't warrantable (Fannie/Freddie-eligible); 0 if it is (the common case; confirm with the HOA or a lender). |
 | `loan_term_years` | whole years, 1–50 | Amortized monthly; the balance left at the horizon is paid off at the sale. |
 
 ### 4.6 Carrying costs
@@ -632,7 +677,7 @@ It can't be renamed or removed; inputs saved before 2026-12-07 get it when they'
 | Field | Enter | Notes |
 |---|---|---|
 | `name` | lowercase letters, digits, `_` | Part of each scenario's name; unique. |
-| `managed_by` | `self` or `company` | Sets the loan occupancy class when the property isn't your primary residence (company → investment, self → second home). |
+| `managed_by` | `self` or `company` | Sets the loan type when the property isn't your main home (company → investment; self → `financing.self_managed_rental_loan`). |
 | `channel_commission_fraction` | fraction, 0 ≤ x < 1 | Booking-channel commissions (Airbnb/VRBO/travel-agent fees) as a fraction of **gross**, if the manager passes them through; taken off first; 0 if the manager's fee already includes them. |
 | `mgmt_fee_fraction` | fraction, 0 ≤ x < 1 | The manager's fee as a fraction of revenue **after** commissions; covers cleaning and platform costs too (no separate line items). 0.25 = the manager keeps 25%; a 50/50 owner split is 0.50. |
 
@@ -892,16 +937,20 @@ dependent ones (rental priors, manager comparison, carrying-cost priors) are bui
 `rent_and_invest`; rental operations give no rented nights with the rental off), and finally the summary across
 scenarios.
 
-**Acquisition.** Closing costs = fixed fees + fraction × price. Total cash outlay = your cash + the gift or loan
-(0 when switched off). Loan = price + closing costs − cash outlay. Furnishing is a separate cash cost at closing.
+**Acquisition.** Closing costs = fixed fees + (fraction + agent's fee) × price. Total cash outlay = your cash + the
+gift or loan (0 when switched off). Loan = (price + closing costs − cash outlay) / (1 − points). Furnishing is a
+separate cash cost at closing.
 
-**Classification.** *Loan occupancy class* (see section 5). *Tax use class* (IRC §280A, thresholds from the federal
+**Classification.** *Main home* (`main_home` on and the tax home is the property's state), *loan type* and *kind of
+loan* ([4.5](#45-financing)). *Tax use class* (IRC §280A, thresholds from the federal
 data): rented ≤ 14 days a year → `personal_use` (rental income is tax-free); else personal days > max(14, 10% of
 rented days) → `mixed_use`; else `rental`. Rented days use the **median** predicted rented nights (a threshold
 rule); the result records your **headroom**, the personal days you could add before crossing into `mixed_use`.
 
-**Financing.** The class's rate (+ non-warrantable premium), amortized monthly over the loan term; the balance left
-at the horizon is paid off at the sale.
+**Financing.** The rate for the loan type and kind of loan (+ non-warrantable premium), amortized monthly over the
+loan term (interest only first, for those loans); PMI while the balance is above 78% of the price; the points'
+deduction schedule; the balance left at the horizon is paid off at the sale. Flags: a down payment below the
+lender's minimum. The mortgage flow in ΔW is the payment plus PMI.
 
 **Carrying costs.** Each cost is a saved projection (monthly or yearly periods, each with its known value,
 projected median and growth uncertainty) that scenarios look up:
@@ -961,7 +1010,8 @@ come out of the tax tables. Details:
   fees are deducted. A loss is **passive** (suspended until the sale) unless the average stay is ≤ 7 nights and you
   materially participate; stays > 7 nights make it a rental activity with the $25,000 allowance (phased out over
   $100k–$150k of income). The personal share of mortgage interest isn't deductible; of property tax, it's an
-  itemized (SALT) deduction.
+  itemized (SALT) deduction. Mortgage interest includes the loan points' deduction; PMI is split like interest
+  (personal share: an itemized deduction from 2026, phased out over $100k of income; see [4.5](#45-financing)).
 - `mixed_use`: deductions capped at rental income in the §280A order (interest/taxes and fees, then operating
   costs, then depreciation); the excess carries forward and is **lost at the sale**.
 - `personal_use`: rental income excluded; interest and property tax are itemized deductions.
@@ -973,7 +1023,7 @@ come out of the tax tables. Details:
 separate thing). Net equity = sale price − selling costs − mortgage payoff − gift or loan (if on and repaid) − sale tax.
 Sale tax (IRS Pub. 527: the unit is two properties, split by r): the rental part's gain up to the depreciation
 taken is **recapture** (ordinary rates capped at 25%), the rest long-term; held ≤ 12 months, the whole gain is
-short-term; the §121 exclusion only for a primary residence held long enough. A **loss**: the personal part isn't
+short-term; the §121 exclusion only for your main home (`main_home`) held long enough. A **loss**: the personal part isn't
 deductible; the rental part is an ordinary loss (§1231), so a loss-making sale can *save* tax. Suspended passive
 losses are released at the sale; §280A carryforwards are lost. Net equity rises with the price, so its bands are
 **exact** (each band price with its own tax); its mean and spread use a Gauss-Hermite rule over the price
@@ -1024,6 +1074,7 @@ One row per comparison. Values that are the same in every row are listed once ab
 |---|---|
 | `scenario`, `reference_id` | the scenario's label in the code, and which case of the other side it's compared with |
 | `comparison`, `closing_date`, `horizon_months`, ... | the scenario's own swept values (blank where a switch is off) |
+| `loan` | the comparison's loan: type · kind · rate (e.g. "investment loan · fixed-rate · 7.25%") |
 | `residency_doubtful` | the plan's own nights reach the property state's residency limit while your tax home is elsewhere (the **residency?** badge; [4.9](#49-taxes)) |
 | `delta_w_mean`, `delta_w_sd` | ΔW's average and standard deviation |
 | `w_buy_expected`, `w_rent_expected` | each side's expected wealth at the sale (`rent` = the other side) |
@@ -1034,7 +1085,8 @@ One row per comparison. Values that are the same in every row are listed once ab
 
 Shown per run on the Results tab: stale forecast data, forecast models whose band coverage is off, rental-fit
 notes (e.g. a month with one observation), utilities notes, a special-assessment tail above the threshold, tax
-flags, ΔW flags (e.g. Cornish-Fisher not monotone), and the tax-residency notes from the inputs check (with several
+flags, ΔW flags (e.g. Cornish-Fisher not monotone), loan flags (a down payment below the lender's minimum; a
+DSCR loan whose rent doesn't cover the payment), and the tax-residency notes from the inputs check (with several
 closing dates, each warning is listed once).
 
 ### 6.3 Plot types
@@ -1137,9 +1189,10 @@ Bands are the report band (e.g. 10–90%) and the dashed outer band (e.g. 1–99
   out from them yet. The address only names runs and sessions.
 - **A closing after the next reassessment** needs that year's assessor's value, which may not be published yet: the
   run won't start until you enter one (an estimate). Forecasting it instead is a possible refinement.
-- **Loan points are treated as a closing cost**: they go into the tax basis, so they lower the taxable gain at the
-  sale. The tax rules usually let you deduct points instead (over the loan's life for a rental or second home, at
-  once for a main home), which gives the deduction sooner. For typical points the difference is small.
+- **The loan:** an adjustable rate (ARM) and refinancing aren't modeled. The down-payment minimums and the DSCR test
+  are typical lender values, warned about, never enforced; whether a lender approves the loan isn't modeled. PMI is
+  a flat rate on the original loan until the balance alone reaches 78% of the price (a reappraisal that ends it
+  sooner isn't modeled).
 - **Mill levies are entered by hand** from the tax bill: they're set per tax area (fire, water, metro districts),
   so the tax data can't hold one set per town. The state's rules (assessment rates, the value reduction) come from
   the tax data, which is updated by hand in the program's files, not downloaded.
@@ -1303,7 +1356,9 @@ that folder's `README.md`.
   table `property.assessor_values` (the CSV's rows are read in when the session still has the file; its column
   `assessed_value` held the assessor's actual value), dropped `first_reassessment_year` (it follows from the table),
   and added `property.hoa_association_month` (`jan`, as before) and a required `property.address` (old sessions
-  ask for it). An old run's results and plots still show under their old names; re-running one of its
+  ask for it). Added to version 4 since (filled in when read): the agent's fee (0), `scenario.main_home` (on only
+  when the property's state is one of the tax home states, which keeps the old loan rule), and the loan fields of
+  [4.5](#45-financing) (`fixed`, no points, no PMI, self-managed rentals as second homes: the old behavior). An old run's results and plots still show under their old names; re-running one of its
   stages works too.
 - **Git** tracks code, functionality and settings only (including the tax data, the default inputs and the
   examples); everything

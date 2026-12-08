@@ -27,12 +27,12 @@ export function refresh() {
   if (!building) inputsChanged();
 }
 
-// A preview: its key numbers (.stat-row) and checks (.key) always show; its tables fold away.
+// A preview: its key numbers (.stat-row), checks (.key) and anything marked .always show; its other tables fold away.
 function paintPreview({ fn, key, more, body }) {
   const all = el("div");
   fn(all);
   key.textContent = ""; body.textContent = "";
-  [...all.children].forEach((c) => (c.matches(".stat-row, .key, .pill") ? key : body).append(c));
+  [...all.children].forEach((c) => (c.matches(".stat-row, .key, .pill, .always") ? key : body).append(c));
   key.hidden = !key.children.length;
   more.hidden = !body.children.length;
 }
@@ -82,7 +82,7 @@ export function renderSection(sec) {
   // `when` (a section, group or field): shown only while it returns true, e.g. a switch under What to compare.
   const showWhen = (node, when) => { if (when) repaints.push(() => { node.hidden = !when(); }); };
   (sec.groups || []).forEach((g) => {
-    const grp = el("div", "group");
+    const grp = el("div", "group" + (g.muted ? " muted" : ""));
     grp.append(el("h3", "group-title", g.title));
     if (g.intro) grp.append(el("p", "hint group-intro", g.intro));
     const fields = el("div", "fields");

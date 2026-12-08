@@ -85,10 +85,15 @@ def upgrade_case_fields(fields: dict[str, Any]) -> dict[str, Any]:
     """A case's saved fields in today's shape: a run from before 2026-12-07 saved horizon_years, closing_month/
     closing_year and family_loan_repaid_at_sale; this adds horizon_months, closing_date, gift_or_loan_repaid_at_sale
     and the three fixed choices (that run compared with renting, with the loan and renting out on), so a stage can be
-    re-run from it. Today's fields come back unchanged."""
+    re-run from it. A buy case from before 2026-12-08 has no main_home: it was implied by the tax home state being the
+    property's state, so that's what it gets. Today's fields come back unchanged."""
     if "horizon_months" in fields:
-        return fields
+        if "main_home" in fields or fields.get("alternative") != "buy" or "residency_state" not in fields:
+            return fields
+        return {**fields, "main_home": fields["residency_state"] == fields["property_state"]}
     out = dict(fields)
+    if out.get("alternative") == "buy" and "residency_state" in out and "property_state" in out:
+        out.setdefault("main_home", out["residency_state"] == out["property_state"])
     out["horizon_months"] = int(out["horizon_years"]) * 12
     out["closing_date"] = f"{int(out['closing_year']):04d}-{int(out['closing_month']):02d}"
     out.setdefault("comparison", "rent_and_invest")

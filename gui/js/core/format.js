@@ -48,11 +48,13 @@ export const SCENARIO_DIMS = {
   gift_or_loan_repaid_at_sale: ["Gift or 0% loan", (v) => v ? "paid back" : "not paid back"],
   family_loan_repaid_at_sale: ["Gift or 0% loan", (v) => v ? "paid back" : "not paid back"],
   rental_manager: ["Manager", (v) => v === "self" ? "you manage it" : v],
-  personal_use_plan: ["Personal-use plan", (v) => v]
+  personal_use_plan: ["Personal-use plan", (v) => v],
+  loan: ["Loan", (v) => v]
 };
 // Left out of a name unless asked for: the comparison and closing date (usually the same everywhere), and a gift or
 // loan that's paid back (the usual case).
-const quiet = (k, v) => k === "comparison" || k === "closing_date" || (/repaid_at_sale$/.test(k) && v);
+// The loan follows from the tax home state and the manager, so it's left out of names too.
+const quiet = (k, v) => k === "comparison" || k === "closing_date" || k === "loan" || (/repaid_at_sale$/.test(k) && v);
 export const scenarioName = (s, only) => Object.entries(SCENARIO_DIMS)
   .filter(([k]) => s[k] != null && (!only || only.includes(k)) && !(!only && quiet(k, s[k])))
   .map(([k, [, fmt]]) => fmt(s[k])).join(" · ");

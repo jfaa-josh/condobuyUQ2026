@@ -481,3 +481,8 @@ body[data-open="example"] { --open: #4456a6; }
 .manual a, .start-intro a, .help-hits a { color: var(--accent); }
 .start-intro > a { font-weight: 600; text-decoration: none; width: fit-content; }
 .start-intro > a:hover { text-decoration: underline; }
+/* A group of things shown but not built yet (e.g. ARM and refinancing under Mortgage). */
+.group.muted { opacity: 0.55; }
+.field.idle .affix, .field.idle select, .field.idle .lbl { opacity: 0.5; }
+.field.idle > .hint { font-style: italic; }
+.group.muted .plain-value { font-style: italic; }

@@ -22,6 +22,7 @@ from typing import Any
 import pandas as pd
 
 from condobuyuq2026.context import RunContext
+from condobuyuq2026.financing import LOAN_PRODUCT_NAMES, LOAN_TYPE_NAMES, dscr_flags
 from condobuyuq2026.freshness import FORECAST_MODEL_BUILD_SCRIPTS, expected_latest_month, latest_data_month
 from condobuyuq2026.input_deck import (
     get_build_horizon_months,
@@ -35,6 +36,12 @@ from condobuyuq2026.results import scenario_label
 
 SWEPT_FIELDS = ("closing_date", "horizon_months", "residency_state", "purchase_price", "gift_or_loan_repaid_at_sale",
                 "rental_manager", "personal_use_plan")
+
+
+def _loan_words(financing: dict[str, Any]) -> str:
+    """e.g. "investment loan · fixed-rate · 7.25%"."""
+    return (f"{LOAN_TYPE_NAMES[financing['loan_occupancy_class']]} loan · "
+            f"{LOAN_PRODUCT_NAMES[financing.get('loan_product', 'fixed')]} · {round(financing['mortgage_rate'] * 100, 3):g}%")
 
 
 def summary_table(run: dict[str, Any], ctx: RunContext) -> pd.DataFrame:
@@ -51,6 +58,8 @@ def summary_table(run: dict[str, Any], ctx: RunContext) -> pd.DataFrame:
             "comparison": scenario["comparison"],
             **{field: scenario[field] for field in SWEPT_FIELDS},
             "reference_id": scenario["reference_id"],
+            # The loan this comparison gets (classification + financing): type, product and rate, in words.
+            "loan": _loan_words(scenario["financing"]),
             # The property state's statutory-residency test says this tax home is doubtful under this plan (taxes.py).
             "residency_doubtful": bool(scenario["taxes"].get("residency_at_risk", False)),
             "p_buy_beats_rent": dw["p_buy_beats_rent"],
@@ -90,6 +99,8 @@ def collect_warnings(run: dict[str, Any], stale_forecasts: list[str], rental_pri
             warnings.append({"where": where, "message": (
                 f"special_assessment P(more than k_max={special['k_max']})={special['folded_tail_probability']:.1%} "
                 f"> {threshold:.1%}: raise carrying_costs.special_assessment.k_max")})
+        warnings += [{"where": where, "message": flag} for flag in scenario["financing"].get("flags", [])]
+        warnings += [{"where": where, "message": flag} for flag in dscr_flags(scenario, ctx)]
         warnings += [{"where": where, "message": flag} for flag in scenario["taxes"]["flags"]]
         warnings += [{"where": where, "message": flag} for flag in scenario["delta_w"]["flags"]]
     return warnings

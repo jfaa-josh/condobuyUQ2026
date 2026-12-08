@@ -47,7 +47,9 @@ notes:
   - >-
     financing.mortgage_rate.investment: 0.5-1 point over second_home is typical for an STR run by a property
     manager. acquisition.purchase_closing_costs.percent_of_price is 0.0 here; about 1.5% is a typical
-    value. agent_fee_percent_of_price is 0.0: here the seller pays the buyer's agent.
+    value. agent_fee_percent_of_price is 0.0: here the seller pays the buyer's agent. The loan is fixed-rate with no
+    points; the interest-only premium (0.5 point), DSCR rate (7.75%) and PMI rate (0.5% a year, unused: the loan is
+    well under 80% of the price) are typical values for trying the other options, not quotes.
   - >-
     personal_use.plans: ski_and_summer = a ski week (jan), 3 June nights, a summer week (jul) and holidays
     (dec); two_weeks = 14 nights, right at the IRC 280A line (rental class). scenario.gift_or_loan_repaid_at_sale
@@ -67,6 +69,7 @@ inputs:
     comparison: rent_and_invest
     gift_or_loan: true
     rental_property: true
+    main_home: false
     horizon_months: [12, 60, 120]
     residency_state: [FL]
     purchase_price: [375000, 400000]
@@ -107,6 +110,12 @@ inputs:
     gift_or_loan: 100000
   financing:
     mortgage_rate: {primary_residence: 0.0625, second_home: 0.065, investment: 0.0725}
+    self_managed_rental_loan: second_home
+    loan_product: fixed
+    interest_only: {years: 10, rate_premium: 0.005}
+    dscr: {rate: 0.0775, interest_only_years: 0, min_ratio: 1.0}
+    points: 0.0
+    pmi_annual_rate: 0.005
     non_warrantable_premium: 0.0
     loan_term_years: 30
   carrying_costs:

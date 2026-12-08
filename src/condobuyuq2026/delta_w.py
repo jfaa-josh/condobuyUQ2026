@@ -9,7 +9,7 @@ User-level description: README.md, "How ΔW is built".
 BUDGET MATCHING (user decision, 2026-11-25): both households have the same income, and each invests what
 it doesn't spend. The shared savings cancel out of ΔW exactly, so only the monthly spending gap matters:
     D_h = buy spending - rent spending
-        = mortgage P&I + carrying costs + alternate lodging + the condo's income-tax effect
+        = mortgage P&I (and PMI) + carrying costs + alternate lodging + the condo's income-tax effect
           + initial furnishing (h = 0) - net rental income - lease.
 Special assessments are NOT in D (a separate overlay, below). The fund F is SIGNED: D_h > 0 (buying costs
 more that month) moves F toward the rent household, which invests the difference; D_h < 0 moves it toward
@@ -272,11 +272,15 @@ def _flow_terms(scenario: dict[str, Any], factors: _Factors,
     calendar = [MONTH_KEYS[(closing_month - 1 + h) % 12] for h in range(hm)]
     flows: list[tuple[int, float, float, np.ndarray | None, dict[int, float], str]] = []
 
-    # Mortgage P&I: payment k at the end of month k (= start of month k), k = 1..H.
+    # Mortgage P&I plus mortgage insurance (PMI): payment k at the end of month k (= start of month k), k = 1..H.
     schedule = scenario["financing"]["amortization_schedule"]
+    has_pmi = "pmi" in schedule.columns
     for k in range(1, hm + 1):
-        if k in schedule.index and schedule.loc[k, "payment"] > 0:
-            flows.append((k, float(schedule.loc[k, "payment"]), 0.0, None, {}, "mortgage"))
+        if k not in schedule.index:
+            continue
+        paid = float(schedule.loc[k, "payment"]) + (float(schedule.loc[k, "pmi"]) if has_pmi else 0.0)
+        if paid > 0:
+            flows.append((k, paid, 0.0, None, {}, "mortgage"))
 
     # Carrying costs: known part + lognormal part per month (the saved periods, as the stages use them).
     for label, name, scale in CARRYING_ITEMS:

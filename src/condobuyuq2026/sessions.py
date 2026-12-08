@@ -104,7 +104,9 @@ def _v3_to_v4(inputs: dict[str, Any], files: dict[str, bytes] | None = None) -> 
       `files` holds it. first_reassessment_year is dropped (it follows from the table).
     - rental_operations.managers gets the built-in "self" entry (manage it yourself) first, if it has none.
     - acquisition.purchase_closing_costs.agent_fee_percent_of_price, 0 (your agent's fee; added 2026-12-08, before
-      any format-4 session was saved, so format 4 was edited in place)."""
+      any format-4 session was saved, so format 4 was edited in place).
+    - The mortgage rebuild (2026-12-08, also in place; _add_loan_fields): scenario.main_home (on when the property's
+      state is among the tax home states -- what was implied before) and the financing fields."""
     inputs = copy.deepcopy(inputs)
     scenario = inputs.setdefault("scenario", {})
     acquisition = inputs.setdefault("acquisition", {})
@@ -159,6 +161,7 @@ def _v3_to_v4(inputs: dict[str, Any], files: dict[str, bytes] | None = None) -> 
     closing_costs = acquisition.get("purchase_closing_costs")
     if isinstance(closing_costs, dict):
         closing_costs.setdefault("agent_fee_percent_of_price", 0.0)
+    _add_loan_fields(inputs)
     managers = (inputs.get("rental_operations") or {}).get("managers")
     if isinstance(managers, list) and not any(isinstance(m, dict) and m.get("name") == SELF_MANAGER for m in managers):
         managers.insert(0, {"name": SELF_MANAGER, "managed_by": "self", "channel_commission_fraction": 0.0,
@@ -167,6 +170,26 @@ def _v3_to_v4(inputs: dict[str, Any], files: dict[str, bytes] | None = None) -> 
 
 
 SELF_MANAGER = "self"  # the built-in "manage it yourself" rental manager (no management fee)
+# The financing fields added 2026-12-08 and their values for inputs saved before (no change to old results).
+NEW_LOAN_FIELDS = {"self_managed_rental_loan": "second_home", "loan_product": "fixed",
+                   "interest_only": {"years": 10, "rate_premium": 0.005},
+                   "dscr": {"rate": 0.0, "interest_only_years": 0, "min_ratio": 1.0},
+                   "points": 0.0, "pmi_annual_rate": 0.0}
+
+
+def _add_loan_fields(inputs: dict[str, Any]) -> None:
+    """Fills (in place) the 2026-12-08 mortgage fields an older set of plain inputs lacks: scenario.main_home (on when
+    the property's state is one of the tax home states -- before, that alone made it your main home) and
+    NEW_LOAN_FIELDS. Present values are kept."""
+    scenario = inputs.get("scenario")
+    if isinstance(scenario, dict) and "main_home" not in scenario:
+        state = (inputs.get("property") or {}).get("state")
+        scenario["main_home"] = bool(state) and state in (scenario.get("residency_state") or [])
+    financing = inputs.get("financing")
+    if isinstance(financing, dict):
+        for key, value in NEW_LOAN_FIELDS.items():
+            if key not in financing:
+                financing[key] = copy.deepcopy(value)
 MIGRATIONS: dict[int, Callable[..., dict[str, Any]]] = {1: _v1_to_v2, 2: _v2_to_v3, 3: _v3_to_v4}
 NEEDS_FILES = {3}  # migrations that also read the input files stored with the inputs (keyword `files`)
 
@@ -190,7 +213,7 @@ SWEEP_FIELDS = (
     "scenario.gift_or_loan_repaid_at_sale", "scenario.rental_manager", "scenario.personal_use_plan",
 )
 CONSTANT_FIELDS = (
-    "scenario.comparison", "scenario.gift_or_loan", "scenario.rental_property",
+    "scenario.comparison", "scenario.gift_or_loan", "scenario.rental_property", "scenario.main_home",
     "property.address", "property.property_type", "property.bedrooms", "property.bathrooms",
     "property.square_feet", "property.year_built", "property.state", "property.county", "property.municipality",
     "property.percent_improved", "property.assessor_values", "property.hoa_annual_dues",
@@ -199,6 +222,9 @@ CONSTANT_FIELDS = (
     "acquisition.purchase_closing_costs.agent_fee_percent_of_price", "acquisition.personal_cash_at_closing", "acquisition.gift_or_loan",
     "acquisition.initial_furnishing", "financing.mortgage_rate.primary_residence",
     "financing.mortgage_rate.second_home", "financing.mortgage_rate.investment",
+    "financing.self_managed_rental_loan", "financing.loan_product", "financing.interest_only.years",
+    "financing.interest_only.rate_premium", "financing.dscr.rate", "financing.dscr.interest_only_years",
+    "financing.dscr.min_ratio", "financing.points", "financing.pmi_annual_rate",
     "financing.non_warrantable_premium", "financing.loan_term_years",
     "rental_operations.occupancy_adr_correlation", "rental_operations.adr_growth_latent",
     "personal_use.alternate_lodging_cost_by_month", "personal_use.alternate_lodging_growth_latent",
@@ -324,13 +350,19 @@ def migrate_deck(deck: dict[str, Any], files: dict[str, bytes] | None = None) ->
     opening its inputs, still works. Runs never recorded their format version; the shape tells it apart. `files`:
     the input files it named (the old assessor's-values CSV becomes rows of property.assessor_values).
     Also upgrades runs made by the first draft of format 4 (2026-12-07, never released: property.assessed_value /
-    assessment_history_file instead of property.assessor_values; no agent fee, added 2026-12-08)."""
+    assessment_history_file instead of property.assessor_values) and format-4 runs from before 2026-12-08 (no agent
+    fee, no main_home or new financing fields: filled so the old results don't change)."""
     if isinstance(deck, dict) and "property" not in deck and isinstance(deck.get("scenario"), dict):
         return to_deck(migrate_inputs(from_deck(deck), 3, files))
     closing_costs = ((deck.get("acquisition") if isinstance(deck, dict) else None) or {}).get("purchase_closing_costs")
     if isinstance(closing_costs, dict) and "agent_fee_percent_of_price" not in closing_costs:
         deck = copy.deepcopy(deck)
         deck["acquisition"]["purchase_closing_costs"]["agent_fee_percent_of_price"] = {"kind": "constant", "value": 0.0}
+    financing = deck.get("financing") if isinstance(deck, dict) else None
+    if isinstance(financing, dict) and "loan_product" not in financing and "assessor_values" in (deck.get("property") or {}):
+        inputs = from_deck(deck)
+        _add_loan_fields(inputs)
+        deck = to_deck(inputs)
     prop = deck.get("property") if isinstance(deck, dict) else None
     if isinstance(prop, dict) and "assessor_values" not in prop and "assessed_value" in prop:
         inputs = from_deck(deck)
@@ -341,6 +373,7 @@ def migrate_deck(deck: dict[str, Any], files: dict[str, bytes] | None = None) ->
                                                         p.pop("assessment_history_file", None), files)
         p.setdefault("hoa_association_month", "jan")
         market_value.pop("first_reassessment_year", None)
+        _add_loan_fields(inputs)
         return to_deck(inputs)
     return deck
 

@@ -159,7 +159,7 @@ export function goToNextProblem() {
 }
 
 export function paintErrors() {
-  document.querySelectorAll(".f-err.srv, .f-warn, .errc").forEach((n) => n.remove());
+  document.querySelectorAll(".f-err.srv, .f-warn.srv, .errc").forEach((n) => n.remove());
   // Each list is rebuilt; an opened one stays open.
   const open = new Set([...document.querySelectorAll(".check-list details[open]")].map((d) => d.closest(".page").dataset.page));
   document.querySelectorAll(".check-list").forEach((n) => { n.textContent = ""; n.className = "check-list"; });
@@ -179,7 +179,7 @@ export function paintErrors() {
   });
   // Warnings: under their field, never counted (they don't block anything).
   const idx = fieldIndex();
-  (srv.warnings || []).forEach((w) => { const field = w.path ? fieldFor(w.path, idx) : null; if (field) field.append(el("div", "f-warn", w.message)); });
+  (srv.warnings || []).forEach((w) => { const field = w.path ? fieldFor(w.path, idx) : null; if (field) field.append(el("div", "f-warn srv", w.message)); });
   const badge = (a, n) => {
     if (!a) return;
     if (n.fix) { const c = el("span", "errc", String(n.fix)); c.title = n.fix + " to fix"; a.append(c); }

@@ -16,7 +16,13 @@ from __future__ import annotations
 from typing import Any
 
 from condobuyuq2026.context import RunContext
-from condobuyuq2026.input_deck import get_acquisition_inputs
+from condobuyuq2026.input_deck import get_acquisition_inputs, get_financing_inputs
+
+
+def loan_for_price(purchase_price: float, closing_costs_total: float, total_cash_outlay: float, points: float) -> float:
+    """The loan amount: price + closing costs - cash, grossed up for loan points (financing.points, a fraction of the
+    LOAN, paid at closing and financed like the closing costs): L = base + points x L -> L = base / (1 - points)."""
+    return (purchase_price + closing_costs_total - total_cash_outlay) / (1 - points)
 
 
 def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict[str, float]:
@@ -36,8 +42,10 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
       in at closing. This is the single reported cash figure; used by
       scenarios.get_scenario_set only to dedup how many distinct "rent" reference cases are needed,
       never as a value that scenario actually invests (see that module's own docstring).
-    - loan_amount: DERIVED, purchase_price + closing_costs_total - total_cash_outlay -- the amount
-      financed by the mortgage. Raises ValueError if this comes out negative -- purchase_price too
+    - points_paid: financing.points x loan_amount (loan points; NOT a closing cost here: they aren't in the cost
+      basis -- taxes.py deducts them as interest, financing.py spreads them -- user 2026-12-08).
+    - loan_amount: DERIVED, (purchase_price + closing_costs_total - total_cash_outlay) / (1 - points) -- the amount
+      financed by the mortgage, points included (see loan_for_price). Raises ValueError if this comes out negative -- purchase_price too
       low (or total_cash_outlay too high) to make sense as a mortgage; can't borrow negative money.
     - initial_furnishing: acquisition.initial_furnishing, as given (a cash outlay, not
       depreciated, and NOT folded into total_cash_outlay above -- that's specifically the
@@ -51,7 +59,8 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
     closing_costs_total = (inputs["closing_costs_fixed_fees"] + inputs["closing_costs_percent_of_price"] * purchase_price
                            + agent_fee)
     total_cash_outlay = inputs["personal_cash_at_closing"] + inputs["gift_or_loan"]
-    loan_amount = purchase_price + closing_costs_total - total_cash_outlay
+    points = float(get_financing_inputs(deck)["points"])
+    loan_amount = loan_for_price(purchase_price, closing_costs_total, total_cash_outlay, points)
     if loan_amount < 0:
         raise ValueError(
             f"scenario purchase_price=${purchase_price:,.0f} is too low for "
@@ -69,6 +78,7 @@ def compute_acquisition_costs(scenario: dict[str, Any], ctx: RunContext) -> dict
         "closing_costs_agent_fee": agent_fee,
         "closing_costs_total": closing_costs_total,
         "loan_amount": loan_amount,
+        "points_paid": points * loan_amount,
         "gift_or_loan": inputs["gift_or_loan"],
         "initial_furnishing": inputs["initial_furnishing"],
         "total_cash_outlay": total_cash_outlay,

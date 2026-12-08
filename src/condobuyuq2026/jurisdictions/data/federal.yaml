@@ -69,6 +69,16 @@ section_121:
   exclusion: 500000
   min_ownership_and_use_years: 2
 
+# Mortgage insurance premiums (PMI) as deductible qualified residence interest (itemized), from tax year 2026
+# (One Big Beautiful Bill Act sec. 70108, permanent): the deduction shrinks by reduction_per_step for each step of
+# AGI (or part of one) over phaseout_start, so it's gone above $109,000 (MFJ). On a rental, the rental share is a
+# rental expense instead (no phase-out).
+mortgage_insurance:
+  from_tax_year: 2026
+  phaseout_start: 100000
+  phaseout_step: 1000
+  reduction_per_step: 0.10
+
 # Section 280A vacation-home day-count rules (read by classification.py for tax_use_class):
 #   rented <= max_excluded_rented_days            -> personal_use (rent excluded, nothing deducted)
 #   personal days > max(personal_days_floor,
@@ -110,6 +120,7 @@ sources:
   niit: https://www.irs.gov/taxtopics/tc559
   salt_cap: https://www.thetaxadviser.com/issues/2026/mar/cap-raised-strings-attached-the-2025-salt-shake-up.html
   section_121: https://www.irs.gov/publications/p523
+  mortgage_insurance: https://www.irs.gov/publications/p936
   property_sale: https://www.irs.gov/publications/p544
   property_sale_two_parts: https://www.irs.gov/publications/p527
   vacation_home: https://www.irs.gov/publications/p527

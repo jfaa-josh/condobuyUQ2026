@@ -32,12 +32,14 @@ export function assessorValueAtClosing() {
   return (deck.property.assessor_values || []).filter((r) => r.year <= y).sort((a, b) => a.year - b.year).pop() || null;
 }
 
+// The loan includes the points (financing.points, a fraction of the loan, financed with it): acquisition.loan_for_price.
 export function acqFor(price) {
   const a = deck.acquisition;
   const c = a.purchase_closing_costs;
   const closing = c.fixed_fees + (c.percent_of_price + (c.agent_fee_percent_of_price || 0)) * price;
   const outlay = a.personal_cash_at_closing + (deck.scenario.gift_or_loan ? a.gift_or_loan : 0);
-  return { closing, outlay, loan: price + closing - outlay };
+  const points = deck.financing.points || 0, loan = (price + closing - outlay) / (1 - points);
+  return { closing, outlay, loan, points: points * loan };
 }
 
 export function payment(loan, rate, years) {
@@ -46,12 +48,40 @@ export function payment(loan, rate, years) {
   return r === 0 ? loan / n : loan * r / (1 - Math.pow(1 + r, -n));
 }
 
-// Loan balance after `months` payments (same amortization as financing.amortize_loan).
-export function loanBalance(loan, rate, years, months) {
-  const r = rate / 12, pm = payment(loan, rate, years);
-  if (r === 0) return Math.max(0, loan - pm * months);
-  return Math.max(0, loan * Math.pow(1 + r, months) - pm * (Math.pow(1 + r, months) - 1) / r);
+// The balance after `months` payments; the first `io` months pay interest only (financing.amortize_loan).
+export function loanBalance(loan, rate, years, months, io = 0) {
+  if (months <= io) return loan;
+  const rest = years - io / 12, m = months - io, r = rate / 12, pm = payment(loan, rate, rest);
+  if (r === 0) return Math.max(0, loan - pm * m);
+  return Math.max(0, loan * Math.pow(1 + r, m) - pm * (Math.pow(1 + r, m) - 1) / r);
 }
+
+// Loan products (financing.loan_product); "arm" is shown, greyed, as coming later.
+export const LOAN_PRODUCTS = { fixed: "Fixed rate", interest_only: "Interest-only", dscr: "DSCR (qualified on the rent)", arm: "Adjustable rate (ARM)" };
+// Your main home for this tax home state (scenario.main_home applies only where it's the property's state).
+export const isMainHome = (res) => deck.scenario.main_home === true && res === deck.property.state;
+// The product a comparison gets: a DSCR loan can't finance your main home or a property that isn't rented out.
+export function loanProductFor(res) {
+  const p = deck.financing.loan_product || "fixed";
+  return p === "dscr" && (isMainHome(res) || deck.scenario.rental_property === false) ? "fixed" : p;
+}
+// The rate (financing.get_mortgage_rate) and the interest-only months for a loan type and product.
+export function loanRate(cls, product) {
+  const f = deck.financing;
+  const base = product === "dscr" ? f.dscr.rate : f.mortgage_rate[cls] + (product === "interest_only" ? f.interest_only.rate_premium : 0);
+  return base + (f.non_warrantable_premium || 0);
+}
+export function ioMonths(product) {
+  const f = deck.financing;
+  return product === "interest_only" ? f.interest_only.years * 12 : product === "dscr" ? (f.dscr.interest_only_years || 0) * 12 : 0;
+}
+// Every loan the comparisons can have: [{res, cls, product}] (classification.py's rules).
+export function loanCombos() {
+  return deck.scenario.residency_state.flatMap((res) => loanClassesFor(res).map((cls) => ({ res, cls, product: loanProductFor(res) })));
+}
+// Typical lender minimum down payments (financing.MIN_DOWN_PAYMENT).
+export const MIN_DOWN = { fixed: { primary_residence: 0.03, second_home: 0.10, investment: 0.15 }, interest_only: 0.20, dscr: 0.20 };
+export const minDown = (product, cls) => product === "fixed" ? MIN_DOWN.fixed[cls] : MIN_DOWN[product];
 
 export const managerKeep = (m) => (1 - m.channel_commission_fraction) * (1 - m.mgmt_fee_fraction);
 
@@ -61,13 +91,14 @@ export const planNights = (p) => MONTH_KEYS.reduce((a, m) => a + (p.personal_use
 
 export const firstPlanDays = () => deck.personal_use.plans[0].personal_use_days_by_month;
 
-// Loan classes a residency state can reach with the swept managers (same rule as classification.get_loan_occupancy_class).
+// Loan classes a tax home state can reach with the swept managers (same rule as classification.get_loan_occupancy_class).
 export function loanClassesFor(res) {
   const s = deck.scenario;
-  if (res === deck.property.state) return ["primary_residence"];
+  if (isMainHome(res)) return ["primary_residence"];
   if (!s.rental_property) return ["second_home"];
   const by = (n) => (deck.rental_operations.managers.find((m) => m.name === n) || {}).managed_by;
-  return [...new Set(s.rental_manager.map((n) => by(n) === "self" ? "second_home" : "investment"))];
+  const self = deck.financing.self_managed_rental_loan || "second_home";
+  return [...new Set(s.rental_manager.map((n) => by(n) === "self" ? self : "investment"))];
 }
 
 export function sourceAnnual(src) {

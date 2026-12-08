@@ -133,7 +133,9 @@ def print_classification_report(classification: dict[str, Any]) -> None:
     headroom = classification.get("personal_days_headroom")
     headroom_text = "" if headroom is None else f", personal_days_headroom={headroom:+.1f}"
     print(
-        f"loan_occupancy_class={classification['loan_occupancy_class']}, "
+        f"main_home={classification.get('main_home', False)}, "
+        f"loan_occupancy_class={classification['loan_occupancy_class']} "
+        f"({classification.get('loan_product', 'fixed')}), "
         f"tax_use_class={classification['tax_use_class']} "
         f"(annual_rented_days={classification['annual_rented_days']:.0f}, "
         f"annual_personal_days={classification['annual_personal_days']:.0f}{headroom_text})"
@@ -145,11 +147,15 @@ def print_financing_report(financing: dict[str, Any]) -> None:
     -- the mortgage rate actually applied, and the loan's cost/payoff over the scenario's horizon.
     Not the full amortization_schedule (too verbose for a normal run)."""
     print(
-        f"mortgage_rate={financing['mortgage_rate']:.4%} ({financing['loan_occupancy_class']}), "
-        f"loan_term_years={financing['loan_term_years']} -> "
+        f"mortgage_rate={financing['mortgage_rate']:.4%} ({financing['loan_occupancy_class']}, "
+        f"{financing.get('loan_product', 'fixed')}, interest-only months={financing.get('interest_only_months', 0)}), "
+        f"loan_term_years={financing['loan_term_years']}, loan/price={financing.get('loan_to_price', 0):.1%} -> "
         f"total_interest_paid=${financing['total_interest_paid']:,.0f}, "
+        f"total_pmi_paid=${financing.get('total_pmi_paid', 0):,.0f}, "
         f"ending_balance=${financing['ending_balance']:,.0f}"
     )
+    for flag in financing.get("flags", []):
+        print(f"  WARNING: {flag}")
 
 
 def print_carrying_costs_report(carrying_costs: dict[str, Any]) -> None:

@@ -23,6 +23,10 @@ scenario["classification"], never recomputed; held constant across years):
   fees, then operating costs, then depreciation), the excess carried forward and lost at sale. The
   personal shares of interest and property tax are itemized deductions.
 - personal_use (rented <= 14 days): rent excluded; interest and property tax are itemized deductions.
+"Interest" includes the loan points' deduction (financing.add_points_deduction: all in year 1 for your main home,
+otherwise spread over the term with the rest at the sale). Mortgage insurance (PMI) is treated like interest: the
+rental share is a rental expense; the personal share is an itemized deduction (2026 on, with the AGI phase-out in
+federal.yaml's mortgage_insurance), when the personal share of interest is.
 Depreciable basis = (purchase price + closing costs) x building_fraction (acquisition.percent_improved),
 over the federal period for the average stay (39 yr if transient, else 27.5).
 
@@ -38,8 +42,8 @@ evaluates it at other prices too, for net equity's exact bands and mean.
     personal gain = (1 - r) x (net proceeds - cost basis)
   GAINS. Held MORE than 12 months (federal.yaml property_sale): the rental part's gain up to the
   depreciation taken is recapture (unrecaptured 1250, ordinary rates capped at 25%); the rest of both
-  parts' gains is long-term, less the section 121 exclusion (only if loan_occupancy_class ==
-  "primary_residence" AND held >= the federal minimum years; never the depreciation). Held 12 months or
+  parts' gains is long-term, less the section 121 exclusion (only if it's your main home --
+  scenario.main_home, via classification -- AND held >= the federal minimum years; never the depreciation). Held 12 months or
   less (a 1-year horizon sells at exactly month 12): the WHOLE gain is short-term, at ordinary rates.
   LOSSES. The personal part's loss is NOT deductible (a personal loss). The rental part's loss is an
   ORDINARY loss in the sale year (IRS Pub. 544: real property used in a business and held more than a
@@ -88,6 +92,7 @@ from condobuyuq2026.jurisdictions import TaxJurisdiction, load_tax_jurisdiction
 NO_PROPERTY: dict[str, float] = {
     "rental_income": 0.0,
     "itemized_interest": 0.0,
+    "itemized_mortgage_insurance": 0.0,
     "personal_property_tax": 0.0,
     "ltcg": 0.0,
     "unrecaptured_1250": 0.0,
@@ -131,13 +136,20 @@ def estimate_sale_proceeds(sale_price: float, ctx: RunContext) -> dict[str, floa
     }
 
 
-def _annual_mortgage_interest(scenario: dict[str, Any], horizon_months: int) -> list[float]:
-    """Resamples scenario["financing"]["amortization_schedule"] (monthly, h_months=0..horizon_months) into one
-    interest total per holding year -- year n covers h_months (n-1)*12+1 .. min(n*12, horizon_months) (h=0 is loan
-    origination, no interest yet)."""
-    interest = scenario["financing"]["amortization_schedule"]["interest"]
-    return [interest.loc[(year - 1) * 12 + 1 : year_end_month(year, horizon_months)].sum()
+def _annual_schedule_total(scenario: dict[str, Any], horizon_months: int, columns: tuple[str, ...]) -> list[float]:
+    """Resamples scenario["financing"]["amortization_schedule"] (monthly, h_months=0..horizon_months) into one total
+    of `columns` per holding year -- year n covers h_months (n-1)*12+1 .. min(n*12, horizon_months) (h=0 is loan
+    origination, nothing paid yet). A column an older run's schedule lacks counts as 0."""
+    schedule = scenario["financing"]["amortization_schedule"]
+    present = [c for c in columns if c in schedule.columns]
+    total = schedule[present].sum(axis=1) if present else schedule["interest"] * 0.0
+    return [float(total.loc[(year - 1) * 12 + 1 : year_end_month(year, horizon_months)].sum())
             for year in holding_years(horizon_months)]
+
+
+def _annual_mortgage_interest(scenario: dict[str, Any], horizon_months: int) -> list[float]:
+    """The deductible interest per holding year: the interest paid plus the loan points' deduction."""
+    return _annual_schedule_total(scenario, horizon_months, ("interest", "points_deduction"))
 
 
 def _household_tax(
@@ -156,7 +168,10 @@ def _household_tax(
     investment_income = items.get("interest_income", 0.0) + dividends_and_gains
     agi = taxes_inputs["household_agi"] + property_income + investment_income
     salt = min(federal.salt_cap(tax_year, agi), taxes_inputs["other_salt_paid"] + items["personal_property_tax"])
-    itemized = taxes_inputs["other_itemized_deductions"] + items["itemized_interest"] + salt
+    mortgage_insurance = items.get("itemized_mortgage_insurance", 0.0)
+    if mortgage_insurance:
+        mortgage_insurance *= federal.mortgage_insurance_deductible_fraction(tax_year, agi)
+    itemized = taxes_inputs["other_itemized_deductions"] + items["itemized_interest"] + mortgage_insurance + salt
     deduction = max(federal.standard_deduction, itemized)
     taxable_income = max(0.0, agi - deduction)
     federal_tax = federal.income_tax(
@@ -255,7 +270,7 @@ def compute_owner_tax_schedule(
     the fund's own share. Default None = no portfolio on the owner's return (every other caller).
 
     Returns a DataFrame indexed by holding year with columns: tax_year, use_class,
-    mortgage_interest, property_tax, gross_rent, shared_expenses, direct_rental_expenses,
+    mortgage_interest (interest + the points deduction), mortgage_insurance, property_tax, gross_rent, shared_expenses, direct_rental_expenses,
     depr_this_year, taxable_rental (the rental income that lands in AGI; negative = an allowed loss),
     itemized_interest, personal_property_tax, itemizes (0/1, with the condo), federal, property_state,
     residence_state, tax (their sum = the condo's effect that year), cumulative_depr_taken,
@@ -287,6 +302,7 @@ def compute_owner_tax_schedule(
     ].sum(axis=1)
 
     mortgage_interest_by_year = _annual_mortgage_interest(scenario, horizon_months)
+    pmi_by_year = _annual_schedule_total(scenario, horizon_months, ("pmi",))
     gross_rent_schedule = gross_rent_by_year(scenario, ctx)
     total_fee_fraction = 1 - scenario["rental_operations"]["fees"]["keep_fraction"]
 
@@ -298,11 +314,12 @@ def compute_owner_tax_schedule(
         investment = {key: float((investment_income_by_year or {}).get(year, {}).get(key, 0.0)) for key in INVESTMENT_ITEMS}
         magi = taxes_inputs["household_agi"] + sum(investment.values())
         mortgage_interest = mortgage_interest_by_year[year - 1]
+        pmi = pmi_by_year[year - 1]
         property_tax = float(property_tax_by_year.loc[year])
         shared_expenses = float(shared_expenses_by_year.loc[year])
         gross_rent = float(gross_rent_schedule.loc[year])
         direct_rental_expenses = total_fee_fraction * gross_rent  # channel commissions + management fee
-        interest_tax = mortgage_interest + property_tax
+        interest_tax = mortgage_interest + pmi + property_tax
         rental_income, depr_this_year = 0.0, 0.0
         personal_share = 1.0 if tax_use_class == "personal_use" else 1 - r
 
@@ -347,6 +364,7 @@ def compute_owner_tax_schedule(
             **investment,
             "rental_income": rental_income,
             "itemized_interest": personal_share * mortgage_interest if rules["personal_interest_deductible"] else 0.0,
+            "itemized_mortgage_insurance": personal_share * pmi if rules["personal_interest_deductible"] else 0.0,
             "personal_property_tax": personal_share * property_tax,
         }
         effect = _tax_effect(jurisdiction, taxes_inputs, tax_year, items)
@@ -355,6 +373,7 @@ def compute_owner_tax_schedule(
                 "tax_year": tax_year,
                 "use_class": tax_use_class,
                 "mortgage_interest": mortgage_interest,
+                "mortgage_insurance": pmi,
                 "property_tax": property_tax,
                 "gross_rent": gross_rent,
                 "shared_expenses": shared_expenses,
@@ -362,6 +381,7 @@ def compute_owner_tax_schedule(
                 "depr_this_year": depr_this_year,
                 "taxable_rental": rental_income,
                 "itemized_interest": items["itemized_interest"],
+                "itemized_mortgage_insurance": items["itemized_mortgage_insurance"],
                 "personal_property_tax": items["personal_property_tax"],
                 **investment,
                 "itemizes": effect["itemizes"],
@@ -399,7 +419,9 @@ def owner_sale_tax_function(
     ending = annual_schedule.iloc[-1]
     depr_taken = float(ending["cumulative_depr_taken"])
     released_passive = float(ending["suspended_passive_balance"])
-    is_primary_residence = scenario["classification"]["loan_occupancy_class"] == "primary_residence"
+    classification = scenario["classification"]
+    # Your main home (scenario.main_home); a run from before 2026-12-08 has only the loan class, which implied it.
+    is_primary_residence = bool(classification.get("main_home", classification["loan_occupancy_class"] == "primary_residence"))
     held_long_enough = held_months / 12 >= section_121["min_ownership_and_use_years"]
     tax_year = int(ending["tax_year"])
     final_year_items = {
@@ -407,6 +429,7 @@ def owner_sale_tax_function(
         **{key: float(ending.get(key, 0.0)) for key in INVESTMENT_ITEMS},
         "rental_income": float(ending["taxable_rental"]),
         "itemized_interest": float(ending["itemized_interest"]),
+        "itemized_mortgage_insurance": float(ending.get("itemized_mortgage_insurance", 0.0)),
         "personal_property_tax": float(ending["personal_property_tax"]),
     }
 

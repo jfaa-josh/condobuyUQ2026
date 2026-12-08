@@ -9,6 +9,7 @@ inputs:
     comparison: rent_and_invest
     gift_or_loan: false
     rental_property: true
+    main_home: false
     horizon_months: [12]
     residency_state: []
     purchase_price: [0]
@@ -48,6 +49,12 @@ inputs:
     gift_or_loan: 0
   financing:
     mortgage_rate: {primary_residence: 0.0, second_home: 0.0, investment: 0.0}
+    self_managed_rental_loan: second_home
+    loan_product: fixed
+    interest_only: {years: 10, rate_premium: 0.0}
+    dscr: {rate: 0.0, interest_only_years: 0, min_ratio: 1.0}
+    points: 0.0
+    pmi_annual_rate: 0.0
     non_warrantable_premium: 0.0
     loan_term_years: 30
   carrying_costs:

@@ -146,6 +146,18 @@ class FederalLayer(JurisdictionLayer):
     def section_121(self) -> dict[str, float]:
         return {name: float(value) for name, value in self.data["section_121"].items()}
 
+    def mortgage_insurance_deductible_fraction(self, tax_year: int, agi: float) -> float:
+        """The share of the itemized mortgage insurance deduction left after the AGI phase-out (0 before its first
+        tax year): 1 - reduction_per_step x ceil((agi - phaseout_start) / phaseout_step), floored at 0."""
+        rule = self.data.get("mortgage_insurance")
+        if not rule or tax_year < int(rule["from_tax_year"]):
+            return 0.0
+        over = agi - float(rule["phaseout_start"])
+        if over <= 0:
+            return 1.0
+        steps = math.ceil(over / float(rule["phaseout_step"]))
+        return max(0.0, 1.0 - steps * float(rule["reduction_per_step"]))
+
 
 class StateLayer(JurisdictionLayer):
     """A state: income tax by bracket table per year (or none), and optionally a property-tax model."""

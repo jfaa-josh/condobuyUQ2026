@@ -5,7 +5,7 @@
 import { el, table, td } from "../core/dom.js";
 import { fmtHeld, ratePct, usd } from "../core/format.js";
 import { deck } from "../core/state.js";
-import { acqFor, loanBalance, loanClassesFor, LOAN_CLASSES } from "../inputs/approx.js";
+import { acqFor, ioMonths, loanBalance, loanCombos, loanRate, LOAN_CLASSES } from "../inputs/approx.js";
 
 export function section12() {
   return {
@@ -27,19 +27,19 @@ export function previewExit(box) {
   const s = deck.scenario, sc = deck.exit.selling_costs, f = deck.financing, gift = s.gift_or_loan, fam = gift ? deck.acquisition.gift_or_loan : 0;
   const repaidList = gift ? s.gift_or_loan_repaid_at_sale : [false];
   const rows = [];
-  s.residency_state.forEach((res) => loanClassesFor(res).forEach((cls) => {
-    const rate = f.mortgage_rate[cls] + f.non_warrantable_premium;
+  loanCombos().forEach(({ res, cls, product }) => {
+    const rate = loanRate(cls, product), io = ioMonths(product);
     s.purchase_price.forEach((p) => s.horizon_months.forEach((h) => repaidList.forEach((lr) => {
       const loan = acqFor(p).loan, selling = sc.fixed_fees + sc.percent_of_price * p;
-      const bal = loan > 0 ? loanBalance(loan, rate, f.loan_term_years, h) : 0, famOut = lr ? fam : 0;
+      const bal = loan > 0 ? loanBalance(loan, rate, f.loan_term_years, h, io) : 0, famOut = lr ? fam : 0;
       const tr = el("tr");
-      tr.append(td(res + " · " + LOAN_CLASSES[cls]), td(usd.format(p), "num"), td(fmtHeld(h), "num"), td(usd.format(selling), "num"),
+      tr.append(td(res + " · " + LOAN_CLASSES[cls] + " loan"), td(usd.format(p), "num"), td(fmtHeld(h), "num"), td(usd.format(selling), "num"),
         td(usd.format(bal), "num"));
       if (gift) tr.append(td(lr ? usd.format(famOut) : "not paid back", "num" + (lr ? "" : " dim")));
       tr.append(td(usd.format(p - selling - bal - famOut), "num"));
       rows.push(tr);
     })));
-  }));
+  });
   const stats = el("div", "stat-row");
   [[usd.format(sc.fixed_fees) + " + " + ratePct(sc.percent_of_price), "selling costs"],
    ...(gift ? [[usd.format(fam), "gift or 0% loan"], [repaidList.map((v) => v ? "paid back" : "not paid back").join(" & "), "gift or loan at the sale"]] : [])]

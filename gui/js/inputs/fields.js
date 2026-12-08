@@ -1,7 +1,8 @@
 // Field renderers: one input per schema field (renderField), plus the small shared editors (number inputs in
 // display units, 12-month grids, sum pills, remove buttons). A field is {path, label, kind, type, hint?, more?,
-// aliases?, ...}: `hint` is one line always shown, `more` opens behind "More", `aliases` are other paths whose
-// server errors belong to this field. A value the page rejects is marked with core/invalid.js, never stored.
+// aliases?, idle?, busy?, ...}: `hint` is one line always shown, `more` opens behind "More", `aliases` are other paths whose
+// server errors belong to this field. `idle()` returns why the field doesn't apply now (it's greyed out, its input
+// disabled, the reason in place of the hint; its value is kept) or null; `busy()`, the hint while it applies. A value the page rejects is marked with core/invalid.js, never stored.
 
 import { button, el, fileInput } from "../core/dom.js";
 import { fmtClosing, fmtHeld, MONTHS, MONTH_KEYS, pct, usd } from "../core/format.js";
@@ -62,7 +63,8 @@ export function renderField(f, onChange) {
     const s = el("select"); s.id = id;
     const opts = f.type === "month" ? MONTHS.map((m, i) => [i + 1, m]) : f.options.map((o) => Array.isArray(o) ? o : [o, o]);
     if (f.blank) opts.unshift(["", f.blank]);  // an optional choice: blank is stored as null
-    opts.forEach(([v, t]) => { const o = el("option", null, t); o.value = v; s.append(o); });
+    // An option [value, text, true] is shown but can't be picked (e.g. a loan type coming later).
+    opts.forEach(([v, t, off]) => { const o = el("option", null, t); o.value = v; o.disabled = !!off; s.append(o); });
     s.value = get(f.path) == null ? "" : get(f.path);
     s.addEventListener("change", () => commit(f.blank && s.value === "" ? null : f.type === "month" || f.numeric ? +s.value : f.bool ? s.value === "true" : s.value));
     wrap.append(s);
@@ -85,8 +87,21 @@ export function renderField(f, onChange) {
   } else if (f.type === "sweep") {
     sweepList(f, wrap, id, err, commit);
   } else throw new Error("unknown field type: " + f.type);
-  wrap.append(...helpText(f.hint, f.more), err);
+  const help = helpText(f.hint, f.more);
+  wrap.append(...help, err);
+  if (f.idle) idleField(f, wrap, help[0]);
   return wrap;
+}
+
+function idleField(f, wrap, hint) {
+  const own = wrap._repaint;
+  wrap._repaint = () => {
+    if (own) own();
+    const why = f.idle();
+    wrap.classList.toggle("idle", !!why);
+    wrap.querySelectorAll("input, select, button").forEach((n) => { n.disabled = !!why; });
+    if (hint) hint.textContent = why || (f.busy ? f.busy() : f.hint);
+  };
 }
 
 // THE sweep control, the same for every value list compared (user, 2026-12-07): the values picked, one chip each with
